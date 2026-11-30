@@ -20,7 +20,6 @@ public final class HalicDecoyWalker {
     private static final double FLEE_SPEED = 0.20D;
     private static final double KNIFE_THREAT_RANGE_SQR = 25.0D;
     private static final int MIN_FLEE_TICKS = 100;
-    private static final double WAYPOINT_REACH_SQR = 0.49D;
     private static final double MIN_PROGRESS_SQR = 0.0025D;
     private static final int STUCK_TICKS = 40;
 
@@ -76,10 +75,8 @@ public final class HalicDecoyWalker {
             path.clear();
         }
 
-        if (!path.isEmpty()) {
+        while (!path.isEmpty() && reached(level, decoy, path.peekFirst())) {
             openDoorsOnApproach(level, decoy, path.peekFirst());
-        }
-        while (!path.isEmpty() && reached(decoy, path.peekFirst())) {
             path.removeFirst();
         }
         if (path.isEmpty() && !(fleeing
@@ -94,8 +91,10 @@ public final class HalicDecoyWalker {
 
         BlockPos waypoint = path.peekFirst();
         openDoorsOnApproach(level, decoy, waypoint);
-        double dx = waypoint.getX() + 0.5D - decoy.getX();
-        double dz = waypoint.getZ() + 0.5D - decoy.getZ();
+        Vec3 target = FakeSteveNavigator.point(level, waypoint);
+        double dx = target.x - decoy.getX();
+        double dz = target.z - decoy.getZ();
+        boolean steppingUp = target.y > decoy.getY() + 0.6D;
         double distance = Math.sqrt(dx * dx + dz * dz);
         double speed = Math.min(fleeing ? FLEE_SPEED : WALK_SPEED, distance);
         Vec3 horizontal = distance > 0.001D
@@ -105,7 +104,8 @@ public final class HalicDecoyWalker {
                 ? new Vec3(dx / distance * Math.min(0.5D, distance), 0.0D,
                         dz / distance * Math.min(0.5D, distance))
                 : Vec3.ZERO;
-        if (!FakeSteveNavigator.stepSafe(level, decoy.position(), lookAhead)) {
+        if (!FakeSteveNavigator.standable(level, waypoint)
+                || (!steppingUp && !FakeSteveNavigator.stepSafe(level, decoy.position(), lookAhead))) {
             path.clear();
             retryAtTick = now + 20L;
             stopHorizontalMotion(decoy);
@@ -113,7 +113,7 @@ public final class HalicDecoyWalker {
         }
 
         double vertical = decoy.getDeltaMovement().y;
-        if (waypoint.getY() > decoy.getY() + 0.65D) {
+        if (steppingUp) {
             if (decoy.onGround()) {
                 vertical = 0.42D;
             } else if (decoy.isInWater()) {
@@ -181,21 +181,36 @@ public final class HalicDecoyWalker {
     }
 
     private boolean chooseRoute(ServerLevel level, PuppeteerBodyEntity decoy) {
+        var world = new FakeSteveNavigator.SearchWorld(level, decoy);
+        ArrayDeque<BlockPos> partial = null;
         for (int attempt = 0; attempt < 3; attempt++) {
             BlockPos goal = FakeSteveNavigator.randomWanderGoal(
                     level, decoy.blockPosition(), lastGoal);
             if (goal == null) {
-                return false;
+                break;
             }
-            ArrayDeque<BlockPos> candidate = FakeSteveNavigator.find(level, decoy, goal);
-            if (!candidate.isEmpty() && FakeSteveNavigator.reaches(candidate, goal)) {
+            var result = FakeSteveNavigator.search(world, goal, false);
+            ArrayDeque<BlockPos> candidate = result.path();
+            if (candidate.isEmpty()) {
+                continue;
+            }
+            if (result.reached()) {
                 path.addAll(candidate);
                 lastGoal = goal;
                 stuckTicks = 0;
                 return true;
             }
+            if (partial == null) {
+                partial = candidate;
+            }
         }
-        return false;
+        if (partial == null) {
+            return false;
+        }
+        path.addAll(partial);
+        lastGoal = partial.peekLast();
+        stuckTicks = 0;
+        return true;
     }
 
     private static void openDoorsOnApproach(ServerLevel level, PuppeteerBodyEntity decoy,
@@ -216,7 +231,7 @@ public final class HalicDecoyWalker {
                 Math.max(decoy.blockPosition().getZ(), end.getZ()) + 1)) {
             BlockState state = level.getBlockState(pos);
             if (!FakeSteveDoorAccess.isOpenablePassage(state)
-                    || FakeSteveDoorAccess.isOpen(state)
+                    || FakeSteveDoorAccess.isPassableNow(level, pos, state)
                     || !FakeSteveDoorAccess.isInsideApproachCorridor(
                             decoy.getX(), decoy.getZ(), route.x, route.z,
                             pos.getX() + 0.5D, pos.getZ() + 0.5D)) {
@@ -238,11 +253,9 @@ public final class HalicDecoyWalker {
         }
     }
 
-    private static boolean reached(PuppeteerBodyEntity decoy, BlockPos waypoint) {
-        double dx = waypoint.getX() + 0.5D - decoy.getX();
-        double dz = waypoint.getZ() + 0.5D - decoy.getZ();
-        return dx * dx + dz * dz <= WAYPOINT_REACH_SQR
-                && Math.abs(decoy.getY() - waypoint.getY()) <= 0.85D;
+    private static boolean reached(ServerLevel level, PuppeteerBodyEntity decoy, BlockPos waypoint) {
+        Vec3 delta = FakeSteveNavigator.point(level, waypoint).subtract(decoy.position());
+        return FakeSteveTraversalPolicy.reached(delta.x, delta.y, delta.z);
     }
 
     private static void stopHorizontalMotion(PuppeteerBodyEntity decoy) {

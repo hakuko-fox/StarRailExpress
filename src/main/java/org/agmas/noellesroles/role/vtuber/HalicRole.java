@@ -23,6 +23,7 @@ import org.agmas.noellesroles.role.ModRoles;
 import org.agmas.noellesroles.utils.MoneyUtils;
 
 public class HalicRole extends NormalRole {
+    public static final ResourceLocation SKIN = SRE.id("textures/entity/custom_psycho/halic.png");
     private static final float SKILL_SOUND_CHANCE = 0.2F;
 
     public HalicRole(ResourceLocation id, int color, boolean innocent, boolean killer,
@@ -32,20 +33,7 @@ public class HalicRole extends NormalRole {
 
     @Override
     public ResourceLocation getNormalSkin(Player player, boolean isSlim) {
-        return SRE.id("textures/entity/custom_psycho/halic.png");
-    }
-
-    public static void clearDecoys(Player player) {
-        if (!(player instanceof ServerPlayer sp)) {
-            return;
-        }
-        for (PuppeteerBodyEntity decoy : sp.serverLevel().getEntitiesOfClass(
-                PuppeteerBodyEntity.class,
-                new AABB(sp.blockPosition()).inflate(10000),
-                entity -> entity.isHalicDecoy()
-                && sp.getUUID().equals(entity.getOwnerUuid().orElse(null)))) {
-            decoy.remove(net.minecraft.world.entity.Entity.RemovalReason.DISCARDED);
-        }
+        return SKIN;
     }
 
     public static boolean createDecoy(ServerPlayer sp) {
@@ -168,11 +156,6 @@ public class HalicRole extends NormalRole {
                 recipients.add(recipient);
             }
         }
-    }
-
-    @Override
-    public void onRemove(net.minecraft.server.level.ServerPlayer player) {
-        clearDecoys(player);
     }
 
     public static void registerSkills() {

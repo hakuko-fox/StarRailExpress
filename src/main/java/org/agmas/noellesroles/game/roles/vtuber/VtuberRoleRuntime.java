@@ -16,6 +16,7 @@ import io.wifi.starrailexpress.game.GameUtils;
 import io.wifi.starrailexpress.index.SREDataComponentTypes;
 import io.wifi.starrailexpress.util.Scheduler;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -28,6 +29,7 @@ import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -37,10 +39,10 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import org.agmas.noellesroles.Noellesroles;
+import org.agmas.noellesroles.content.entity.PuppeteerBodyEntity;
 import org.agmas.noellesroles.init.ModEffects;
 import org.agmas.noellesroles.role.ModRoles;
 import org.agmas.noellesroles.role.vtuber.BloodFoxRole;
-import org.agmas.noellesroles.role.vtuber.HalicRole;
 import org.agmas.noellesroles.role.vtuber.KanaRole;
 import org.agmas.noellesroles.role.vtuber.MaolunRole;
 import org.agmas.noellesroles.role.vtuber.VtuberRoleSupport;
@@ -72,8 +74,8 @@ public final class VtuberRoleRuntime {
         }
         registered = true;
         ServerTickEvents.END_SERVER_TICK.register(VtuberRoleRuntime::serverTick);
-        OnGameTrueStarted.EVENT.register(level -> resetRound(level.getServer()));
-        OnGameEnd.EVENT.register((level, game) -> resetRound(level.getServer()));
+        OnGameTrueStarted.EVENT.register(VtuberRoleRuntime::resetRound);
+        OnGameEnd.EVENT.register((level, game) -> resetRound(level));
         io.wifi.starrailexpress.event.OnPlayerDeathWithBody.EVENT.register((victim, killer, reason, body) -> {
             var game = SREGameWorldComponent.KEY.get(victim.level());
             if (org.agmas.noellesroles.role.vtuber.VtuberTraits.isFox(game.getRole(victim))
@@ -375,22 +377,26 @@ public final class VtuberRoleRuntime {
         }
     }
 
-    private static void resetRound(MinecraftServer server) {
+    private static void resetRound(ServerLevel level) {
         FORCED_MOVEMENTS.clear();
         LAST_DEATH_TICK.clear();
         PLAYER_SNAPSHOTS.clear();
         FOOD_TRAPS.clear();
         SYMBIOSIS_GUARD.clear();
-        if (server != null) {
-            for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-                RoleData.getOptional(VtuberRoleData.class, player).ifPresent(data -> {
-                    data.clear();
-                    data.init();
-                    data.sync();
-                });
-                HalicRole.clearDecoys(player);
+        for (ServerPlayer player : level.getServer().getPlayerList().getPlayers()) {
+            RoleData.getOptional(VtuberRoleData.class, player).ifPresent(data -> {
+                data.clear();
+                data.init();
+                data.sync();
+            });
+        }
+        List<PuppeteerBodyEntity> decoys = new ArrayList<>();
+        for (var entity : level.getAllEntities()) {
+            if (entity instanceof PuppeteerBodyEntity body && body.isHalicDecoy()) {
+                decoys.add(body);
             }
         }
+        decoys.forEach(PuppeteerBodyEntity::discard);
     }
 
     /** Compatibility entry points used by the core knife payload. */

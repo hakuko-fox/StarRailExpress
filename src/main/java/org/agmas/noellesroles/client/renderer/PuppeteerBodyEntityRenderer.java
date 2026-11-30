@@ -43,6 +43,7 @@ import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
 import org.agmas.noellesroles.content.entity.PuppeteerBodyEntity;
+import org.agmas.noellesroles.role.vtuber.HalicRole;
 
 import java.awt.*;
 import java.util.UUID;
@@ -191,14 +192,14 @@ public class PuppeteerBodyEntityRenderer<T extends LivingEntity, M extends Entit
 
     @Override
     public ResourceLocation getTextureLocation(PuppeteerBodyEntity entity) {
-        UUID ownerUuid = entity.getOwnerUuid().orElse(null);
-        if (ownerUuid == null) {
-            return DEFAULT_TEXTURE;
-        }
         if (SREClient.getLooseEndPenalty()) {
             return DEFAULT_TEXTURE;
         }
-        if (SREClient.gameComponent == null) {
+        if (entity.isHalicDecoy()) {
+            return HalicRole.SKIN;
+        }
+        UUID ownerUuid = entity.getOwnerUuid().orElse(null);
+        if (ownerUuid == null || SREClient.gameComponent == null) {
             return DEFAULT_TEXTURE;
         }
 
