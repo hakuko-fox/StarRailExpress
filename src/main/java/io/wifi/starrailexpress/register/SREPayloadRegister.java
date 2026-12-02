@@ -43,6 +43,7 @@ public class SREPayloadRegister {
 
     public static void registerPayloadTypes() {
         SceneAssetNetwork.registerPayloadTypes();
+        io.wifi.starrailexpress.mapsystem.editor.MapEditorNetwork.registerPayloadTypes();
         // 自定义列车物品·投掷物的区域粒子（服务端发一次，客户端自己渲染）
         PayloadTypeRegistry.playS2C().register(
                 io.wifi.starrailexpress.network.CustomAreaParticlePayload.ID,
@@ -62,6 +63,9 @@ public class SREPayloadRegister {
                 io.wifi.starrailexpress.shop.network.ShopPriceRequestC2SPayload.TYPE,
                 io.wifi.starrailexpress.shop.network.ShopPriceRequestC2SPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(VoteSyncS2CPacket.TYPE, VoteSyncS2CPacket.CODEC);
+        PayloadTypeRegistry.playS2C().register(
+                io.wifi.starrailexpress.content.vote.network.RolePoolSyncS2CPacket.TYPE,
+                io.wifi.starrailexpress.content.vote.network.RolePoolSyncS2CPacket.CODEC);
         PayloadTypeRegistry.playC2S().register(VoteCastC2SPacket.TYPE, VoteCastC2SPacket.CODEC);
         PayloadTypeRegistry.playS2C().register(ModVersionPacket.ID, ModVersionPacket.CODEC);
         PayloadTypeRegistry.playC2S().register(ModVersionPacket.ID, ModVersionPacket.CODEC);
@@ -89,6 +93,9 @@ public class SREPayloadRegister {
         // 高级相机轨道
         PayloadTypeRegistry.playS2C().register(net.exmo.sre.camera.AdvancedCameraPayload.ID,
                 net.exmo.sre.camera.AdvancedCameraPayload.CODEC);
+        PayloadTypeRegistry.playS2C().register(
+                io.wifi.starrailexpress.content.anniversary.AnniversaryCandySyncPayload.ID,
+                io.wifi.starrailexpress.content.anniversary.AnniversaryCandySyncPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(net.exmo.sre.planecrash.PlaneCrashIntroPayload.ID,
                 net.exmo.sre.planecrash.PlaneCrashIntroPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(net.exmo.sre.planecrash.PlaneCrashTremorPayload.ID,
@@ -120,6 +127,7 @@ public class SREPayloadRegister {
         PayloadTypeRegistry.playS2C().register(PlayerStatsSyncPayload.ID, PlayerStatsSyncPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(PlayerDataPartSyncPayload.ID, PlayerDataPartSyncPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(ProgressionQuestToastPayload.ID, ProgressionQuestToastPayload.CODEC);
+        PayloadTypeRegistry.playS2C().register(ItemPickupToastPayload.ID, ItemPickupToastPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(SkillCastAnnouncePayload.ID, SkillCastAnnouncePayload.CODEC);
         PayloadTypeRegistry.playS2C().register(io.wifi.starrailexpress.network.HatEquipmentSyncPayload.ID,
                 io.wifi.starrailexpress.network.HatEquipmentSyncPayload.CODEC);
@@ -127,6 +135,10 @@ public class SREPayloadRegister {
                 io.wifi.starrailexpress.network.MorphSyncPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(io.wifi.starrailexpress.network.PlushEquipmentSyncPayload.ID,
                 io.wifi.starrailexpress.network.PlushEquipmentSyncPayload.CODEC);
+        PayloadTypeRegistry.playS2C().register(io.wifi.starrailexpress.network.PlushPoseSyncS2CPayload.ID,
+                io.wifi.starrailexpress.network.PlushPoseSyncS2CPayload.CODEC);
+        PayloadTypeRegistry.playC2S().register(io.wifi.starrailexpress.network.UpdatePlushPoseC2SPayload.ID,
+                io.wifi.starrailexpress.network.UpdatePlushPoseC2SPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(io.wifi.starrailexpress.network.PetSyncPayload.ID,
                 io.wifi.starrailexpress.network.PetSyncPayload.CODEC);
         PayloadTypeRegistry.playC2S().register(io.wifi.starrailexpress.network.UpdatePetPublicPayload.ID,
@@ -153,6 +165,8 @@ public class SREPayloadRegister {
                 io.wifi.starrailexpress.network.MapDepartCancelPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(CloseUiPayload.ID, CloseUiPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(PlayerDeathPayload.ID, PlayerDeathPayload.CODEC);
+        PayloadTypeRegistry.playS2C().register(io.wifi.starrailexpress.network.DeathCinematicPayload.ID,
+                io.wifi.starrailexpress.network.DeathCinematicPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(FourthRoomStatePayload.ID, FourthRoomStatePayload.CODEC);
         PayloadTypeRegistry.playS2C().register(FourthRoomTableEffectsPayload.ID,
                 FourthRoomTableEffectsPayload.CODEC);

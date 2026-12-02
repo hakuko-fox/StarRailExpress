@@ -350,7 +350,7 @@ public class SREConfig implements ConfigData {
     // 双重人格配置
     @ConfigEntry.Category(value = "modifiers")
     @Tooltip(count = 2)
-    public int splitPersonalityMax = 0;
+    public int splitPersonalityMax = 1;
 
     // Bartender - Glow duration in seconds
 
@@ -527,6 +527,10 @@ public class SREConfig implements ConfigData {
     @Tooltip(count = 2)
     public String sponsorListUrl = "";
 
+    @ConfigEntry.Category(value = "sponsor")
+    @Tooltip(count = 2)
+    public String sponsorPageUrl = "https://mktea.scarefree.cn/products/cyyy";
+
     @ConfigEntry.Category(value = "progression")
     public boolean enableProgressionSystem = false;
     @ConfigEntry.Category(value = "progression")
@@ -547,6 +551,18 @@ public class SREConfig implements ConfigData {
     @ConfigSync(shouldSync = true)
     @Tooltip
     public int factionCardTypeCooldownMinutes = 45;
+    /**
+     * 自定义阵营卡的每日个人职业池容量。默认 30。
+     *
+     * <p>
+     * 池子按「日 + 玩家 UUID」生成，一天一刷新；选定后只是大幅提高抽到该职业的概率，
+     * 职业能否真的进本局职业池仍受地图禁用 / 职业启用 / 数量上限限制，分不到会退卡。
+     */
+    @ConfigEntry.Category(value = "progression")
+    @ConfigSync(shouldSync = true)
+    @Tooltip
+    @ConfigEntry.BoundedDiscrete(min = 1, max = 200)
+    public int customCardDailyRoleCount = 30;
     // 皮肤设置
     @ConfigEntry.Category(value = "skin")
     public boolean isItemSkinEnabled = true;
@@ -592,7 +608,10 @@ public class SREConfig implements ConfigData {
     @ConfigSync(shouldSync = true)
     public boolean enableRolePoolVote = true;
 
-    /** 职业池投票每人可选几个池子（默认 4 选 2）；结果取票数最高的这么多个池子合并生效。 */
+    /**
+     * 职业池投票每人可选几个池子（默认从 3 个候选里选 2 个）；结果取票数最高的这么多个池子，
+     * 与基础池（常驻池）合并后生效。
+     */
     @ConfigSync(shouldSync = true)
     public int rolePoolVoteSelectCount = 2;
 

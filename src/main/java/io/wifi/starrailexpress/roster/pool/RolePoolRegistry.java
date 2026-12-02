@@ -44,6 +44,8 @@ import io.wifi.starrailexpress.roster.RoleRosterManager;
  * <b>落地</b>：{@link #applyToRoster(Collection)} 把若干池子<b>合并</b>后写入职业轮换名单
  * （只启用池内职业，修饰符默认全开），之后职业是否真的参与生成、数量与概率仍由原有注册配置决定。
  * 服务端与客户端都会用到本类：客户端只用查询部分（展示池内职业），落地只在服务端调用。
+ * 池子数据来自 {@code data/starrailexpress/role_pools.json} 与数据包中的
+ * {@code data/命名空间/role_pools/名称.json}，由 {@link RolePoolLoader} 解析后原子替换快照。
  */
 public final class RolePoolRegistry {
 
@@ -51,27 +53,112 @@ public final class RolePoolRegistry {
     public record FactionGroup(@Nullable RoleTeam team, List<SRERole> roles) {
     }
 
-    private static final Map<String, RolePool> BY_ID;
+    private static volatile List<RolePool> pools;
+    private static volatile Map<String, RolePool> byId;
 
     static {
-        Map<String, RolePool> map = new LinkedHashMap<>();
-        for (RolePool pool : BuiltinRolePools.ALL) {
-            map.put(pool.id(), pool);
-        }
-        BY_ID = Map.copyOf(map);
+        apply(RolePoolLoader.loadFromClasspath());
     }
 
     private RolePoolRegistry() {
     }
 
+    /** 用新的快照原子替换当前池子列表（服务端数据包重载时调用）。 */
+    public static void reload(RolePoolLoader.Snapshot snapshot) {
+        apply(snapshot);
+    }
+
+    /** 客户端收到服务端同步的完整快照后调用。 */
+    public static void applyClientSnapshot(String json) {
+        apply(RolePoolLoader.parseSnapshot(json));
+    }
+
+    /** 当前快照的 JSON，供服务端同步给客户端。 */
+    public static String snapshotJson() {
+        return currentJson;
+    }
+
+    private static volatile String currentJson;
+
+    private static void apply(RolePoolLoader.Snapshot snapshot) {
+        Map<String, RolePool> map = new LinkedHashMap<>();
+        for (RolePool pool : snapshot.pools()) {
+            map.put(pool.id(), pool);
+        }
+        byId = Map.copyOf(map);
+        pools = List.copyOf(snapshot.pools());
+        currentJson = snapshot.json();
+    }
+
     /** 全部可用池子，顺序即投票界面顺序。 */
     public static List<RolePool> all() {
-        return BuiltinRolePools.ALL;
+        return pools;
+    }
+
+    /** 基础池（常驻池）的 id：投票结果永远与它合并，投票只决定额外再加哪些池子。 */
+    public static final String BASE_POOL_ID = "resident";
+
+    /** 基础池；数据包里没有这个池子（或被数据包删掉）时返回 {@code null}。 */
+    @Nullable
+    public static RolePool basePool() {
+        return byId(BASE_POOL_ID);
+    }
+
+    /**
+     * 参与投票的池子：全部池子去掉基础池。
+     *
+     * <p>基础池每局都会自动参与刷新（见 {@link #withBasePool}），把它放进投票候选只会白占一个位置。
+     * 去掉之后一个不剩时（数据包里只配了一个基础池）退回全部池子，保证投票还能开起来。
+     */
+    public static List<RolePool> votablePools() {
+        List<RolePool> all = pools;
+        RolePool base = basePool();
+        if (base == null) {
+            return all;
+        }
+        List<RolePool> result = new ArrayList<>();
+        for (RolePool pool : all) {
+            if (!pool.id().equals(base.id())) {
+                result.add(pool);
+            }
+        }
+        return result.isEmpty() ? all : List.copyOf(result);
+    }
+
+    /**
+     * 把基础池拼到投票结果前面，得到本局真正生效的池子集合（基础池已在结果里时不重复加）。
+     *
+     * <p>顺序即报幕顺序：基础池在前，然后是按票数排出的池子。
+     */
+    public static List<RolePool> withBasePool(Collection<RolePool> winners) {
+        List<RolePool> result = new ArrayList<>();
+        RolePool base = basePool();
+        if (base != null) {
+            result.add(base);
+        }
+        if (winners != null) {
+            for (RolePool pool : winners) {
+                if (pool == null) {
+                    continue;
+                }
+                boolean seen = false;
+                for (RolePool added : result) {
+                    if (added.id().equals(pool.id())) {
+                        seen = true;
+                        break;
+                    }
+                }
+                if (!seen) {
+                    result.add(pool);
+                }
+            }
+        }
+        return List.copyOf(result);
     }
 
     @Nullable
     public static RolePool byId(@Nullable String id) {
-        return id == null ? null : BY_ID.get(id);
+        return id == null ? null : byId.get(id);
     }
 
     /** 从投票 resultId（{@code role_pool:<id>}）反查池子。 */
@@ -142,7 +229,13 @@ public final class RolePoolRegistry {
      *
      * <p>
      * 只要其中任一池子声明了「全部修饰符」，修饰符就按全开处理；职业则是所有池子的并集，
-     * 所以同时选中两个池子会得到更宽的职业范围。
+     * 所以同时选中多个池子会得到更宽的职业范围。投票流程传入的是
+     * {@link #withBasePool(Collection)} 的结果（基础池 + 最高票池子）。
+     *
+     * <p>
+     * 名单只决定「参与本局」，<b>职业禁用仍然优先</b>：被 {@code HarpyModLoaderConfig.disabled}
+     * 或地图 {@code disabledRoles} 禁掉的职业即使写在池子里，也会在
+     * {@code RoleAssignmentPool} 建池时被过滤掉，不会因为职业池而复活。
      */
     public static int applyToRoster(Collection<RolePool> pools) {
         if (pools == null || pools.isEmpty()) {

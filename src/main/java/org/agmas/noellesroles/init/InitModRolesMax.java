@@ -25,6 +25,7 @@ import io.wifi.starrailexpress.api.TMMRoles;
 import io.wifi.starrailexpress.api.TouhouRoleInterface;
 import io.wifi.starrailexpress.cca.AreasWorldComponent;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
+import io.wifi.starrailexpress.roster.RoleRosterManager;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -108,7 +109,7 @@ public class InitModRolesMax {
         }
     }
 
-    public static int SPLIT_PERSONALITY_CHANCE = 10; // 10 in 100
+    public static int SPLIT_PERSONALITY_CHANCE = 2; // 2 in 100
     public static int REFUGEE_CHANCE = 10; // 10 in 100
     public static int EGGS_CHANCE = 10;
     public static int TOUHOU_CHANCE = 10;
@@ -241,7 +242,8 @@ public class InitModRolesMax {
                 }
                 for (var a : TMMRoles.ROLES.values()) {
                     if (a instanceof EggRoleInterface) {
-                        Harpymodloader.setRoleMaximum(a, 0);
+                        Harpymodloader.setRoleMaximum(a, poolFamilyRoundMax(a, serverLevel, gameWorldComponent,
+                                players, currentMap, areasSettings));
                     }
                 }
 
@@ -327,7 +329,8 @@ public class InitModRolesMax {
                 isTouhouEnabled = false;
                 for (var a : TMMRoles.ROLES.values()) {
                     if (a instanceof TouhouRoleInterface) {
-                        Harpymodloader.setRoleMaximum(a, 0);
+                        Harpymodloader.setRoleMaximum(a, poolFamilyRoundMax(a, serverLevel, gameWorldComponent,
+                                players, currentMap, areasSettings));
                     }
                 }
                 for (var a : HMLModifiers.MODIFIERS) {
@@ -342,6 +345,31 @@ public class InitModRolesMax {
             // 地图强制职业/修饰符：放在最后应用，覆盖上面全部概率判定结果
             applyMapForcedSettings(areasSettings);
         });
+    }
+
+    /**
+     * 整族随机开关（东方职业 / 彩蛋职业）判定为「本局不启用」时用的数量。
+     *
+     * <p>
+     * 池外职业照旧清零，但<b>本局职业池显式列出的职业不能跟着清零</b>：职业池投票选中的是
+     * 「本局允许出现的职业」，抽到东方池却一个东方职业都抽不出来，东方池里的警长阵营
+     * （全部是东方职业）就永远是空的，只能退回警卫 / 义警甚至没有警长。
+     *
+     * <p>
+     * 池内职业在这里只绕过整族开关，仍然走它自己注册的刷新配置
+     * （{@link SRERole#getRoundMaxCount}）：人数门槛、地图限制与概率照样生效。
+     *
+     * @return 池外职业返回 0（保持原来的整族关闭）；池内职业返回自身配置算出的数量
+     */
+    private static int poolFamilyRoundMax(SRERole role, ServerLevel serverLevel,
+            SREGameWorldComponent gameWorldComponent, List<ServerPlayer> players, String mapName,
+            AreasSettings areasSettings) {
+        // 池外职业、以及仍被禁用（本地 disabled / 地图 disabledRoles）的职业都返回 0：禁用优先，
+        // 职业池只是「本局允许这些职业」，不是绕过禁用的白名单。
+        if (role == null || !RoleRosterManager.isPoolEnforced(role) || SREDisableManager.isRoleDisabled(role))
+            return 0;
+        // -1 表示「不调整」，在整族关闭的语境下按 0 处理
+        return Math.max(0, role.getRoundMaxCount(serverLevel, gameWorldComponent, players, mapName, areasSettings));
     }
 
     /**

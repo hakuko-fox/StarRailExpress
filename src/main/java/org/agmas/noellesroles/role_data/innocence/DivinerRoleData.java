@@ -31,6 +31,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
+import org.agmas.noellesroles.utils.GravityFlipAnchor;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.ItemCooldowns;
 import net.minecraft.world.item.ItemStack;
@@ -52,8 +53,9 @@ import java.util.UUID;
  * <p>
  * 玩法：背包界面里点选一名玩家作为「占卜目标」；随后用晶球右键一具尸体开始 3 秒占卜，
  * 完成后传送到目标的身边（目标存活→其位置；目标死亡→其尸体位置；死亡且无尸体→失败，不进入冷却也不破坏晶球）。
- * 传送后 10 秒内再次右键晶球可传送回原位置并使晶球进入 50 秒冷却；超过 10 秒未回传则自动进入冷却。
- * 每具尸体只能被同一名占卜家占卜一次。占卜成功后有 50% 概率破坏晶球（保留原有行为）。
+ * 目标与占卜家的直线距离超过 40 格时占卜失败，提示该玩家超出了占卜范围，且不进入冷却也不破坏晶球。
+ * 传送后 4 秒内再次右键晶球可传送回原位置并使晶球进入 50 秒冷却；超过 4 秒未回传则自动进入冷却。
+ * 每具尸体只能被同一名占卜家占卜一次。占卜成功后有 80% 概率破坏晶球。
  */
 public class DivinerRoleData extends SimpleRoleData {
 
@@ -64,11 +66,15 @@ public class DivinerRoleData extends SimpleRoleData {
     private static final int CHANNEL_TICKS = CHANNEL_SECONDS * SECOND;
 
     /** 传送后可回传原位置的时间窗口（秒）。 */
-    private static final int RETURN_WINDOW_SECONDS = 10;
+    private static final int RETURN_WINDOW_SECONDS = 4;
     private static final int RETURN_WINDOW_TICKS = RETURN_WINDOW_SECONDS * SECOND;
 
-    /** 晶球破坏概率（保留原有行为）。 */
-    private static final float BREAK_CHANCE = 0.5f;
+    /** 最大传送直线距离（格）。 */
+    private static final double MAX_TELEPORT_DISTANCE = 40.0D;
+    private static final double MAX_TELEPORT_DISTANCE_SQR = MAX_TELEPORT_DISTANCE * MAX_TELEPORT_DISTANCE;
+
+    /** 晶球破坏概率。 */
+    private static final float BREAK_CHANCE = 0.8f;
 
     /** 晶球商店售价（金币，写死）。 */
     public static final int CRYSTAL_BALL_PRICE = 150;
@@ -84,9 +90,6 @@ public class DivinerRoleData extends SimpleRoleData {
     /** 已占卜过的尸体实体 UUID（每具尸体只能占卜一次）。 */
     private final Set<UUID> divinedCorpses = new HashSet<>();
 
-    /** 是否已发放开局晶球。 */
-    private boolean gaveItem = false;
-
     // --- 施法状态 ---
     private boolean divining = false;
     private int divineTicks = 0;
@@ -99,6 +102,8 @@ public class DivinerRoleData extends SimpleRoleData {
     /** 传送前的位置（回传目标）。 */
     private Vec3 returnPos;
     private ResourceKey<Level> returnDim;
+    /** 回传点是否处于反重力方块带来的反重力；returnPos.y 记的是碰撞箱顶端（脚下接触点）。 */
+    private boolean returnFlipped = false;
 
     public DivinerRoleData(RoleDataContext context) {
         super(context);
@@ -115,7 +120,6 @@ public class DivinerRoleData extends SimpleRoleData {
     public void init() {
         this.target = null;
         this.divinedCorpses.clear();
-        this.gaveItem = false;
         this.divining = false;
         this.divineTicks = 0;
         this.divineBodyId = null;
@@ -123,6 +127,7 @@ public class DivinerRoleData extends SimpleRoleData {
         this.returnWindowTicks = 0;
         this.returnPos = null;
         this.returnDim = null;
+        this.returnFlipped = false;
         sync();
     }
 
@@ -209,7 +214,7 @@ public class DivinerRoleData extends SimpleRoleData {
                     ? sp.getServer().getLevel(returnDim)
                     : sp.serverLevel();
             if (level != null) {
-                teleport(sp, level, returnPos);
+                teleport(sp, level, returnPos, returnFlipped);
             }
         }
         setCooldown(sp);
@@ -229,14 +234,6 @@ public class DivinerRoleData extends SimpleRoleData {
         SREGameWorldComponent gw = SREGameWorldComponent.KEY.get(sp.level());
         if (!gw.isRunning() || !gw.isRole(sp, ModRoles.DIVINER)) {
             return;
-        }
-
-        // 开局发放晶球
-        if (!gaveItem && GameUtils.isPlayerAliveAndSurvival(sp)) {
-            sp.addItem(ModItems.CRYSTAL_BALL.getDefaultInstance().copy());
-            gaveItem = true;
-            sp.displayClientMessage(Component.translatable("message.noellesroles.diviner.intro",
-                    COOLDOWN_SECONDS, CRYSTAL_BALL_PRICE), false);
         }
 
         tickDivination(sp);
@@ -297,13 +294,26 @@ public class DivinerRoleData extends SimpleRoleData {
             return;
         }
 
+        // 跨维度或直线距离超过 40 格时无法传送，视为占卜失败。
+        if (destLevel != sp.serverLevel()
+                || sp.position().distanceToSqr(destPos) > MAX_TELEPORT_DISTANCE_SQR) {
+            sp.displayClientMessage(Component.translatable("message.noellesroles.diviner.out_of_range")
+                    .withStyle(ChatFormatting.RED), true);
+            return;
+        }
+
         // 该尸体标记为已占卜
         if (bodyId != null) {
             divinedCorpses.add(bodyId);
         }
 
-        // 记录回传点
-        this.returnPos = sp.position();
+        // 记录回传点：药水反重力时拒绝标点（提示已由 GravityFlipAnchor 发出）
+        GravityFlipAnchor.SkillAnchor anchor = GravityFlipAnchor.capture(sp);
+        if (anchor == null) {
+            return;
+        }
+        this.returnPos = new Vec3(anchor.x(), anchor.y(), anchor.z());
+        this.returnFlipped = anchor.flipped();
         this.returnDim = sp.serverLevel().dimension();
 
         teleport(sp, destLevel, destPos);
@@ -311,7 +321,7 @@ public class DivinerRoleData extends SimpleRoleData {
         sp.displayClientMessage(Component.translatable("message.noellesroles.diviner.teleported", targetName)
                 .withStyle(ChatFormatting.LIGHT_PURPLE), true);
 
-        // 保留原有行为：占卜成功后有概率破坏晶球
+        // 占卜成功后有概率破坏晶球
         breakCrystalBall(sp);
 
         // 开启回传窗口
@@ -336,7 +346,12 @@ public class DivinerRoleData extends SimpleRoleData {
     // ==================== 辅助方法 ====================
 
     private static void teleport(ServerPlayer sp, ServerLevel level, Vec3 pos) {
-        sp.teleportTo(level, pos.x, pos.y, pos.z, sp.getYRot(), sp.getXRot());
+        teleport(sp, level, pos, false);
+    }
+
+    private static void teleport(ServerPlayer sp, ServerLevel level, Vec3 pos, boolean flippedAnchor) {
+        sp.teleportTo(level, pos.x, GravityFlipAnchor.entityY(sp, pos.y, flippedAnchor), pos.z,
+                sp.getYRot(), sp.getXRot());
     }
 
     /** 根据实体 UUID 查找尸体（施法结束时重新获取）。 */
@@ -376,7 +391,7 @@ public class DivinerRoleData extends SimpleRoleData {
         return Component.translatable("message.noellesroles.diviner.unknown");
     }
 
-    /** 50% 概率破坏晶球（保留原有行为）。 */
+    /** 80% 概率破坏晶球。 */
     private void breakCrystalBall(ServerPlayer sp) {
         if (sp.level().random.nextFloat() < BREAK_CHANCE) {
             ItemStack held = sp.getMainHandItem();
@@ -447,7 +462,6 @@ public class DivinerRoleData extends SimpleRoleData {
         }
         tag.put("divinedCorpses", divinedList);
 
-        tag.putBoolean("gaveItem", this.gaveItem);
         tag.putBoolean("awaitingReturn", this.awaitingReturn);
         tag.putInt("returnWindowTicks", this.returnWindowTicks);
         if (this.returnPos != null) {
@@ -458,6 +472,7 @@ public class DivinerRoleData extends SimpleRoleData {
         if (this.returnDim != null) {
             tag.putString("returnDim", this.returnDim.location().toString());
         }
+        tag.putBoolean("returnFlipped", this.returnFlipped);
     }
 
     @Override
@@ -475,13 +490,13 @@ public class DivinerRoleData extends SimpleRoleData {
             }
         }
 
-        this.gaveItem = tag.contains("gaveItem") && tag.getBoolean("gaveItem");
         this.awaitingReturn = tag.contains("awaitingReturn") && tag.getBoolean("awaitingReturn");
         this.returnWindowTicks = tag.contains("returnWindowTicks") ? tag.getInt("returnWindowTicks") : 0;
         if (tag.contains("returnX")) {
             this.returnPos = new Vec3(tag.getDouble("returnX"), tag.getDouble("returnY"),
                     tag.getDouble("returnZ"));
         }
+        this.returnFlipped = tag.contains("returnFlipped") && tag.getBoolean("returnFlipped");
         if (tag.contains("returnDim")) {
             net.minecraft.resources.ResourceLocation loc = net.minecraft.resources.ResourceLocation
                     .tryParse(tag.getString("returnDim"));

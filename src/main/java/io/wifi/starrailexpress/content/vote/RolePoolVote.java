@@ -28,6 +28,7 @@ import io.wifi.starrailexpress.SRE;
 import io.wifi.starrailexpress.SREConfig;
 import io.wifi.starrailexpress.roster.pool.RolePool;
 import io.wifi.starrailexpress.roster.pool.RolePoolRegistry;
+import io.wifi.starrailexpress.roster.pool.RolePoolSyncServer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
@@ -37,20 +38,29 @@ import net.minecraft.server.level.ServerPlayer;
  * 「职业池」投票阶段——地图投票之前的那一步。
  *
  * <p>
- * 复用通用投票系统（{@link VoteManager}），投票类型为 {@link #TYPE_ID}，
- * 选项是全部可用池子，由 {@link SREConfig#rolePoolVoteSelectCount} 决定每人可选几个。
- * 投票结束后取票数最高的前 N 个池子<b>合并</b>写入职业轮换名单
- * （{@link RolePoolRegistry#applyToRoster(java.util.Collection)}），再执行
- * {@code onFinished}（通常是接着开地图投票）。
+ * 复用通用投票系统（{@link VoteManager}），投票类型为 {@link #TYPE_ID}。
  *
  * <p>
- * 客户端不依赖这个类：界面自己按选项的 {@code resultId}（{@code role_pool:<id>}）
- * 从 {@link RolePoolRegistry} 取池子内容。
+ * 本局职业池 = <b>基础池（{@link RolePoolRegistry#BASE_POOL_ID}）</b> + 投票选出的池子：
+ * 选项是从基础池以外的池子里随机抽出的 {@link #CANDIDATE_POOL_COUNT} 个，
+ * 由 {@link SREConfig#rolePoolVoteSelectCount} 决定每人可选几个；投票结束后取票数最高的前 N 个，
+ * 与基础池<b>合并</b>写入职业轮换名单（{@link RolePoolRegistry#applyToRoster(java.util.Collection)}），
+ * 再执行 {@code onFinished}（通常是接着开地图投票）。职业禁用优先级不变。
+ *
+ * <p>
+ * 客户端通过 {@link RolePoolSyncS2CPacket} 收到服务端当前池子快照后，界面按选项的
+ * {@code resultId}（{@code role_pool:<id>}）从 {@link RolePoolRegistry} 取池子内容。
  */
 public final class RolePoolVote {
 
     /** 投票类型 id，客户端的 {@code ClientVoteCache#getTypeId()} 用它区分界面。 */
     public static final String TYPE_ID = "role_pool";
+
+    /**
+     * 每局投票的候选池子数量：开局从<b>基础池以外的池子</b>里随机抽这么多个出来投票，
+     * 不再把所有池子一次性铺满界面。可投池子不足时全部参与。
+     */
+    public static final int CANDIDATE_POOL_COUNT = 3;
 
     private static boolean running;
 
@@ -59,9 +69,25 @@ public final class RolePoolVote {
     private RolePoolVote() {
     }
 
-    /** 职业池投票是否正在进行（用于避免重复开启）。 */
+    /**
+     * 职业池投票是否正在进行（用于避免重复开启）。
+     *
+     * <p>
+     * 不只看静态标记，还要确认会话真的还在：标记只在结束回调里清，
+     * 一旦会话被 {@code /sre:vote stop|clear} 或别处提前掐掉，标记就会残留成
+     * 「职业池投票正在进行中」的死锁状态（此时实际没有任何投票，任何新投票都被拒绝）。
+     */
     public static boolean isRunning() {
-        return running;
+        if (!running) {
+            return false;
+        }
+        VoteSession session = VoteManager.peekSession();
+        if (session == null || !TYPE_ID.equals(session.getTypeId())) {
+            // 会话已经不在（或被别的投票顶掉）：顺手把残留标记清掉
+            running = false;
+            return false;
+        }
+        return true;
     }
 
     /**
@@ -72,10 +98,13 @@ public final class RolePoolVote {
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> running = false);
     }
 
+    /** 职业池投票固定时长（秒）；地图投票时长与它相互独立。 */
+    public static final int DURATION_SECONDS = 12;
+
     /**
      * 开启职业池投票。
      *
-     * @param durationSeconds 与地图投票相同的时长（秒），内部至少取 5 秒
+     * @param durationSeconds 投票时长（秒），内部至少取 5 秒
      * @param onFinished      投票结束、池子写入名单之后执行；可为 {@code null}
      * @return 是否成功开启；已有其它投票在进行时返回 {@code false}
      */
@@ -87,11 +116,14 @@ public final class RolePoolVote {
         if (server == null) {
             return false;
         }
-        List<RolePool> pools = RolePoolRegistry.all();
-        if (pools.isEmpty()) {
+        // 基础池永远生效，投票只在其余池子里随机抽 CANDIDATE_POOL_COUNT 个
+        List<RolePool> votable = RolePoolRegistry.votablePools();
+        if (votable.isEmpty()) {
             return false;
         }
-        int select = Math.max(1, Math.min(SREConfig.instance().rolePoolVoteSelectCount, pools.size()));
+        List<RolePool> candidates = candidates(votable, CANDIDATE_POOL_COUNT, RANDOM);
+        RolePoolSyncServer.sendToAll();
+        int select = Math.max(1, Math.min(SREConfig.instance().rolePoolVoteSelectCount, candidates.size()));
         VoteManager.VoteBuilder builder = VoteManager
                 .builder(Component.translatable("gui.sre.role_pool_vote.title"))
                 .duration(Math.max(5, durationSeconds) * 20)
@@ -104,7 +136,7 @@ public final class RolePoolVote {
                     int online = server.getPlayerList().getPlayers().size();
                     return online > 0 && session.getTotalVotes() >= online;
                 });
-        for (RolePool pool : pools) {
+        for (RolePool pool : candidates) {
             builder.addOption(
                     VoteOption.text(pool.displayName(),
                             Component.translatable("gui.sre.role_pool_vote.option_hint",
@@ -113,9 +145,10 @@ public final class RolePoolVote {
         }
         builder.callback(session -> {
             running = false;
-            List<RolePool> winners = winners(session, select);
-            int roleCount = RolePoolRegistry.applyToRoster(winners);
-            announce(winners, roleCount);
+            // 本局职业池 = 基础池 + 票数最高的池子，合并后写入名单（禁用仍在分配阶段生效）
+            List<RolePool> applied = RolePoolRegistry.withBasePool(winners(session, select));
+            int roleCount = RolePoolRegistry.applyToRoster(applied);
+            announce(applied, roleCount);
             if (onFinished != null) {
                 onFinished.run();
             }
@@ -124,10 +157,30 @@ public final class RolePoolVote {
             return false;
         }
         running = true;
-        SRE.LOGGER.info("[RolePool] 职业池投票已开始：{} 个池子，每人可选 {} 个，时长 {} 秒",
-                pools.size(), select, durationSeconds);
+        SRE.LOGGER.info("[RolePool] 职业池投票已开始：基础池固定生效，可投 {} 个池子中随机抽 {} 个候选，每人可选 {} 个，时长 {} 秒",
+                votable.size(), candidates.size(), select, durationSeconds);
         return true;
     }
+
+    /**
+     * 纯逻辑：从可投池子里随机抽 {@code count} 个作为本局投票候选。
+     *
+     * <p>
+     * 池子总数不足 {@code count} 时全部参与（顺序同样被打乱）；空集合返回空列表。
+     *
+     * @param pools  可投池子（调用方传入 {@link RolePoolRegistry#votablePools()}）
+     * @param count  要抽几个
+     * @param random 打乱用的随机源
+     */
+    static List<RolePool> candidates(List<RolePool> pools, int count, Random random) {
+        if (pools == null || pools.isEmpty()) {
+            return List.of();
+        }
+        List<RolePool> shuffled = new ArrayList<>(pools);
+        Collections.shuffle(shuffled, random);
+        return List.copyOf(shuffled.subList(0, Math.min(Math.max(0, count), shuffled.size())));
+    }
+
     private static List<RolePool> winners(VoteSession session, int select) {
         List<VoteOption> options = session.getOptions();
         Map<Integer, Integer> tally = session.getIndexResults();

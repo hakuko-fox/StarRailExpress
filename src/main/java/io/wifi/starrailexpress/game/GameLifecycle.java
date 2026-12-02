@@ -144,6 +144,10 @@ final class GameLifecycle {
             trueStartGame(world, gameMode, time);
             return;
         }
+        // 若当前地图为 .sremap 压缩地图包且含方块数据，走 FastMapPaster 异步差分极速还原
+        if (io.wifi.starrailexpress.mapsystem.MapPackageLoader.enqueueFastPackageReset(world, areas, gameMode, time)) {
+            return;
+        }
         if (areas.areasSettings.mustCopy || resetPoints.isEmpty() || SREConfig.instance().enableAutoTrainReset) {
             var task = new ServerTaskInfoClasses.FullTrainResetTask(areas, world, gameMode, time);
             serverTaskQueue.add(task);
@@ -160,6 +164,8 @@ final class GameLifecycle {
         // 延迟5s
         SRE.LOGGER.info("=".repeat(20));
         SRE.LOGGER.info("Game Started!");
+        // 开局即清理上一局残留的自定义胜利数据，避免额外获胜职业带进本局结算
+        SREGameRoundEndComponent.KEY.get(world).resetCustomWinnerData();
         executeFunction(world.getServer().createCommandSourceStack(), "harpymodloader:early_start_game");
         executeFunction(world.getServer().createCommandSourceStack(),
                 "harpymodloader:early_start_game_" + MapManager.last_start_map);
@@ -198,6 +204,7 @@ final class GameLifecycle {
         SREWorldBlackoutComponent.KEY.get(world).reset();
         component.setGameStatus(SREGameWorldComponent.GameStatus.STOPPING);
         component.gameMode.stopGame(world);
+        org.agmas.noellesroles.game.command_block.CommandBlockFinaleManager.onGameStopping(world, component);
         org.agmas.noellesroles.game.MirrorReunionEndEgg.onGameStopping(world, component);
     }
 
@@ -483,6 +490,7 @@ final class GameLifecycle {
                     serverPlayerEntity);
             if (!echoMode && sponsorPlush != null) {
                 serverPlayerEntity.addItem(sponsorPlush);
+                io.wifi.starrailexpress.plush.PlushEquipmentManager.syncPlayerNow(serverPlayerEntity);
             }
 
             if (!echoMode) serverPlayerEntity.addItem(letter);
@@ -668,7 +676,7 @@ final class GameLifecycle {
         RadioItem.RADIO_GROUP.clear();
 
         // reset game component
-        roundEnd.CustomWinnerPlayers.clear();
+        roundEnd.resetCustomWinnerData();
 
         SREGameTimeComponent.KEY.get(world).reset();
         gameComponent.clearRoleMap(false);

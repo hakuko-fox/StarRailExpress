@@ -46,6 +46,7 @@ public class SREReceiverRegister {
 
     public static void registerGlobalReceivers() {
         SceneAssetNetwork.registerServerReceivers();
+        io.wifi.starrailexpress.mapsystem.editor.MapEditorNetwork.registerServerReceivers();
         io.wifi.starrailexpress.training.TrainingRules.register();
         ServerPlayNetworking.registerGlobalReceiver(io.wifi.starrailexpress.training.TrainingActionPayload.ID,
                 (payload, context) -> context.server().execute(() ->
@@ -75,6 +76,7 @@ public class SREReceiverRegister {
         UpdateSkinSelectedPayload.registerReceiver();
         UpdateNameTagSelectedPayload.registerReceiver();
         UpdatePetPublicPayload.registerReceiver();
+        UpdatePlushPoseC2SPayload.registerReceiver();
         // 服务端处理客户端投票包
         ServerPlayNetworking.registerGlobalReceiver(VoteCastC2SPacket.TYPE, (packet, context) -> {
             VoteManager.handleVoteCast(context.player(), packet.optionIndices());
@@ -296,10 +298,9 @@ public class SREReceiverRegister {
         ServerPlayer sp = context.player();
         boolean isJoin = payload.isJoin();
         if (isJoin) {
-            if (GameUtils.isPlayerSpectator(sp)) {
-                TrainVoicePlugin.addPlayer(sp.getUUID());
-            }
+            io.wifi.starrailexpress.game.PendingDeathVoiceManager.completeSpectatorVoice(sp);
         } else {
+            io.wifi.starrailexpress.game.PendingDeathVoiceManager.cancel(sp.getUUID());
             TrainVoicePlugin.resetPlayer(sp.getUUID());
         }
     }

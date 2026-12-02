@@ -67,6 +67,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
 import java.util.stream.Collectors;
+import io.wifi.starrailexpress.game.RoundOverrides;
 
 public class SREHideAndSeekGameMode extends SREMurderGameMode {
 
@@ -188,8 +189,8 @@ public class SREHideAndSeekGameMode extends SREMurderGameMode {
                 Harpymodloader.LOGGER.debug("Assigned role " + value.getIdentifier() + " to " + key.getName());
                 if (value.canUseKiller()) {
                     SREPlayerShopComponent playerShopComponent = SREPlayerShopComponent.KEY.get(key);
-                    if (playerShopComponent.balance < GameConstants.getMoneyStart())
-                        playerShopComponent.setBalance(GameConstants.getMoneyStart());
+                    if (playerShopComponent.balance < RoundOverrides.startingMoney())
+                        playerShopComponent.setBalance(RoundOverrides.startingMoney());
                 }
             } else {
                 // 如果没有分配角色，则分配默认平民角色
@@ -378,8 +379,9 @@ public class SREHideAndSeekGameMode extends SREMurderGameMode {
                 }
             }
             {
-                // 分配forceTeam
-                for (var entry : PlayerRoleWeightManager.ForcePlayerTeam.entrySet()) {
+                // 分配forceTeam：handleForceFailure 会删除 ForcePlayerTeam 中的条目，
+                // 必须遍历快照，否则直接迭代原 Map 会抛 ConcurrentModificationException
+                for (var entry : new ArrayList<>(PlayerRoleWeightManager.ForcePlayerTeam.entrySet())) {
                     UUID playerUid = entry.getKey();
                     var selectedPlayer = unassignedPlayers.stream().filter((p) -> p.getUUID().equals(playerUid))
                             .findFirst().orElse(null);
@@ -420,7 +422,7 @@ public class SREHideAndSeekGameMode extends SREMurderGameMode {
             }
             if (selectedRole != null) {
                 int selectedRoleType = PlayerRoleWeightManager.getRoleType(selectedRole);
-                Player selectedPlayer = pickPlayerWithProgressBias(serverWorld, unassignedPlayers, selectedRoleType);
+                Player selectedPlayer = pickPlayerWithProgressBias(serverWorld, unassignedPlayers, selectedRoleType, selectedRole);
                 if (selectedPlayer != null) {
                     unassignedPlayers.remove(selectedPlayer);
                     roleAssignments.put(selectedPlayer, selectedRole);

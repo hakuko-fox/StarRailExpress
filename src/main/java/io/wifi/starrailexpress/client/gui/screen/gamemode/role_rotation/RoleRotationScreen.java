@@ -548,7 +548,7 @@ public class RoleRotationScreen extends Screen {
         List<FormattedCharSequence> lines = getRoleIntroLines(role, wrapW);
         int visible = Math.max(1, (detailY + detailH - PAD - textY) / DETAIL_LINE_H);
         for (int i = 0; i < visible && i < lines.size(); i++) {
-            g.drawString(font, lines.get(i), x, textY + i * DETAIL_LINE_H, TEXT, false);
+            g.drawString(font, lines.get(i), x, textY + i * DETAIL_LINE_H, 0xFFFFF4DC, false);
         }
     }
 

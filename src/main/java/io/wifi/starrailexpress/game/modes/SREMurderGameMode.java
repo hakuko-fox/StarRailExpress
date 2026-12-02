@@ -71,6 +71,7 @@ import io.wifi.starrailexpress.event.GameplayExtensionEvents;
 
 import java.util.*;
 import java.util.stream.Collectors;
+import io.wifi.starrailexpress.game.RoundOverrides;
 
 public class SREMurderGameMode extends GameMode {
     private static final int VIGILANTE_PASSIVE_MONEY_AMOUNT = 5;
@@ -142,8 +143,8 @@ public class SREMurderGameMode extends GameMode {
                 Harpymodloader.LOGGER.debug("Assigned role " + value.getIdentifier() + " to " + key.getName());
                 if (value.canUseKiller()) {
                     SREPlayerShopComponent playerShopComponent = SREPlayerShopComponent.KEY.get(key);
-                    if (playerShopComponent.balance < GameConstants.getMoneyStart())
-                        playerShopComponent.setBalance(GameConstants.getMoneyStart());
+                    if (playerShopComponent.balance < RoundOverrides.startingMoney())
+                        playerShopComponent.setBalance(RoundOverrides.startingMoney());
                 }
             } else {
                 // 如果没有分配角色，则分配默认平民角色
@@ -751,8 +752,9 @@ public class SREMurderGameMode extends GameMode {
                 }
             }
             {
-                // 分配forceTeam
-                for (var entry : PlayerRoleWeightManager.ForcePlayerTeam.entrySet()) {
+                // 分配forceTeam：handleForceFailure 会删除 ForcePlayerTeam 中的条目，
+                // 必须遍历快照，否则直接迭代原 Map 会抛 ConcurrentModificationException
+                for (var entry : new ArrayList<>(PlayerRoleWeightManager.ForcePlayerTeam.entrySet())) {
                     UUID playerUid = entry.getKey();
                     var selectedPlayer = unassignedPlayers.stream().filter((p) -> p.getUUID().equals(playerUid))
                             .findFirst().orElse(null);
@@ -794,7 +796,7 @@ public class SREMurderGameMode extends GameMode {
             }
             if (selectedRole != null) {
                 int selectedRoleType = PlayerRoleWeightManager.getRoleType(selectedRole);
-                Player selectedPlayer = pickPlayerWithProgressBias(serverWorld, unassignedPlayers, selectedRoleType);
+                Player selectedPlayer = pickPlayerWithProgressBias(serverWorld, unassignedPlayers, selectedRoleType, selectedRole);
                 if (selectedPlayer != null) {
                     unassignedPlayers.remove(selectedPlayer);
                     roleAssignments.put(selectedPlayer, selectedRole);
@@ -854,8 +856,20 @@ public class SREMurderGameMode extends GameMode {
 
     public static Player pickPlayerWithProgressBias(ServerLevel serverWorld, List<ServerPlayer> unassignedPlayers,
             int selectedRoleType) {
-        // 目前采用forceTeam逻辑所以无需判断
         return PlayerRoleAssigner.pickByInverseWeight(unassignedPlayers, selectedRoleType);
+    }
+
+    /**
+     * 同上，但把「抽的是哪个职业」也带进去。
+     *
+     * <p>
+     * 持有自定义卡并指定了这个职业的玩家会额外乘上定向加成（{@link FactionCardForcing}），
+     * 于是「谁拿到这个职业」明显偏向持卡人，而抽取本身仍然是随机的——抽不到就在局末结算时退卡。
+     */
+    public static Player pickPlayerWithProgressBias(ServerLevel serverWorld, List<ServerPlayer> unassignedPlayers,
+            int selectedRoleType, SRERole role) {
+        return PlayerRoleAssigner.pickByInverseWeight(unassignedPlayers, selectedRoleType,
+                role == null ? null : role.identifier());
     }
 
     @Override
@@ -1153,6 +1167,19 @@ public class SREMurderGameMode extends GameMode {
             }
             if (playerRole instanceof CustomWinnerRoleInterface cwr) {
                 isWinner = cwr.didPlayerWin(player, isWinner, winStatus);
+            }
+        }
+        java.util.UUID possessedTarget = org.agmas.noellesroles.game.modifier.vengeful_spirit.VengefulSpiritManager
+                .getPossessedTarget(player.getUUID());
+        if (possessedTarget != null && !possessedTarget.equals(player.getUUID())
+                && org.agmas.noellesroles.game.modifier.vengeful_spirit.VengefulSpiritManager
+                        .getPossessedTarget(possessedTarget) == null) {
+            ServerPlayer target = world.getServer().getPlayerList().getPlayer(possessedTarget);
+            if (target != null) {
+                SRERole targetRole = gameComponent.getRole(target);
+                if (targetRole != null) {
+                    return isPlayerTheWinner(world, target, targetRole, roundEnd, gameComponent);
+                }
             }
         }
         return isWinner;

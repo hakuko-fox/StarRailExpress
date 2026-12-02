@@ -65,6 +65,85 @@ public class RoleManageConfigUI {
         autoNeutralCount = autoNeutral;
     }
 
+    /**
+     * 乐观写入某一种强制人数（{@link #forcedKillerCount} 那一族）。
+     *
+     * <p>
+     * 游戏设置页点 {@code +/-/自动} 后先用它把本地镜像改成新值：服务端会广播一份真快照回来覆盖，
+     * 但在那之前界面就读到旧值、连续点第二次还会按旧值加减而丢步。取值口径与
+     * {@code /setRoleCount <kind> <n>} 一致，{@code -1} = 自动。
+     *
+     * @param kind {@code killer} / {@code vigilante} / {@code neutral}，其它值忽略
+     */
+    public static void setForcedRoleCount(String kind, int value) {
+        switch (kind) {
+            case "killer" -> forcedKillerCount = value;
+            case "vigilante" -> forcedVigilanteCount = value;
+            case "neutral" -> forcedNeutralCount = value;
+            default -> {
+                // 未知种类不猜，交给服务端快照决定
+            }
+        }
+    }
+
+    // ── 本局覆盖（设置页可改，直接影响下一局）────────────────────────────
+    /** 本局时长覆盖（分钟）；{@code -1} = 跟随模式默认。 */
+    public static int roundMinutes = -1;
+    /** 本局初始金币覆盖；{@code -1} = 跟随配置，{@code 0} = 真的不发钱。 */
+    public static int roundStartingMoney = -1;
+    /** 配置里的初始金币（「自动」时显示它）。 */
+    public static int defaultStartingMoney;
+
+    /** 收到服务端快照时更新本局覆盖。 */
+    public static void setRoundOverrides(int minutes, int startingMoney, int defaultMoney) {
+        roundMinutes = minutes;
+        roundStartingMoney = startingMoney;
+        defaultStartingMoney = defaultMoney;
+    }
+
+    // ── 职业权重快照（设置页「职业概率」页签用）────────────────────────────
+    public static final HashMap<String, Float> RoleWeights = new HashMap<>();
+    public static boolean useCustomRoleWeights = true;
+    public static boolean roleWeightsSynced = false;
+
+    /** 收到服务端快照时更新职业权重镜像。 */
+    public static void setRoleWeights(HashMap<String, Float> weights, boolean useCustom) {
+        RoleWeights.clear();
+        if (weights != null) {
+            RoleWeights.putAll(weights);
+        }
+        useCustomRoleWeights = useCustom;
+        roleWeightsSynced = true;
+    }
+
+    /** 获取某职业在客户端镜像中的权重（未配置时默认 1.0f）。 */
+    public static float getRoleWeight(String roleId) {
+        if (roleId == null) {
+            return 1.0f;
+        }
+        Float value = RoleWeights.get(roleId);
+        return value != null && value >= 0f ? value : 1.0f;
+    }
+
+    /** 乐观写入单个职业的本地权重镜像。 */
+    public static void setRoleWeightLocal(String roleId, float weight) {
+        if (roleId != null) {
+            RoleWeights.put(roleId, Math.max(0f, weight));
+        }
+    }
+
+    /** 乐观重置单个职业的本地权重镜像。 */
+    public static void resetRoleWeightLocal(String roleId) {
+        if (roleId != null) {
+            RoleWeights.remove(roleId);
+        }
+    }
+
+    /** 乐观清空全部本地权重镜像。 */
+    public static void resetAllRoleWeightsLocal() {
+        RoleWeights.clear();
+    }
+
     public static class RoleAndModifierSyncInfo {
         public HashMap<String, Boolean> roleInfo;
         public HashMap<String, Boolean> modifierInfo;
@@ -82,6 +161,17 @@ public class RoleManageConfigUI {
         public int autoKillerCount;
         public int autoVigilanteCount;
         public int autoNeutralCount;
+
+        /** 本局时长覆盖（分钟）；-1 = 跟随模式默认。 */
+        public int roundMinutes = -1;
+        /** 本局初始金币覆盖；-1 = 跟随配置，0 = 真的不发钱。 */
+        public int roundStartingMoney = -1;
+        /** 配置里的初始金币（设置页显示「自动 (N)」用）。 */
+        public int defaultStartingMoney;
+
+        /** 自定义职业权重表与总开关。 */
+        public HashMap<String, Float> roleWeights = new HashMap<>();
+        public boolean useCustomRoleWeights = true;
 
         public RoleAndModifierSyncInfo() {
             this(new HashMap<>(), new HashMap<>());

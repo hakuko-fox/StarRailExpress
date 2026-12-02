@@ -18,6 +18,7 @@ package io.wifi.starrailexpress.customrole;
 import io.wifi.starrailexpress.SRE;
 import io.wifi.starrailexpress.SREConfig;
 import io.wifi.starrailexpress.api.InstinctType;
+import io.wifi.starrailexpress.api.RoleTeam;
 import io.wifi.starrailexpress.api.RoleSkill;
 import io.wifi.starrailexpress.api.SRERole;
 import io.wifi.starrailexpress.api.TMMRoles;
@@ -63,7 +64,6 @@ import org.agmas.harpymodloader.modifiers.HMLModifiers;
 import org.agmas.harpymodloader.modifiers.SREModifier;
 import org.agmas.noellesroles.client.RoleInstinctRegister;
 import org.agmas.noellesroles.init.ModItems;
-import org.agmas.noellesroles.role.ModRoles;
 import org.agmas.noellesroles.utils.FlagUtils;
 import org.agmas.noellesroles.utils.RoleUtils;
 import org.jetbrains.annotations.NotNull;
@@ -403,6 +403,20 @@ public class CustomRoleLoader {
         SRERole role = new CustomNormalRole(id, color, data.isInnocent, data.canUseKiller,
                 mood, maxSprintTime, data.canSeeTime,
                 effects.isEmpty() ? new ArrayList<>() : effects, shop);
+
+        // 自定义心情旗帜：留空时沿用按阵营分派的通用旗帜
+        if (data.customMoodFlag != null && !data.customMoodFlag.isBlank())
+            role.setCustomMoodFlag(data.customMoodFlag);
+
+        // 隐藏阵营：空串表示使用真实阵营
+        if (data.hiddenTeam != null && !data.hiddenTeam.isBlank()) {
+            try {
+                role.setHiddenTeam(RoleTeam.Team.valueOf(data.hiddenTeam.trim().toUpperCase(Locale.ROOT)));
+            } catch (IllegalArgumentException ignored) {
+            }
+        }
+        if (data.notCountedInOtherRoleVictory)
+            role.setNotCountedInOtherRoleVictory(true);
 
         // 心情值(san)上限：默认 1.0，setMaxMood 内部已夹取为 >= 0
         role.setMaxMood(data.moodMax);
@@ -1857,9 +1871,9 @@ public class CustomRoleLoader {
         int alivePlayerCount = 0;
         for (var p : serverLevel.players()) {
             if (GameUtils.isPlayerAliveAndSurvival(p)) {
-                // 黑白（monokuma）在场不计入存活人数：避免其在「只剩自己/只剩自己和指定职业」
-                // 的判定中阻挡游戏结束（场上只剩自己+黑白时应能正常结算）
-                if (gameComponent.isRole(p, ModRoles.MONOKUMA))
+                // 「不计入其它职业胜利结算」的职业（黑白、轮盘恶魔）不参与存活人数统计，
+                // 避免其在「只剩自己/只剩自己和指定职业」判定中阻挡游戏结束。
+                if (SRERole.isVictoryCountExcluded(p))
                     continue;
                 alivePlayerCount++;
             }
@@ -1903,9 +1917,9 @@ public class CustomRoleLoader {
                 for (var p : serverLevel.players()) {
                     if (!GameUtils.isPlayerAliveAndSurvival(p) || p == customPlayer)
                         continue;
-                    // 黑白（monokuma）在场不参与条件6判定：既不算指定职业也不算外人，
-                    // 不会因其在场而阻止游戏结束（场上只剩自己+指定职业+黑白时应正常结算）
-                    if (gameComponent.isRole(p, ModRoles.MONOKUMA))
+                    // 「不计入其它职业胜利结算」的职业不参与条件6判定：既不算指定职业也不算外人，
+                    // 不会因其在场而阻止游戏结束。
+                    if (SRERole.isVictoryCountExcluded(p))
                         continue;
                     SRERole pRole = gameComponent.getRole(p);
                     boolean matched = false;

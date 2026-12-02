@@ -40,12 +40,14 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.level.entity.EntityTypeTest;
+import org.agmas.noellesroles.content.effects.GravityFlipEntityHandler;
 import org.agmas.noellesroles.content.entity.PuppeteerBodyEntity;
 import org.agmas.noellesroles.init.ModEffects;
 import org.agmas.noellesroles.init.ModEntities;
 import org.agmas.noellesroles.init.ModItems;
 import org.agmas.noellesroles.role.ModRoles;
 import org.agmas.noellesroles.role_data.innocence.FoolRoleData;
+import org.agmas.noellesroles.utils.GravityFlipAnchor;
 
 import java.util.*;
 
@@ -159,6 +161,7 @@ public class TarotAssemblyManager {
         comp.meetingEndTick = currentTick + MEETING_DURATION_TICKS;
         comp.voteEndTick = 0;
         comp.meetingOriginalPositions.clear();
+        comp.meetingOriginalFlipped.clear();
         comp.meetingPuppetIds.clear();
         comp.voteEligibleParticipants.clear();
         comp.meetingVotes.clear();
@@ -253,9 +256,15 @@ public class TarotAssemblyManager {
             ServerLevel serverLevel) {
         player.stopSleeping();
         player.stopRiding();
+        GravityFlipAnchor.SkillAnchor anchor = GravityFlipAnchor.capture(player);
+        if (anchor == null) {
+            // 药水反重力下不允许保存会议标点；提示已由 GravityFlipAnchor 发出。
+            return;
+        }
         foolComp.meetingOriginalPositions.put(player.getUUID(),
-                new double[] { player.getX(), player.getY(), player.getZ(),
+                new double[] { anchor.x(), anchor.y(), anchor.z(),
                         player.getYRot(), player.getXRot() });
+        foolComp.meetingOriginalFlipped.put(player.getUUID(), anchor.flipped());
 
         syncParticipantMeetingState(player, true, foolComp.meetingEndTick, foolComp.voteInProgress,
                 foolComp.voteEndTick);
@@ -364,6 +373,7 @@ public class TarotAssemblyManager {
         comp.meetingEndTick = 0;
         comp.voteEndTick = 0;
         comp.meetingOriginalPositions.clear();
+        comp.meetingOriginalFlipped.clear();
         comp.meetingPuppetIds.clear();
         comp.voteEligibleParticipants.clear();
         comp.meetingVotes.clear();
@@ -376,8 +386,9 @@ public class TarotAssemblyManager {
     private static void teleportBack(ServerPlayer player, FoolRoleData foolComp,
             ServerLevel serverLevel) {
         double[] pos = foolComp.meetingOriginalPositions.remove(player.getUUID());
+        boolean flipped = Boolean.TRUE.equals(foolComp.meetingOriginalFlipped.remove(player.getUUID()));
         if (pos != null) {
-            player.teleportTo(serverLevel, pos[0], pos[1], pos[2],
+            player.teleportTo(serverLevel, pos[0], GravityFlipAnchor.entityY(player, pos[1], flipped), pos[2],
                     Set.of(), (float) pos[3], (float) pos[4]);
         }
 
@@ -396,6 +407,9 @@ public class TarotAssemblyManager {
         player.removeEffect(ModEffects.TAROT_ASSEMBLY);
         player.removeEffect(ModEffects.DOMAIN_MARK);
         player.removeEffect(MobEffects.NIGHT_VISION);
+
+        // 反重力恢复成开会前的状态，会议期间的变化不带回本体
+        GravityFlipEntityHandler.restoreOwnerFlip(player);
 
         player.displayClientMessage(
                 Component.translatable("message.noellesroles.fool.left_meeting").withStyle(ChatFormatting.GRAY),

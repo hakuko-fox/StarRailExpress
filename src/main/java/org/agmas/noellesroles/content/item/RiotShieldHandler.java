@@ -24,6 +24,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -31,6 +32,7 @@ import net.minecraft.world.phys.Vec3;
 import org.agmas.noellesroles.Noellesroles;
 import org.agmas.noellesroles.init.ModItems;
 import org.agmas.noellesroles.role_data.killer.DreamRoleData;
+import org.agmas.noellesroles.game.roles.killer.dream.DreamHealthComponent;
 
 public class RiotShieldHandler {
     /** 格挡判定允许的最大夹角：攻击者需位于受害者正面 120° 扇区内。 */
@@ -48,7 +50,7 @@ public class RiotShieldHandler {
      * <ul>
      * <li>短管霰弹枪（{@code noellesroles:short_shotgun}）</li>
      * <li>飞斧（{@code noellesroles:throwing_axe}）</li>
-     * <li>飞刀（{@code noellesroles:throwing_knife}，回退 {@code throwing_knife_hit}）</li>
+     * <li>飞刀（{@code noellesroles:throwing_knife}）</li>
      * <li>手里剑（{@code noellesroles:ninja_shuriken}）</li>
      * <li>爆炸弩（{@code noellesroles:firework_crossbow}）</li>
      * </ul>
@@ -70,9 +72,8 @@ public class RiotShieldHandler {
                 || deathReason.equals(GameConstants.DeathReasons.SHORT_SHOTGUN)
                 // 飞斧（实体用物品自身注册 id 作为死因）
                 || deathReason.equals(ModItems.THROWING_AXE_DEATH_REASON)
-                // 飞刀（同上：物品 id + 回退 id）
-                || deathReason.equals(Noellesroles.id("throwing_knife"))
-                || deathReason.equals(GameConstants.DeathReasons.THROWING_KNIFE_HIT)
+                // 飞刀（实体使用物品 id 作为死因）
+                || deathReason.equals(GameConstants.DeathReasons.THROWING_KNIFE)
                 // 手里剑
                 || deathReason.equals(Noellesroles.id("ninja_shuriken"))
                 // 爆炸弩
@@ -181,6 +182,9 @@ public class RiotShieldHandler {
                 1.0F);
         if (!victim.isCreative()) {
             shieldStack.hurtAndBreak(1, victim, mainHand ? EquipmentSlot.MAINHAND : EquipmentSlot.OFFHAND);
+        }
+        if (victim instanceof ServerPlayer serverPlayer) {
+            DreamHealthComponent.KEY.get(serverPlayer).restoreToAtLeastEighth();
         }
 
         return true;

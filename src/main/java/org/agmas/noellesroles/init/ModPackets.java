@@ -155,6 +155,15 @@ public class ModPackets {
                 PurpleMonsterProgressS2CPacket.CODEC);
         PayloadTypeRegistry.playS2C().register(org.agmas.noellesroles.packet.CommandBlockProgressS2CPacket.ID,
                 org.agmas.noellesroles.packet.CommandBlockProgressS2CPacket.CODEC);
+        PayloadTypeRegistry.playS2C().register(
+                org.agmas.noellesroles.packet.CommandBlockImpactS2CPacket.ID,
+                org.agmas.noellesroles.packet.CommandBlockImpactS2CPacket.CODEC);
+        PayloadTypeRegistry.playS2C().register(
+                org.agmas.noellesroles.packet.HimFxS2CPacket.ID,
+                org.agmas.noellesroles.packet.HimFxS2CPacket.CODEC);
+        PayloadTypeRegistry.playS2C().register(
+                org.agmas.noellesroles.packet.CommandBlockFinaleS2CPacket.ID,
+                org.agmas.noellesroles.packet.CommandBlockFinaleS2CPacket.CODEC);
         PayloadTypeRegistry.playC2S().register(PurpleMonsterEventC2SPacket.ID,
                 PurpleMonsterEventC2SPacket.CODEC);
         // PayloadTypeRegistry.playS2C().register(FakeSteveHuntS2CPacket.ID,
@@ -261,6 +270,10 @@ public class ModPackets {
         PayloadTypeRegistry.playC2S().register(AmonSelectTargetC2SPacket.ID, AmonSelectTargetC2SPacket.CODEC);
         PayloadTypeRegistry.playC2S().register(ManipulatorControlInputC2SPacket.ID,
                 ManipulatorControlInputC2SPacket.CODEC);
+        PayloadTypeRegistry.playC2S().register(RemoteControlActionC2SPacket.ID,
+                RemoteControlActionC2SPacket.CODEC);
+        PayloadTypeRegistry.playS2C().register(RemoteControlHostSyncS2CPacket.ID,
+                RemoteControlHostSyncS2CPacket.CODEC);
         // 金属怪钢卷形态：每 tick 上报移动键与朝向
         PayloadTypeRegistry.playC2S().register(
                 org.agmas.noellesroles.packet.SteelCoilInputC2SPacket.ID,
@@ -501,5 +514,24 @@ public class ModPackets {
         // （这类玩家没有 AyayayaRoleData，走不了 CCA 的 RoleData 同步）
         PayloadTypeRegistry.playS2C().register(PostmanDeliveryStateS2CPacket.ID,
                 PostmanDeliveryStateS2CPacket.CODEC);
+
+        // 举重器材小游戏：S2C 打开界面 & 躺姿同步 / C2S 完成与退出上报
+        PayloadTypeRegistry.playS2C().register(OpenWeightliftingMinigameS2CPacket.ID,
+                OpenWeightliftingMinigameS2CPacket.CODEC);
+        PayloadTypeRegistry.playS2C().register(WeightliftingPoseS2CPacket.ID,
+                WeightliftingPoseS2CPacket.CODEC);
+        PayloadTypeRegistry.playC2S().register(WeightliftingCompleteC2SPacket.ID,
+                WeightliftingCompleteC2SPacket.CODEC);
+        PayloadTypeRegistry.playC2S().register(WeightliftingExitC2SPacket.ID,
+                WeightliftingExitC2SPacket.CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(WeightliftingCompleteC2SPacket.ID,
+                (payload, context) -> context.server().execute(() ->
+                        org.agmas.noellesroles.game.minigame.weightlifting.WeightliftingMinigameSessions
+                                .handleComplete(context.player(), payload.benchPos())));
+        ServerPlayNetworking.registerGlobalReceiver(WeightliftingExitC2SPacket.ID,
+                (payload, context) -> context.server().execute(() ->
+                        org.agmas.noellesroles.game.minigame.weightlifting.WeightliftingMinigameSessions
+                                .handleExit(context.player(), payload.benchPos())));
+        org.agmas.noellesroles.game.minigame.weightlifting.WeightliftingMinigameSessions.registerEvents();
     }
 }
