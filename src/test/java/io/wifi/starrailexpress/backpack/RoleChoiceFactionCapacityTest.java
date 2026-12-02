@@ -77,6 +77,21 @@ class RoleChoiceFactionCapacityTest {
     }
 
     @Test
+    void eventRoleCanUseOnlyItsDedicatedSlotWhenNoRegularKillerSlotRemains() {
+        var first = new BackpackRoleChoiceResolver.Request(UUID.randomUUID(), "noellesroles:undead_lord", 4, 0);
+        var second = new BackpackRoleChoiceResolver.Request(UUID.randomUUID(), first.roleId(), 4, 0);
+        var regular = request("sre:killer", 4);
+
+        var result = BackpackRoleChoiceResolver.resolve(List.of(first, second, regular),
+                Map.of(first.roleId(), 1, regular.roleId(), 1), Map.of(),
+                Map.of(4, 0), Map.of(), new Random(7));
+
+        assertEquals(List.of(first.roleId()), List.copyOf(result.winners().values()));
+        assertEquals(2, result.losers().size());
+        assertTrue(result.losers().contains(regular.playerId()));
+    }
+
+    @Test
     void multiSlotRoleNeedsAllOfItsFactionSlots() {
         var role = new BackpackRoleChoiceResolver.Request(UUID.randomUUID(), "sre:dictator", 5, 2);
         var capacities = Map.of(role.roleId(), 1);

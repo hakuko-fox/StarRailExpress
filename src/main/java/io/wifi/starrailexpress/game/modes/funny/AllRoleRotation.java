@@ -37,9 +37,10 @@ import org.agmas.harpymodloader.modded_murder.RoleAssignmentManager;
 import org.agmas.harpymodloader.modded_murder.PlayerRoleWeightManager;
 import org.agmas.harpymodloader.modded_murder.ForceTeamInfo.ForceTeamType;
 import org.agmas.harpymodloader.modded_murder.ModdedWeights;
+import org.agmas.noellesroles.game.halloween.HalloweenRuntime;
+import org.agmas.noellesroles.role.ModRoles;
 
 import java.util.*;
-import java.util.function.Predicate;
 
 /**
  * Murder 模式的全職業輪選。
@@ -77,15 +78,31 @@ public final class AllRoleRotation {
         Map<Integer, Integer> factionSeats = new HashMap<>(Map.of(
                 4, killerCount, 5, vigilanteCount, 2, neutralsCount,
                 1, Math.max(0, players.size() - killerCount - vigilanteCount - neutralsCount)));
-        boolean eggAssigned = false;
+        boolean eggAssigned = !players.isEmpty() && reserveHalloweenSeat(serverWorld, factionSeats);
+        int eventSlots = eggAssigned ? 1 : 0;
+        if (eggAssigned) {
+            // An exact reservation for the event role already uses the event's seat.
+            ServerPlayer recipient = players.stream()
+                    .filter(player -> forcedRoles.get(player.getUUID()) == ModRoles.UNDEAD_LORD)
+                    .findFirst().orElse(null);
+            if (recipient != null) {
+                roleAssignments.put(recipient, ModRoles.UNDEAD_LORD);
+                forcedPlayers.add(recipient);
+                eventSlots = 0;
+            }
+            forcedRoles.values().removeIf(role -> role == ModRoles.UNDEAD_LORD);
+        }
+
         List<ServerPlayer> companionPlayers = new ArrayList<>(players);
-        companionPlayers.removeIf(player -> forcedRoles.containsKey(player.getUUID()));
+        companionPlayers.removeIf(player -> forcedPlayers.contains(player) || forcedRoles.containsKey(player.getUUID()));
         Collections.shuffle(companionPlayers, new Random(random.nextLong()));
         for (Map.Entry<UUID, SRERole> entry : forcedRoles.entrySet()) {
             Player player = serverWorld.getPlayerByUUID(entry.getKey());
             SRERole role = entry.getValue();
+            int availableSlots = Math.min(companionPlayers.size() + 1,
+                    players.size() - forcedPlayers.size() - eventSlots);
             if (!(player instanceof ServerPlayer serverPlayer) || !players.contains(serverPlayer)
-                    || role == null || !isRotationEligible(role, serverWorld, companionPlayers.size() + 1)) {
+                    || role == null || !isRotationEligible(role, serverWorld, availableSlots)) {
                 continue;
             }
             Set<SRERole> group = companionGroup(role);
@@ -101,68 +118,12 @@ public final class AllRoleRotation {
                 forcedPlayers.add(recipient);
             }
         }
-        killerCount = factionSeats.get(4);
-        vigilanteCount = factionSeats.get(5);
-        neutralsCount = factionSeats.get(2);
-
-        // 第二步：依佇列順序從各陣營挑選職業
-        Set<String> selectedKillers = new HashSet<>();
-        Set<String> selectedVigilantes = new HashSet<>();
-        Set<String> selectedNeutrals = new HashSet<>();
-        Set<String> selectedCivilians = new HashSet<>();
-        for (ServerPlayer forcedPlayer : forcedPlayers) {
-            SRERole role = roleAssignments.get(forcedPlayer);
-            Set<String> selected = switch (role.getRoleType()) {
-                case 4 -> selectedKillers;
-                case 5 -> selectedVigilantes;
-                case 2, 3 -> selectedNeutrals;
-                default -> selectedCivilians;
-            };
-            selected.add(role.identifier().toString());
-        }
         int availableSlots = players.size() - forcedPlayers.size();
-        Predicate<SRERole> eligible =
-                role -> isRotationEligible(role, serverWorld, availableSlots);
-        var killerFilter = eligible.and(AllRoleRotation::isKillerEligible);
-        var vigilanteFilter = eligible.and(AllRoleRotation::isVigilanteEligible);
-        var neutralFilter = eligible.and(AllRoleRotation::isNeutralEligible);
-        var civilianFilter = eligible.and(AllRoleRotation::isCivilianEligible);
-        List<SRERole> killers = pickForFaction(filterRoles(killerFilter), killerCount, state, random, selectedKillers);
-        List<SRERole> vigilantes = pickForFaction(filterRoles(vigilanteFilter), vigilanteCount, state, random,
-                selectedVigilantes);
-        List<SRERole> neutrals = pickForFaction(filterRoles(neutralFilter), neutralsCount, state, random, selectedNeutrals);
-
-        // 處理 setOccupiedRoleCount(0) 的職業：不佔用原本名額，額外補充同陣營職業
-        long zeroKillers = killers.stream().filter(r -> r.getOccupiedRoleCount() <= 0).count();
-        long zeroVigilantes = vigilantes.stream().filter(r -> r.getOccupiedRoleCount() <= 0).count();
-        long zeroNeutrals = neutrals.stream().filter(r -> r.getOccupiedRoleCount() <= 0).count();
-        if (zeroKillers > 0)
-            killers.addAll(pickForFaction(filterRoles(killerFilter), (int) zeroKillers, state, random, selectedKillers));
-        if (zeroVigilantes > 0)
-            vigilantes.addAll(pickForFaction(filterRoles(vigilanteFilter), (int) zeroVigilantes, state, random,
-                    selectedVigilantes));
-        if (zeroNeutrals > 0)
-            neutrals.addAll(pickForFaction(filterRoles(neutralFilter), (int) zeroNeutrals, state, random, selectedNeutrals));
-
-        int assignedSpecial = killers.size() + vigilantes.size() + neutrals.size();
-        int civilianCount = players.size() - assignedSpecial - forcedPlayers.size();
-
-        List<SRERole> civilians = pickForFaction(filterRoles(civilianFilter),
-                Math.max(0, civilianCount), state, random, selectedCivilians);
-
-        // 第三步：合併為 RoleInstance，並處理對立 / 伴生職業（沿用 Murder 邏輯）
-        List<RoleInstance> instances = new ArrayList<>();
-        for (SRERole r : killers)
-            instances.add(new RoleInstance(UUID.randomUUID(), r));
-        for (SRERole r : vigilantes)
-            instances.add(new RoleInstance(UUID.randomUUID(), r));
-        for (SRERole r : neutrals)
-            instances.add(new RoleInstance(UUID.randomUUID(), r));
-        for (SRERole r : civilians)
-            instances.add(new RoleInstance(UUID.randomUUID(), r));
-
-        instances = fitCompanionGroups(instances, availableSlots, eligible, state, random, eggAssigned,
-                roleAssignments.values(), factionSeats);
+        List<RoleInstance> instances = selectRotationInstances(serverWorld, state, random, availableSlots - eventSlots,
+                roleAssignments.values(), factionSeats, eggAssigned);
+        if (eventSlots > 0) {
+            instances.add(new RoleInstance(UUID.randomUUID(), ModRoles.UNDEAD_LORD));
+        }
 
         int needCivilian = (players.size() - forcedPlayers.size()) - instances.size();
         for (int i = 0; i < needCivilian; i++)
@@ -170,6 +131,20 @@ public final class AllRoleRotation {
 
         // 第四步：將展開後的職業分配給未分配的玩家（沿用 Murder 的對應流程）
         return mapInstancesToPlayers(serverWorld, roleAssignments, instances, players);
+    }
+
+    /** Reserves the event seat in both the role-choice budget and the rotation budget. */
+    public static boolean reserveHalloweenSeat(ServerLevel level, Map<Integer, Integer> factionSeats) {
+        if (!HalloweenRuntime.isMapEnabled(level)) {
+            return false;
+        }
+        for (int faction : List.of(4, 1, 5, 2)) {
+            if (factionSeats.getOrDefault(faction, 0) > 0) {
+                factionSeats.merge(faction, -1, Integer::sum);
+                return true;
+            }
+        }
+        return false;
     }
 
     /** 把職業實例對應到玩家：強制陣營卡 → 反權重分配 → 平民兜底。 */
@@ -207,7 +182,7 @@ public final class AllRoleRotation {
             if (ri == null)
                 break;
             int roleType = PlayerRoleWeightManager.getRoleType(ri.role());
-            Player selected = SREMurderGameMode.pickPlayerWithProgressBias(serverWorld, unassignedPlayers, roleType);
+            Player selected = SREMurderGameMode.pickPlayerWithProgressBias(serverWorld, unassignedPlayers, roleType, ri.role());
             if (selected != null) {
                 unassignedPlayers.remove(selected);
                 roleAssignments.put(selected, ri.role());
@@ -221,52 +196,19 @@ public final class AllRoleRotation {
         return roleAssignments;
     }
 
-    /**
-     * 依佇列順序從某陣營挑選 need 個職業：出場次數最少優先，次數相同時最久未玩優先。
-     * 合格職業用完後，再從佇列前端開始挑選。
-     */
-    private static List<SRERole> pickForFaction(List<SRERole> eligible, int need, AllRoleRotationSavedData state,
-            RandomSource random, Set<String> selectedThisRound) {
-        List<SRERole> result = new ArrayList<>();
-        if (need <= 0 || eligible.isEmpty())
-            return result;
-
-        List<SRERole> sequence = new ArrayList<>(eligible);
-        Collections.shuffle(sequence, new Random(random.nextLong()));
-        sequence.sort(rotationPriority(state));
-        while (result.size() < need && !sequence.isEmpty()) {
-            List<SRERole> available = sequence.stream()
-                    .filter(role -> !selectedThisRound.contains(role.getIdentifier().toString()))
-                    .toList();
-            if (available.isEmpty()) {
-                selectedThisRound.clear();
-                available = sequence;
-            }
-            SRERole selected = available.get(0);
-            selectedThisRound.add(selected.getIdentifier().toString());
-            result.add(selected);
-        }
-        // Reset this faction's picker after its pool is exhausted. A role can only
-        // repeat after every eligible role in this faction has been selected.
-        return result;
-    }
-
-    // ===== 各陣營合格職業過濾（與 Murder / LightningDraft 池一致，並排除當前地圖禁用職業）=====
-
     private static boolean isRotationEligible(SRERole role, ServerLevel level, int availableSlots) {
-        if (!role.occupationedRoles.isEmpty()
-                || Harpymodloader.ROLE_MAX.getOrDefault(role.identifier(), 1) <= 0
-                || (HarpyModLoaderConfig.HANDLER.instance().useCustomRoleWeights
-                        && ModdedWeights.getRoleWeight(role) <= 0
-                        && !Harpymodloader.MAP_FORCED_ROLES.contains(role.identifier()))) {
+        if (!role.occupationedRoles.isEmpty()) {
             return false;
         }
         Set<SRERole> group = companionGroup(role);
         return group.size() <= availableSlots
                 && group.stream().filter(EggRoleInterface.class::isInstance).count() <= 1
                 && group.stream().allMatch(member -> canPlay(member, level)
-                        && (!(member instanceof EggRoleInterface)
-                                || Harpymodloader.ROLE_MAX.getOrDefault(member.identifier(), 0) > 0));
+                        && Harpymodloader.ROLE_MAX.getOrDefault(member.identifier(),
+                                member instanceof EggRoleInterface ? 0 : 1) > 0
+                        && (!HarpyModLoaderConfig.HANDLER.instance().useCustomRoleWeights
+                                || ModdedWeights.getRoleWeight(member) > 0
+                                || Harpymodloader.MAP_FORCED_ROLES.contains(member.identifier())));
     }
 
     private static boolean canPlay(SRERole role, ServerLevel level) {
@@ -315,86 +257,59 @@ public final class AllRoleRotation {
     public static Set<SRERole> eligibleRotationRoles(ServerLevel level, int slots) {
         Set<SRERole> roles = new LinkedHashSet<>();
         for (SRERole role : TMMRoles.ROLES.values()) {
-            if (isRotationEligible(role, level, slots)
-                    && (isKillerEligible(role) || isNeutralEligible(role)
-                            || isVigilanteEligible(role) || isCivilianEligible(role))) {
+            if (isSelectable(role, level, slots)) {
                 roles.addAll(companionGroup(role));
             }
         }
         return roles;
     }
 
-    private static List<RoleInstance> fitCompanionGroups(List<RoleInstance> candidates, int slots,
-            Predicate<SRERole> eligible, AllRoleRotationSavedData state, RandomSource random, boolean eggAssigned,
-            Collection<SRERole> forcedRoles, Map<Integer, Integer> factionSeats) {
+    private static List<RoleInstance> selectRotationInstances(ServerLevel level, AllRoleRotationSavedData state,
+            RandomSource random, int slots, Collection<SRERole> forcedRoles, Map<Integer, Integer> factionSeats,
+            boolean eggAssigned) {
+        List<SRERole> candidates = new ArrayList<>(TMMRoles.ROLES.values());
+        candidates.removeIf(role -> !isSelectable(role, level, slots));
+        Collections.shuffle(candidates, new Random(random.nextLong()));
+        candidates.sort(rotationPriority(state));
+
         List<RoleInstance> assignments = new ArrayList<>();
-        List<RoleInstance> remainingPicks = new ArrayList<>();
         Set<SRERole> activeRoles = new HashSet<>(forcedRoles);
         activeRoles.remove(null);
-        Map<RoleInstance, Set<SRERole>> groups = new LinkedHashMap<>();
-        Set<String> selected = new HashSet<>();
-        for (RoleInstance candidate : candidates) {
-            groups.put(candidate, companionGroup(candidate.role()));
-            selected.add(candidate.role().identifier().toString());
-        }
-        RoleInstance eggPick = eggAssigned ? null : candidates.stream()
-                .filter(candidate -> groups.get(candidate).stream().anyMatch(EggRoleInterface.class::isInstance))
-                .filter(candidate -> groups.get(candidate).size() <= slots
-                        && fitsFactionSeats(groups.get(candidate), factionSeats)
-                        && isCompatible(groups.get(candidate), activeRoles))
-                .min(Comparator.comparing(
-                        (RoleInstance candidate) -> groups.get(candidate).stream()
-                                .filter(EggRoleInterface.class::isInstance).findFirst().orElseThrow(),
-                        rotationPriority(state)))
-                .orElse(null);
-        // Reserve the egg pick first so another group cannot take its seats.
-        if (eggPick != null) {
-            reserveFactionSeats(groups.get(eggPick), factionSeats);
-            addGroup(assignments, groups.get(eggPick));
-            activeRoles.addAll(groups.get(eggPick));
-        }
-        for (var entry : groups.entrySet()) {
-            RoleInstance candidate = entry.getKey();
-            if (candidate.equals(eggPick)) {
-                continue;
-            }
-            Set<SRERole> group = entry.getValue();
-            if (group.size() > 1 && canFitRegularGroup(group, activeRoles, slots - assignments.size(), factionSeats)) {
-                reserveFactionSeats(group, factionSeats);
-                addGroup(assignments, group);
-                activeRoles.addAll(group);
-            } else {
-                remainingPicks.add(candidate);
-            }
-        }
-
-        for (RoleInstance pick : remainingPicks) {
-            int seatsLeft = slots - assignments.size();
-            if (seatsLeft == 0) {
-                break;
-            }
-            Set<SRERole> group = groups.get(pick);
-            if (group.size() != 1 || !canFitRegularGroup(group, activeRoles, seatsLeft, factionSeats)) {
-                int faction = rotationFaction(pick.role());
-                List<SRERole> replacements = filterRoles(eligible.and(role -> rotationFaction(role) == faction
-                        && canFitRegularGroup(companionGroup(role), activeRoles, seatsLeft, factionSeats)));
-                List<SRERole> reroll = pickForFaction(replacements, 1, state, random, selected);
-                if (reroll.isEmpty()) {
+        while (assignments.size() < slots) {
+            Set<SRERole> next = null;
+            for (SRERole role : candidates) {
+                if (factionSeats.get(rotationFaction(role)) <= 0) {
                     continue;
                 }
-                group = companionGroup(reroll.getFirst());
+                Set<SRERole> group = companionGroup(role);
+                if (group.size() > slots - assignments.size()
+                        || (eggAssigned && group.stream().anyMatch(EggRoleInterface.class::isInstance))
+                        || !fitsFactionSeats(group, factionSeats) || !isCompatible(group, activeRoles)) {
+                    continue;
+                }
+                if (group.stream().noneMatch(activeRoles::contains)) {
+                    next = group;
+                    break;
+                }
+                if (next == null) {
+                    next = group;
+                }
             }
-            reserveFactionSeats(group, factionSeats);
-            addGroup(assignments, group);
-            activeRoles.addAll(group);
+            if (next == null) {
+                break;
+            }
+            reserveFactionSeats(next, factionSeats);
+            addGroup(assignments, next);
+            activeRoles.addAll(next);
+            eggAssigned |= next.stream().anyMatch(EggRoleInterface.class::isInstance);
         }
         return assignments;
     }
 
-    private static boolean canFitRegularGroup(Set<SRERole> group, Set<SRERole> activeRoles, int seatsLeft,
-            Map<Integer, Integer> factionSeats) {
-        return group.size() <= seatsLeft && group.stream().noneMatch(EggRoleInterface.class::isInstance)
-                && fitsFactionSeats(group, factionSeats) && isCompatible(group, activeRoles);
+    private static boolean isSelectable(SRERole role, ServerLevel level, int slots) {
+        return isRotationEligible(role, level, slots)
+                && (isKillerEligible(role) || isNeutralEligible(role)
+                        || isVigilanteEligible(role) || isCivilianEligible(role));
     }
 
     private static boolean fitsFactionSeats(Set<SRERole> group, Map<Integer, Integer> available) {
@@ -464,15 +379,6 @@ public final class AllRoleRotation {
                 && !role.isNeutrals()
                 && role.isInnocent()
                 && (enableCivilianInPool || role != TMMRoles.CIVILIAN);
-    }
-
-    private static List<SRERole> filterRoles(Predicate<SRERole> predicate) {
-        List<SRERole> out = new ArrayList<>();
-        for (SRERole role : TMMRoles.ROLES.values()) {
-            if (predicate.test(role))
-                out.add(role);
-        }
-        return out;
     }
 
 }

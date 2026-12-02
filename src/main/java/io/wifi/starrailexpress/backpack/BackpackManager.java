@@ -21,6 +21,9 @@ import io.wifi.starrailexpress.SRE;
 import io.wifi.starrailexpress.SREConfig;
 import io.wifi.starrailexpress.api.GameMode;
 import io.wifi.starrailexpress.api.SREGameModes;
+import io.wifi.starrailexpress.game.data.AllRoleRotationSavedData;
+import io.wifi.starrailexpress.game.modes.funny.AllRoleRotation;
+import org.agmas.noellesroles.role.ModRoles;
 import io.wifi.starrailexpress.api.SRERole;
 import io.wifi.starrailexpress.api.AreasSettings;
 import io.wifi.starrailexpress.api.TMMRoles;
@@ -689,6 +692,15 @@ public final class BackpackManager {
         }
 
         AreasWorldComponent areas = AreasWorldComponent.KEY.get(world);
+        int killers = draftKillerSlots ? RoleCountManager.getDraftKillerCount(players.size())
+                : RoleCountManager.getKillerCount(players.size());
+        int vigilantes = RoleCountManager.getVigilanteCount(players.size());
+        int neutrals = hideAndSeek ? 0 : RoleCountManager.getNeutralCount(players.size());
+        Map<Integer, Integer> factionCapacities = new HashMap<>(Map.of(4, killers, 5, vigilantes, 2, neutrals,
+                1, Math.max(0, players.size() - killers - vigilantes - neutrals)));
+        boolean halloweenSeatReserved = !players.isEmpty() && modeId.equals(SREGameModes.MURDER_ID)
+                && AllRoleRotationSavedData.get(world).isEnabled()
+                && AllRoleRotation.reserveHalloweenSeat(world, factionCapacities);
         List<BackpackRoleChoiceResolver.Request> applicants = new ArrayList<>();
         Map<String, Integer> reserved = new HashMap<>();
         Map<Integer, Integer> reservedFactions = new HashMap<>();
@@ -730,15 +742,19 @@ public final class BackpackManager {
                 refundPendingRole(player, "message.sre.backpack.choice.unavailable_refund");
                 continue;
             }
+            int occupiedSlots = halloweenSeatReserved && role == ModRoles.UNDEAD_LORD
+                    ? 0 : Math.max(1, role.getOccupiedRoleCount());
             applicants.add(new BackpackRoleChoiceResolver.Request(player.getUUID(), role.identifier().toString(),
-                    roleType, Math.max(1, role.getOccupiedRoleCount())));
+                    roleType, occupiedSlots));
         }
         for (ServerPlayer player : players) {
             SRERole role = Harpymodloader.FORCED_MODDED_ROLE.get(player.getUUID());
             if (role != null) {
                 reserved.merge(role.identifier().toString(), 1, Integer::sum);
-                reservedFactions.merge(BackpackRoleChoiceResolver.faction(role.getRoleType()),
-                        Math.max(1, role.getOccupiedRoleCount()), Integer::sum);
+                if (!halloweenSeatReserved || role != ModRoles.UNDEAD_LORD) {
+                    reservedFactions.merge(BackpackRoleChoiceResolver.faction(role.getRoleType()),
+                            Math.max(1, role.getOccupiedRoleCount()), Integer::sum);
+                }
             }
         }
 
@@ -746,14 +762,10 @@ public final class BackpackManager {
         for (BackpackRoleChoiceResolver.Request request : applicants) {
             ResourceLocation roleId = ResourceLocation.tryParse(request.roleId());
             // An enabled role can be reserved even when its random spawn chance is zero.
-            capacities.put(request.roleId(), Math.max(1, Harpymodloader.ROLE_MAX.getOrDefault(roleId, 1)));
+            int capacity = halloweenSeatReserved && ModRoles.UNDEAD_LORD.identifier().equals(roleId)
+                    ? 1 : Math.max(1, Harpymodloader.ROLE_MAX.getOrDefault(roleId, 1));
+            capacities.put(request.roleId(), capacity);
         }
-        int killers = draftKillerSlots ? RoleCountManager.getDraftKillerCount(players.size())
-                : RoleCountManager.getKillerCount(players.size());
-        int vigilantes = RoleCountManager.getVigilanteCount(players.size());
-        int neutrals = hideAndSeek ? 0 : RoleCountManager.getNeutralCount(players.size());
-        Map<Integer, Integer> factionCapacities = Map.of(4, killers, 5, vigilantes, 2, neutrals,
-                1, Math.max(0, players.size() - killers - vigilantes - neutrals));
         BackpackRoleChoiceResolver.Resolution resolution = BackpackRoleChoiceResolver.resolve(
                 applicants, capacities, reserved, factionCapacities, reservedFactions, new Random(world.random.nextLong()));
         for (Map.Entry<UUID, String> winner : resolution.winners().entrySet()) {
