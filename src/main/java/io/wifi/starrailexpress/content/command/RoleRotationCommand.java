@@ -19,7 +19,7 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.context.CommandContext;
 import io.wifi.starrailexpress.api.SRERole;
 import io.wifi.starrailexpress.game.data.AllRoleRotationSavedData;
-import io.wifi.starrailexpress.game.modes.funny.SREAllRoleRotationGameMode;
+import io.wifi.starrailexpress.game.modes.funny.AllRoleRotation;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -30,7 +30,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 全職業輪跑模式管理指令：
+ * 全職業輪選管理指令：
  *   sre:role_rotation status — 查看當前回合與輪跑進度（已玩 / 未玩清單）
  *   sre:role_rotation reset   — 清空全部進度，從頭輪跑
  */
@@ -42,7 +42,9 @@ public class RoleRotationCommand {
                 .then(Commands.literal("status")
                         .executes(RoleRotationCommand::status))
                 .then(Commands.literal("reset")
-                        .executes(RoleRotationCommand::reset)));
+                        .executes(RoleRotationCommand::reset))
+                .then(Commands.literal("enable").executes(ctx -> setEnabled(ctx, true)))
+                .then(Commands.literal("disable").executes(ctx -> setEnabled(ctx, false))));
     }
 
     private static int status(CommandContext<CommandSourceStack> ctx) {
@@ -50,7 +52,7 @@ public class RoleRotationCommand {
         long round = state.getCurrentRound();
 
         var level = ctx.getSource().getLevel();
-        var eligible = SREAllRoleRotationGameMode.eligibleRotationRoles(level, level.players().size());
+        var eligible = AllRoleRotation.eligibleRotationRoles(level, level.players().size());
         List<SRERole> unplayed = new ArrayList<>();
         int playedDistinct = 0;
         for (SRERole role : eligible) {
@@ -61,7 +63,9 @@ public class RoleRotationCommand {
                 playedDistinct++;
         }
 
-        MutableComponent header = Component.translatable("commands.sre.role_rotation.status.header", round)
+        Component enabled = Component.translatable(state.isEnabled()
+                ? "commands.sre.role_rotation.status.enabled" : "commands.sre.role_rotation.status.disabled");
+        MutableComponent header = Component.translatable("commands.sre.role_rotation.status.header", enabled, round)
                 .withStyle(ChatFormatting.GOLD);
         MutableComponent summary = Component.translatable("commands.sre.role_rotation.status.summary",
                 playedDistinct, eligible.size()).withStyle(ChatFormatting.YELLOW);
@@ -77,6 +81,14 @@ public class RoleRotationCommand {
         ctx.getSource().sendSuccess(() -> header, false);
         ctx.getSource().sendSuccess(() -> summary, false);
         ctx.getSource().sendSuccess(() -> unplayedHeader, false);
+        return 1;
+    }
+
+    private static int setEnabled(CommandContext<CommandSourceStack> ctx, boolean enabled) {
+        AllRoleRotationSavedData.get(ctx.getSource().getServer()).setEnabled(enabled);
+        ctx.getSource().sendSuccess(() -> Component.translatable(enabled
+                ? "commands.sre.role_rotation.enable" : "commands.sre.role_rotation.disable")
+                .withStyle(ChatFormatting.GREEN), true);
         return 1;
     }
 

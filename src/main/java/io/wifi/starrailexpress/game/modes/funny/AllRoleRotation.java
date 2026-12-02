@@ -19,17 +19,10 @@ import io.wifi.starrailexpress.api.EggRoleInterface;
 import io.wifi.starrailexpress.api.SRERole;
 import io.wifi.starrailexpress.api.TMMRoles;
 import io.wifi.starrailexpress.cca.AreasWorldComponent;
-import io.wifi.starrailexpress.cca.MurderTimeEventComponent;
-import io.wifi.starrailexpress.cca.SREGameWorldComponent;
-import io.wifi.starrailexpress.cca.SREPlayerShopComponent;
-import io.wifi.starrailexpress.game.GameConstants;
 import io.wifi.starrailexpress.game.data.AllRoleRotationSavedData;
 import io.wifi.starrailexpress.game.modes.SREMurderGameMode;
 import io.wifi.starrailexpress.game.utils.RoleInstance;
-import io.wifi.starrailexpress.network.original.AnnounceWelcomePayload;
 import io.wifi.starrailexpress.progression.ProgressionDataManager;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.RandomSource;
@@ -40,8 +33,6 @@ import org.agmas.harpymodloader.RoleWeightedUtil;
 import org.agmas.harpymodloader.SREDisableManager;
 import org.agmas.harpymodloader.commands.RoleCountManager;
 import org.agmas.harpymodloader.config.HarpyModLoaderConfig;
-import org.agmas.harpymodloader.events.ModdedRoleAssigned;
-import org.agmas.harpymodloader.events.OnGamePlayerRolesConfirm;
 import org.agmas.harpymodloader.modded_murder.RoleAssignmentManager;
 import org.agmas.harpymodloader.modded_murder.PlayerRoleWeightManager;
 import org.agmas.harpymodloader.modded_murder.ForceTeamInfo.ForceTeamType;
@@ -51,7 +42,7 @@ import java.util.*;
 import java.util.function.Predicate;
 
 /**
- * 全職業輪跑模式（sre:all_role_rotation）。
+ * Murder 模式的全職業輪選。
  *
  * 跨多局的持久佇列：每局由伺服器依佇列順序自動分配職業，優先派出「從未玩過」的職業，
  * 再派出「最久沒玩過」的職業，直到所有合格職業都曾被遊玩過一遍後持續公平循環。
@@ -60,83 +51,16 @@ import java.util.function.Predicate;
  * - 每局依「當前地圖」的 disabledRoles 動態排除被禁用的職業（SREDisableManager）。
  * - 進度（每職業的被遊玩次數、上次被遊玩的回合）儲存於世界資料，跨重啟保留。
  */
-public class SREAllRoleRotationGameMode extends SREMurderGameMode {
+public final class AllRoleRotation {
 
-    public SREAllRoleRotationGameMode(ResourceLocation identifier) {
-        super(identifier, 10, 3);
-    }
-
-    @Override
-    public void initializeGame(ServerLevel serverWorld, SREGameWorldComponent gameWorldComponent,
-            List<ServerPlayer> players) {
-        Harpymodloader.refreshRoles();
-        gameWorldComponent.clearRoleMap();
-        addPlayersToTeam(serverWorld.getServer().createCommandSourceStack(), players, "harpymodloader_game");
-        executeFunction(serverWorld.getServer().createCommandSourceStack(), "harpymodloader:start_game");
-        MurderTimeEventComponent.KEY.get(serverWorld).initializeDefaults();
-        Harpymodloader.setRoleMaximum(org.agmas.noellesroles.role.ModRoles.SHERIFF_ID, 100);
-
-        assignRoleRotation(serverWorld, gameWorldComponent, players);
-    }
-
-    /** 依輪跑佇列分配職業，並執行與 Murder 一致的應用流程（報幕 / 商店 / 修飾符）。 */
-    private void assignRoleRotation(ServerLevel serverWorld, SREGameWorldComponent gameWorldComponent,
-            List<ServerPlayer> players) {
-        AllRoleRotationSavedData state = AllRoleRotationSavedData.get(serverWorld);
-        Map<Player, SRERole> roleAssignments = buildRotationAssignments(serverWorld, state, players);
-
-        OnGamePlayerRolesConfirm.EVENT.invoker().beforeAssignRole(serverWorld, roleAssignments);
-
-        long killCount = roleAssignments.values().stream()
-                .filter(role -> role != null && role != TMMRoles.CIVILIAN && role.canUseKiller())
-                .count();
-
-        for (Map.Entry<Player, SRERole> entry : roleAssignments.entrySet()) {
-            SRERole value = entry.getValue();
-            if (value != null) {
-                gameWorldComponent.addRole(entry.getKey(), value, false);
-                if (value.canUseKiller()) {
-                    SREPlayerShopComponent shop = SREPlayerShopComponent.KEY.get(entry.getKey());
-                    if (shop.balance < GameConstants.getMoneyStart())
-                        shop.setBalance(GameConstants.getMoneyStart());
-                }
-            } else {
-                gameWorldComponent.addRole(entry.getKey(), TMMRoles.CIVILIAN, false);
-            }
-        }
-        gameWorldComponent.syncRoles();
-
-        for (ServerPlayer player : players) {
-            SRERole role = gameWorldComponent.getRole(player);
-            int roleType = PlayerRoleWeightManager.getRoleType(role);
-            PlayerRoleWeightManager.addWeight(player, roleType, 1);
-            ServerPlayNetworking.send(player,
-                    new AnnounceWelcomePayload(role.getIdentifier().toString(), (int) killCount,
-                            (int) (players.size() - killCount)));
-            ModdedRoleAssigned.EVENT.invoker().assignModdedRole(player, role);
-        }
-
-        // 標記本局實際被遊玩的職業，並進入下一回合
-        for (SRERole role : new HashSet<>(roleAssignments.values())) {
-            if (role != null)
-                state.markPlayed(role.getIdentifier().toString());
-        }
-        state.advanceRound();
-
-        int modifierRoleCount = (int) ((float) players.size()
-                * HarpyModLoaderConfig.HANDLER.instance().modifierMultiplier);
-        SREMurderGameMode.assignModifiers(modifierRoleCount, serverWorld, gameWorldComponent, players);
-
-        Harpymodloader.FORCED_MODDED_ROLE.clear();
-        Harpymodloader.FORCED_MODDED_MODIFIER.clear();
-        PlayerRoleWeightManager.ForcePlayerTeam.clear();
+    private AllRoleRotation() {
     }
 
     /**
      * 依佇列順序決定本局各陣營要派出的職業，再對應到玩家身上。
      * 玩家對應邏輯沿用 Murder（強制職業 → 弰營卡 → 反權重），以保留公平性。
      */
-    private Map<Player, SRERole> buildRotationAssignments(ServerLevel serverWorld,
+    public static Map<Player, SRERole> buildRotationAssignments(ServerLevel serverWorld,
             AllRoleRotationSavedData state, List<ServerPlayer> players) {
         Map<Player, SRERole> roleAssignments = new HashMap<>();
         for (Player player : players)
@@ -199,10 +123,10 @@ public class SREAllRoleRotationGameMode extends SREMurderGameMode {
         int availableSlots = players.size() - forcedPlayers.size();
         Predicate<SRERole> eligible =
                 role -> isRotationEligible(role, serverWorld, availableSlots);
-        var killerFilter = eligible.and(SREAllRoleRotationGameMode::isKillerEligible);
-        var vigilanteFilter = eligible.and(SREAllRoleRotationGameMode::isVigilanteEligible);
-        var neutralFilter = eligible.and(SREAllRoleRotationGameMode::isNeutralEligible);
-        var civilianFilter = eligible.and(SREAllRoleRotationGameMode::isCivilianEligible);
+        var killerFilter = eligible.and(AllRoleRotation::isKillerEligible);
+        var vigilanteFilter = eligible.and(AllRoleRotation::isVigilanteEligible);
+        var neutralFilter = eligible.and(AllRoleRotation::isNeutralEligible);
+        var civilianFilter = eligible.and(AllRoleRotation::isCivilianEligible);
         List<SRERole> killers = pickForFaction(filterRoles(killerFilter), killerCount, state, random, selectedKillers);
         List<SRERole> vigilantes = pickForFaction(filterRoles(vigilanteFilter), vigilanteCount, state, random,
                 selectedVigilantes);
@@ -249,7 +173,7 @@ public class SREAllRoleRotationGameMode extends SREMurderGameMode {
     }
 
     /** 把職業實例對應到玩家：強制陣營卡 → 反權重分配 → 平民兜底。 */
-    private Map<Player, SRERole> mapInstancesToPlayers(ServerLevel serverWorld,
+    private static Map<Player, SRERole> mapInstancesToPlayers(ServerLevel serverWorld,
             Map<Player, SRERole> roleAssignments, List<RoleInstance> instances, List<ServerPlayer> players) {
         // 建立加權表
         LinkedHashMap<RoleInstance, Float> hashMap = new LinkedHashMap<>();
@@ -301,7 +225,7 @@ public class SREAllRoleRotationGameMode extends SREMurderGameMode {
      * 依佇列順序從某陣營挑選 need 個職業：出場次數最少優先，次數相同時最久未玩優先。
      * 合格職業用完後，再從佇列前端開始挑選。
      */
-    private List<SRERole> pickForFaction(List<SRERole> eligible, int need, AllRoleRotationSavedData state,
+    private static List<SRERole> pickForFaction(List<SRERole> eligible, int need, AllRoleRotationSavedData state,
             RandomSource random, Set<String> selectedThisRound) {
         List<SRERole> result = new ArrayList<>();
         if (need <= 0 || eligible.isEmpty())
@@ -400,7 +324,7 @@ public class SREAllRoleRotationGameMode extends SREMurderGameMode {
         return roles;
     }
 
-    private List<RoleInstance> fitCompanionGroups(List<RoleInstance> candidates, int slots,
+    private static List<RoleInstance> fitCompanionGroups(List<RoleInstance> candidates, int slots,
             Predicate<SRERole> eligible, AllRoleRotationSavedData state, RandomSource random, boolean eggAssigned,
             Collection<SRERole> forcedRoles, Map<Integer, Integer> factionSeats) {
         List<RoleInstance> assignments = new ArrayList<>();

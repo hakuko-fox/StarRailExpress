@@ -19,7 +19,6 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
@@ -30,13 +29,14 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * 全職業輪跑模式的伺服器全局進度資料。
+ * 全職業輪選的伺服器開關及進度資料。
  * 記錄每個職業的被遊玩次數與上次被遊玩的回合，用於決定佇列順序
  * （從未玩過優先 → 最久未玩優先）。資料儲存於世界 data/ 目錄，跨重啟保留。
  */
 public final class AllRoleRotationSavedData extends SavedData {
     private static final String DATA_NAME = "sre_all_role_rotation";
 
+    private boolean enabled;
     private long currentRound = 0L;
     private final Map<String, RoleTrack> tracks = new LinkedHashMap<>();
 
@@ -54,6 +54,7 @@ public final class AllRoleRotationSavedData extends SavedData {
 
     public static AllRoleRotationSavedData load(CompoundTag tag, HolderLookup.Provider provider) {
         AllRoleRotationSavedData data = new AllRoleRotationSavedData();
+        data.enabled = tag.getBoolean("Enabled");
         data.currentRound = tag.getLong("CurrentRound");
         for (Tag entryTag : tag.getList("Roles", Tag.TAG_COMPOUND)) {
             if (entryTag instanceof CompoundTag compound) {
@@ -66,6 +67,17 @@ public final class AllRoleRotationSavedData extends SavedData {
             }
         }
         return data;
+    }
+
+    public boolean isEnabled() {
+        return enabled;
+    }
+
+    public void setEnabled(boolean enabled) {
+        if (this.enabled != enabled) {
+            this.enabled = enabled;
+            setDirty();
+        }
     }
 
     public long getCurrentRound() {
@@ -108,6 +120,7 @@ public final class AllRoleRotationSavedData extends SavedData {
 
     @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider provider) {
+        tag.putBoolean("Enabled", enabled);
         tag.putLong("CurrentRound", currentRound);
         ListTag list = new ListTag();
         for (Map.Entry<String, RoleTrack> entry : tracks.entrySet()) {

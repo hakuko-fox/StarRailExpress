@@ -77,9 +77,6 @@ public class SREGameModes {
     public static final ResourceLocation ROLE_ROTATION_SINGLE_SELECT_HIDE_MODE_ID = SRE
             .haimanId("role_rotation_single_select_hide");
 
-    // All Role Rotation Mode (sre) — 跨多局輪跑全部職業
-    public static final ResourceLocation ALL_ROLE_ROTATION_MODE_ID = SRE.shortId("all_role_rotation");
-
     // Volunteer Open Select Mode (haiman)
     public static final ResourceLocation VOLUNTEER_OPEN_SELECT_MODE_ID = SRE.haimanId("volunteer_open_select");
 
@@ -158,10 +155,6 @@ public class SREGameModes {
     // Role Rotation Single Select Hide Mode (haiman)
     public static final GameMode ROLE_ROTATION_SINGLE_SELECT_HIDE_MODE = registerGameMode(
             new SRERoleRotationSingleSelectHideGameMode(ROLE_ROTATION_SINGLE_SELECT_HIDE_MODE_ID));
-
-    // All Role Rotation Mode (sre) — 跨多局輪跑全部職業
-    public static final GameMode ALL_ROLE_ROTATION_MODE = registerGameMode(
-            new SREAllRoleRotationGameMode(ALL_ROLE_ROTATION_MODE_ID));
 
     // Volunteer Open Select Mode (haiman)
     public static final GameMode VOLUNTEER_OPEN_SELECT_MODE = registerGameMode(

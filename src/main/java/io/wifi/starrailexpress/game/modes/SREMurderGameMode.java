@@ -25,6 +25,8 @@ import io.wifi.starrailexpress.api.SREGameModes;
 import io.wifi.starrailexpress.api.SRERole;
 import io.wifi.starrailexpress.api.TMMRoles;
 import io.wifi.starrailexpress.backpack.FactionCardForcing;
+import io.wifi.starrailexpress.game.data.AllRoleRotationSavedData;
+import io.wifi.starrailexpress.game.modes.funny.AllRoleRotation;
 import io.wifi.starrailexpress.cca.*;
 import io.wifi.starrailexpress.event.AllowGameEnd;
 import io.wifi.starrailexpress.event.AllowPlayerWin;
@@ -123,13 +125,22 @@ public class SREMurderGameMode extends GameMode {
         MurderTimeEventComponent.KEY.get(serverWorld).initializeDefaults();
 
         Harpymodloader.setRoleMaximum(ModRoles.SHERIFF_ID, 100);
-        assignRole(serverWorld, gameWorldComponent, players);
+        AllRoleRotationSavedData rotation = SREGameModes.MURDER_ID.equals(identifier)
+                ? AllRoleRotationSavedData.get(serverWorld) : null;
+        assignRole(serverWorld, gameWorldComponent, players,
+                rotation != null && rotation.isEnabled() ? rotation : null);
     }
 
     public static void assignRole(ServerLevel serverWorld, SREGameWorldComponent gameWorldComponent,
             List<ServerPlayer> players) {
-        // 新的模块化角色分配流程
-        Map<Player, SRERole> roleAssignments = assignRolesToPlayers(serverWorld, players);
+        assignRole(serverWorld, gameWorldComponent, players, null);
+    }
+
+    private static void assignRole(ServerLevel serverWorld, SREGameWorldComponent gameWorldComponent,
+            List<ServerPlayer> players, AllRoleRotationSavedData rotation) {
+        Map<Player, SRERole> roleAssignments = rotation == null
+                ? assignRolesToPlayers(serverWorld, players)
+                : AllRoleRotation.buildRotationAssignments(serverWorld, rotation, players);
         OnGamePlayerRolesConfirm.EVENT.invoker().beforeAssignRole(serverWorld, roleAssignments);
         // 计算有特殊角色的玩家数量（用于AnnounceWelcomePayload）
         long killCount = roleAssignments.values().stream()
@@ -168,6 +179,11 @@ public class SREMurderGameMode extends GameMode {
             ServerPlayNetworking.send(player, GameplayExtensionEvents.WELCOME_PAYLOAD.invoker()
                     .apply(serverWorld, gameWorldComponent, players, welcomePayload));
             ModdedRoleAssigned.EVENT.invoker().assignModdedRole(player, role);
+        }
+        if (rotation != null) {
+            players.stream().map(gameWorldComponent::getRole).map(SRERole::getIdentifier).distinct()
+                    .forEach(id -> rotation.markPlayed(id.toString()));
+            rotation.advanceRound();
         }
         // 分配修饰符（修饰符放在职业分配后）
 

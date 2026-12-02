@@ -658,8 +658,7 @@ public final class BackpackManager {
                 || modeId.equals(SREGameModes.REFUGEE_MODE_ID)
                 || modeId.equals(SREGameModes.REFUGEE_LOVER_MODE_ID)
                 || modeId.equals(SREGameModes.CLASS_CHANGE_MODE_ID)
-                || modeId.equals(SREGameModes.CUSTOM_SELECTED_MODE_ID)
-                || modeId.equals(SREGameModes.ALL_ROLE_ROTATION_MODE_ID);
+                || modeId.equals(SREGameModes.CUSTOM_SELECTED_MODE_ID);
         String requiredFlag = modeId.equals(SREGameModes.HK_VTUBER_MODE_ID) ? "hkvtuber"
                 : modeId.equals(SREGameModes.VTUBER_MODE_ID) ? "vtuber" : null;
         ROUND_PARTICIPANTS.put(world.dimension().location(), players.stream()

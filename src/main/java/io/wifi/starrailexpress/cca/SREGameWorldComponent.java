@@ -721,7 +721,9 @@ public class SREGameWorldComponent implements AutoSyncedComponent, ServerTicking
             this.startingPlayerCount = 0;
         }
         if (nbtCompound.contains("GameMode")) {
-            this.gameMode = SREGameModes.GAME_MODES.get(ResourceLocation.parse(nbtCompound.getString("GameMode")));
+            ResourceLocation modeId = ResourceLocation.parse(nbtCompound.getString("GameMode"));
+            this.gameMode = SRE.shortId("all_role_rotation").equals(modeId)
+                    ? SREGameModes.MURDER : SREGameModes.GAME_MODES.get(modeId);
             if (nbtCompound.contains("GameModeData", Tag.TAG_COMPOUND)) {
                 this.gameMode.readFromNbt(nbtCompound.getCompound("GameModeData"), wrapperLookup);
             }
