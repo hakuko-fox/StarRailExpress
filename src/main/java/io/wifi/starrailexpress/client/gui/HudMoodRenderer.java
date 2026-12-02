@@ -32,6 +32,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
 import org.agmas.noellesroles.Noellesroles;
+import org.agmas.noellesroles.client.FlowStateShader;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.*;
@@ -55,6 +56,20 @@ public class HudMoodRenderer {
     public static final ResourceLocation MOOD_JESTER = Noellesroles.id("hud/mood_jester");
     // 好人方中立职业使用的心情图标 (来自 noellesroles 资源包)
     public static final ResourceLocation MOOD_GOOD_NEU = Noellesroles.id("hud/mood_good_neu");
+    /**
+     * 拥有专属心情旗帜的职业 id（独立胜利中立，与 U 键「独立胜利中立」分类一致）。
+     * 末尾两个是强制绑定的恋人职业，共用一面从中间撕开的旗帜（各持其半）。
+     * 未收录的独立中立职业会回退到通用的 {@link #MOOD_NEU} 中立阵营旗帜。
+     */
+    private static final Set<String> ROLE_MOOD_FLAG_IDS = Set.of(
+            "loose_end", "super_loose_end", "ghost_loose_end", "dirt_id", "rabbit_wansui",
+            "gambler", "thief", "candlebearer", "daywalker", "arsonist", "recorder",
+            "licensed_villain", "wayfarer", "nianshou", "saigyouji_yuyuko", "furandoru",
+            "anatman", "asatya", "cuckoo", "pelican", "godfather", "mafioso", "janitor",
+            "nutritionist", "parasol", "raven", "doomed_sinner", "lin_family", "amon",
+            "reasoner", "dummy_bird", "pumpkin_spirit", "roulette_devil", "leader",
+            "bee_queen", "bee_wasp", "bee_worker",
+            "huziwara_no_mokou", "houraisan_kaguya");
     public static final Map<SREPlayerTaskComponent.Task, TaskRenderer> renderers = new HashMap<>();
     // 预分配的列表，避免每帧创建新对象
     private static final List<SREPlayerTaskComponent.Task> toRemoveList = new ArrayList<>();
@@ -135,13 +150,20 @@ public class HudMoodRenderer {
         
         // 预计算白色常量
         int whiteColor = Mth.color(1f, 1f, 1f);
+        boolean flowHighlight = FlowStateShader.INSTANCE.getFlowIntensity() > 0.05f;
         TaskRenderer maxRenderer = null;
         for (Map.Entry<SREPlayerTaskComponent.Task, TaskRenderer> entry : renderers.entrySet()) {
             TaskRenderer renderer = entry.getValue();
             context.pose().pushPose();
             context.pose().translate(0, 10 * renderer.offset, 0);
-            context.drawString(textRenderer, renderer.text, 22, 6,
-                    whiteColor | ((int) (renderer.alpha * 255) << 24), false);
+            int alpha = (int) (renderer.alpha * 255);
+            if (flowHighlight) {
+                context.drawString(textRenderer, renderer.text, 22, 6,
+                        0xFFFFFF | (alpha << 24), true);
+            } else {
+                context.drawString(textRenderer, renderer.text, 22, 6,
+                        whiteColor | (alpha << 24), false);
+            }
             context.pose().popPose();
             hudBottom = Math.max(hudBottom, Mth.ceil(6 + 10 * renderer.offset + textRenderer.lineHeight));
             if (maxRenderer == null || renderer.offset > maxRenderer.offset)
@@ -168,11 +190,75 @@ public class HudMoodRenderer {
     }
 
     /**
+     * 解析职业通过 {@link SRERole#setCustomMoodFlag(String)} 指定的旗帜路径。
+     * 既接受图集 sprite id，也接受完整 PNG 纹理路径；解析失败时返回 {@code null} 回退阵营旗帜。
+     */
+    private static ResourceLocation getCustomMoodFlag(SRERole role, boolean fullTexture) {
+        if (role == null)
+            return null;
+        String flag = role.getCustomMoodFlag();
+        if (flag == null || flag.isBlank())
+            return null;
+        ResourceLocation id = ResourceLocation.tryParse(flag.trim());
+        if (id == null)
+            return null;
+        String path = id.getPath();
+        String spritePrefix = "textures/gui/sprites/";
+        if (fullTexture) {
+            if (!path.endsWith(".png"))
+                path = path + ".png";
+            if (!path.startsWith(spritePrefix))
+                path = spritePrefix + path;
+        } else {
+            if (path.endsWith(".png"))
+                path = path.substring(0, path.length() - 4);
+            if (path.startsWith(spritePrefix))
+                path = path.substring(spritePrefix.length());
+        }
+        return path.isEmpty() ? null : ResourceLocation.fromNamespaceAndPath(id.getNamespace(), path);
+    }
+
+    /**
+     * 若该职业拥有专属心情旗帜，返回对应的 sprite 图集 id；否则返回 {@code null} 表示回退阵营图标。
+     * 自定义心情旗帜优先于内置职业白名单；未收录的独立中立职业继续走 {@link #MOOD_NEU}。
+     */
+    private static ResourceLocation getRoleMoodIcon(SRERole role) {
+        ResourceLocation custom = getCustomMoodFlag(role, false);
+        if (custom != null)
+            return custom;
+        if (role == null || role.identifier() == null)
+            return null;
+        String path = role.identifier().getPath();
+        if (!ROLE_MOOD_FLAG_IDS.contains(path))
+            return null;
+        return Noellesroles.id("hud/mood_" + path);
+    }
+
+    /**
+     * 若该职业拥有专属心情旗帜，返回可直接用于 {@code GuiGraphics#blit} 的完整纹理路径；否则返回 {@code null}。
+     */
+    private static ResourceLocation getRoleMoodTexture(SRERole role) {
+        ResourceLocation custom = getCustomMoodFlag(role, true);
+        if (custom != null)
+            return custom;
+        if (role == null || role.identifier() == null)
+            return null;
+        String path = role.identifier().getPath();
+        if (!ROLE_MOOD_FLAG_IDS.contains(path))
+            return null;
+        return Noellesroles.id("textures/gui/sprites/hud/mood_" + path + ".png");
+    }
+
+    /**
      * 严格按照权威阵营枚举 {@link RoleTeam} 选择心情图标，与职业是假心情还是真心情无关。
+     * 拥有专属心情旗帜的独立胜利中立职业优先使用自己的旗帜。
      * 注意判定顺序：必须先判断各「中立子类型」，再判断 {@link RoleTeam#CIVILIAN}，
      * 因为好人方中立（NEUTRAL_INNOCENT）同样满足 isInnocent()，会被 CIVILIAN 误命中。
      */
     public static ResourceLocation getMoodIconByTeam(SRERole role) {
+        ResourceLocation roleIcon = getRoleMoodIcon(role);
+        if (roleIcon != null)
+            return roleIcon;
         if (RoleTeam.SHERIFF.matches(role)) {
             return MOOD_VIG;
         }
@@ -210,6 +296,9 @@ public class HudMoodRenderer {
      * 供 U 键介绍等使用 blit 直接贴图的界面调用。
      */
     public static ResourceLocation getMoodTextureByTeam(SRERole role) {
+        ResourceLocation roleTexture = getRoleMoodTexture(role);
+        if (roleTexture != null)
+            return roleTexture;
         if (RoleTeam.SHERIFF.matches(role)) {
             return Noellesroles.id("textures/gui/sprites/hud/mood_vig.png");
         }
@@ -277,14 +366,21 @@ public class HudMoodRenderer {
             context.pose().popPose();
         }
         context.pose().popPose();
-        context.pose().pushPose();
-        context.pose().translate(0, 10 * moodOffset, 0);
-        context.pose().translate(26, 8 + textRenderer.lineHeight, 0);
-        context.pose().scale(MOOD_BAR_WIDTH * moodRender, 1, 1);
-        // 使用传入的 color 参数，保留原有的 alpha 计算逻辑
-        int finalColor = (color & 0x00FFFFFF) | ((int) (moodAlpha * 255) << 24);
-        context.fill(0, 0, 1, 1, finalColor);
-        context.pose().popPose();
+        int barX = 26;
+        int barY = Math.round(8 + textRenderer.lineHeight + 10 * moodOffset);
+        int trackAlpha = (int) (moodAlpha * 170);
+        int borderAlpha = (int) (moodAlpha * 200);
+        if (trackAlpha > 3) {
+            int fullW = Math.round(MOOD_BAR_WIDTH);
+            context.fill(barX - 1, barY - 1, barX + fullW + 1, barY + 3,
+                    (borderAlpha << 24) | (io.wifi.starrailexpress.client.ui.SRETheme.BORDER & 0x00FFFFFF));
+            context.fill(barX, barY, barX + fullW, barY + 2, (trackAlpha << 24) | 0x101012);
+        }
+        int fillW = Math.round(MOOD_BAR_WIDTH * Mth.clamp(moodRender, 0f, 1f));
+        if (fillW > 0) {
+            int finalColor = (color & 0x00FFFFFF) | ((int) (moodAlpha * 255) << 24);
+            context.fill(barX, barY, barX + fillW, barY + 2, finalColor);
+        }
     }
 
     private static void renderKiller(@NotNull Font textRenderer, @NotNull FakeGuiGraphics context, int color, SRERole role) {
@@ -302,15 +398,22 @@ public class HudMoodRenderer {
         context.pose().translate(0, 3 * moodOffset, 0);
         context.blitSprite(moodIcon, 5, 6, 14, 17);
         context.pose().popPose();
-        context.pose().pushPose();
-        context.pose().translate(0, 10 * moodOffset, 0);
-        context.pose().translate(26, 8 + textRenderer.lineHeight, 0);
-        context.pose().scale(MOOD_BAR_WIDTH * moodRender, 1, 1);
-        // 使用传入的 color 参数，如果 color 为 0 或默认值则回退到 KILLER_BAR_COLOR，保留原有的 alpha 计算逻辑
-        int baseColor = color != 0 ? color : KILLER_BAR_COLOR;
-        int finalColor = (baseColor & 0x00FFFFFF) | ((int) (moodAlpha * 255) << 24);
-        context.fill(0, 0, 1, 1, finalColor);
-        context.pose().popPose();
+        int barX = 26;
+        int barY = Math.round(8 + textRenderer.lineHeight + 10 * moodOffset);
+        int trackAlpha = (int) (moodAlpha * 170);
+        int borderAlpha = (int) (moodAlpha * 200);
+        if (trackAlpha > 3) {
+            int fullW = Math.round(MOOD_BAR_WIDTH);
+            context.fill(barX - 1, barY - 1, barX + fullW + 1, barY + 3,
+                    (borderAlpha << 24) | (io.wifi.starrailexpress.client.ui.SRETheme.BORDER & 0x00FFFFFF));
+            context.fill(barX, barY, barX + fullW, barY + 2, (trackAlpha << 24) | 0x101012);
+        }
+        int fillW = Math.round(MOOD_BAR_WIDTH * Mth.clamp(moodRender, 0f, 1f));
+        if (fillW > 0) {
+            int baseColor = color != 0 ? color : KILLER_BAR_COLOR;
+            int finalColor = (baseColor & 0x00FFFFFF) | ((int) (moodAlpha * 255) << 24);
+            context.fill(barX, barY, barX + fillW, barY + 2, finalColor);
+        }
     }
 
     private static void renderPsycho(@NotNull Player player, @NotNull Font renderer, @NotNull FakeGuiGraphics context,

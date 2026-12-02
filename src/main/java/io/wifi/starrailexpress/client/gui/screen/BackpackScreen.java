@@ -28,6 +28,7 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import org.agmas.noellesroles.utils.RoleUtils;
 
@@ -110,8 +111,12 @@ public class BackpackScreen extends Screen {
         return backpack.pendingRoleId != null && !backpack.pendingRoleId.isBlank();
     }
 
+    private net.minecraft.resources.ResourceLocation pendingCustomRole() {
+        return player == null ? null : ClientPlayerDataCache.pendingCard(player.getUUID()).targetRoleId();
+    }
+
     private boolean hasPendingSelection() {
-        return hasPendingRole() || backpack.pendingFactionCard != FactionCardType.NONE;
+        return hasPendingRole() || backpack.pendingFactionCard != FactionCardType.NONE || pendingCustomRole() != null;
     }
 
     private Component pendingRoleName() {
@@ -201,7 +206,8 @@ public class BackpackScreen extends Screen {
         boolean owned = count > 0;
         long remaining = FactionCardCooldown.remainingMs(backpack, type);
         boolean cooling = remaining > 0L;
-        boolean usable = owned && !cooling && backpack.pendingFactionCard == FactionCardType.NONE;
+        var customRole = pendingCustomRole();
+        boolean usable = owned && !cooling && backpack.pendingFactionCard == FactionCardType.NONE && customRole == null;
         int x = rowX;
         int y = rowY(index);
         boolean hovered = usable && inside(mouseX, mouseY, x, y, rowW, ROW_H);
@@ -224,7 +230,11 @@ public class BackpackScreen extends Screen {
         Component name = Component.translatable("sre.pass.faction." + type.questKey);
         g.drawString(font, name, x + 12, y + 8, usable ? TEXT : MUTED, false);
         Component hint;
-        if (backpack.pendingFactionCard == type) {
+        if (type == FactionCardType.CUSTOM && customRole != null) {
+            var role = io.wifi.starrailexpress.api.TMMRoles.getRole(customRole);
+            hint = Component.translatable("sre.backpack.active",
+                    role == null ? Component.literal(customRole.toString()) : RoleUtils.getRoleName(role));
+        } else if (backpack.pendingFactionCard == type) {
             hint = Component.translatable("sre.backpack.pending_faction");
         } else if (cooling) {
             hint = Component.translatable("sre.backpack.cooldown", FactionCardCooldown.formatRemaining(remaining));
@@ -256,7 +266,7 @@ public class BackpackScreen extends Screen {
         if (button == 0) {
             for (int i = 0; i < DISPLAY_ORDER.length; i++) {
                 FactionCardType type = DISPLAY_ORDER[i];
-                if (count(type) > 0 && backpack.pendingFactionCard == FactionCardType.NONE
+                if (count(type) > 0 && backpack.pendingFactionCard == FactionCardType.NONE && pendingCustomRole() == null
                         && !FactionCardCooldown.isOnCooldown(backpack, type)
                         && inside(mouseX, mouseY, rowX, rowY(i), rowW, ROW_H)) {
                     if (type == FactionCardType.CUSTOM && minecraft != null) {

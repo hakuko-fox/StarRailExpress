@@ -44,6 +44,7 @@ import org.agmas.noellesroles.game.fake_steve.HalicDecoyWalker;
 import org.agmas.noellesroles.game.roles.neutral.puppeteer.PuppeteerPlayerComponent;
 import org.agmas.noellesroles.init.ModEffects;
 import org.agmas.noellesroles.init.NRSounds;
+import org.agmas.noellesroles.content.effects.GravityFlipEntityHandler;
 import org.agmas.noellesroles.game.roles.killer.ma_chen_xu.SackGhostItems;
 import org.agmas.noellesroles.role.ModRoles;
 import org.jspecify.annotations.Nullable;
@@ -194,6 +195,12 @@ public class PuppeteerBodyEntity extends LivingEntity {
                     : Component.translatable("entity.manipulator_body.name", owner.getName()));
             this.setCustomNameVisible(false);
             this.setPose(owner.getPose());
+
+            // 傀儡师 / 渡鸦 / 愚者会议 / 克隆替身 / 布袋鬼 / 404 生成的玩家傀儡
+            // 只继承释放前的反重力状态；持续期间源玩家自己的变化不影响本体。
+            if (owner instanceof ServerPlayer serverPlayer) {
+                GravityFlipEntityHandler.bind(serverPlayer, this);
+            }
         }
     }
 

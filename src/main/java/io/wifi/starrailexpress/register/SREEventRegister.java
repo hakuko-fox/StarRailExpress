@@ -153,6 +153,12 @@ public class SREEventRegister {
             return InteractionResult.PASS;
         });
         GameUtils.registerEventForServerTickForDoingResetTasks();
+        ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
+            io.wifi.starrailexpress.mapsystem.editor.MapEditSessionManager.onServerStopping(server);
+            io.wifi.starrailexpress.mapsystem.MapPlacementRegistry.onServerStopping(server);
+            io.wifi.starrailexpress.mapsystem.FastMapPaster.clearJobs();
+            io.wifi.starrailexpress.mapsystem.MapPackageLoader.clearAll();
+        });
         ServerLifecycleEvents.SERVER_STOPPED.register((server) -> {
             SRE.SERVER = null;
         });
@@ -173,6 +179,9 @@ public class SREEventRegister {
             // 商店条目注册时按 id 查自定义物品索引，必须在物品索引就绪之后再解析（顺序错了会静默
             // 丢掉商店条目）。单项失败不影响其余项。
             io.wifi.starrailexpress.customcontent.CustomContentReload.all(server);
+            // 恢复上次未结束的地图编辑会话与已投放地图占用表（支持服务器重启保留编辑数据与防重叠）
+            io.wifi.starrailexpress.mapsystem.MapPlacementRegistry.onServerStarted(server);
+            io.wifi.starrailexpress.mapsystem.editor.MapEditSessionManager.onServerStarted(server);
             // 拉取赞助者名单（异步）
             io.wifi.starrailexpress.sponsor.SponsorManager.fetchAsync(server);
         });
@@ -183,8 +192,11 @@ public class SREEventRegister {
             VoteManager.onServerTick();
             ReplayBoardService.tick(serv);
             SceneAssetServer.tick(serv);
+            io.wifi.starrailexpress.mapsystem.FastMapPaster.tick(serv);
+            io.wifi.starrailexpress.mapsystem.editor.MapEditSessionManager.tick(serv);
             // 太空空气：此时所有维度的实体都已 tick 完，统一结算本 tick 身处方块的生物的重力
             SpaceAirGravityRuntime.flush();
+            io.wifi.starrailexpress.game.PendingDeathVoiceManager.tick(serv);
         });
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
             SRE.isLobby = SREConfig.instance().isLobby;
@@ -223,8 +235,11 @@ public class SREEventRegister {
             io.wifi.starrailexpress.util.WaypointSync.syncVisibilityTo(handler.player);
             // 商店价格同步握手（仅哈希；客户端本地命中则无需服务端再发完整内容）
             io.wifi.starrailexpress.shop.ShopPriceSyncServer.syncTo(handler.player);
+            // 管理员重连时自动同步并恢复活跃的地图编辑会话
+            io.wifi.starrailexpress.mapsystem.editor.MapEditSessionManager.onPlayerJoin(handler.player);
         });
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+            io.wifi.starrailexpress.game.PendingDeathVoiceManager.cancel(handler.player.getUUID());
             io.wifi.starrailexpress.anticheat.ClickAntiCheat.onPlayerDisconnect(handler.player.getUUID());
             // 自定义内容的按玩家运行时状态：物品的命中计数 / 蓄力 / 自动开火窗口，方块的冷却与一次性记录
             io.wifi.starrailexpress.customitem.CustomItemRuntime.clearPlayer(handler.player.getUUID());

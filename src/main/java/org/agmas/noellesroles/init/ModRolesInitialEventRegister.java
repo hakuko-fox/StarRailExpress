@@ -131,8 +131,6 @@ import org.agmas.noellesroles.role.touhou.THMiscRoles;
 import org.agmas.noellesroles.utils.MCItemsUtils;
 import org.agmas.noellesroles.utils.MoneyUtils;
 import org.agmas.noellesroles.utils.RoleUtils;
-import pro.fazeclan.river.stupid_express.constants.SEItems;
-import pro.fazeclan.river.stupid_express.constants.SERoles;
 
 import java.util.List;
 import java.util.UUID;
@@ -415,11 +413,6 @@ public class ModRolesInitialEventRegister {
                 return;
             }
 
-            // 纵火犯物品初始化
-            if (role.equals(SERoles.ARSONIST)) {
-                player.addItem(SEItems.JERRY_CAN.getDefaultInstance().copy());
-                player.addItem(SEItems.LIGHTER.getDefaultInstance().copy());
-            }
             if (role.equals(ModRoles.PUPPETEER)) {
                 var comc = PuppeteerPlayerComponent.KEY.maybeGet(player).orElse(null);
                 if (comc != null) {
@@ -572,6 +565,17 @@ public class ModRolesInitialEventRegister {
                         .cooldownTicks(org.agmas.noellesroles.role.vigilante.SwordsmanRole.QUXUE_COOLDOWN_TICKS)
                         .showOnHud(true)
                         .recordReplay()
+                        .announceToSelf(false)
+                        .build());
+
+        // 突击兵【蓄能】：第一次按键排空体力，再次按键恢复第一次按键扣除的体力并获得 5 秒速度 I，随后进入 60 秒冷却。
+        RoleSkill.register(ModRoles.ASSAULT_TROOPER,
+                RoleSkill.skill(SRE.id("assault_trooper_charge"),
+                        "skill.noellesroles.assault_trooper.charge",
+                        context -> org.agmas.noellesroles.game.roles.innocence.assault.AssaultTrooperRole
+                                .triggerCharge(context))
+                        .cooldownSeconds(org.agmas.noellesroles.game.roles.innocence.assault.AssaultTrooperRole.CHARGE_COOLDOWN_SECONDS)
+                        .showOnHud(true)
                         .announceToSelf(false)
                         .build());
 

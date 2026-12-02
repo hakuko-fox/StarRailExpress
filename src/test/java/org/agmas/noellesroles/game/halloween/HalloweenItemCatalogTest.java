@@ -23,7 +23,7 @@ class HalloweenItemCatalogTest {
         Map<String, String> items = new HashMap<>();
         var matcher = Pattern.compile("public static final Item (\\w+) = (?:register|basic)\\(\"([^\"]+)\"").matcher(source);
         while (matcher.find()) assertNull(items.put(matcher.group(1), matcher.group(2)), "重复物品字段");
-        assertEquals(15, items.size());
+        assertEquals(16, items.size());
         return items;
     }
 

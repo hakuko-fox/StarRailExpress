@@ -43,7 +43,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
-
 import org.agmas.harpymodloader.modded_murder.ForceTeamInfo;
 import org.agmas.harpymodloader.modded_murder.PlayerRoleWeightManager;
 import org.agmas.harpymodloader.Harpymodloader;
@@ -51,8 +50,9 @@ import org.agmas.harpymodloader.commands.RoleCountManager;
 import org.agmas.harpymodloader.SREDisableManager;
 import org.agmas.harpymodloader.modded_murder.ForceTeamInfo.ForceTeamType;
 
-import java.util.HashMap;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -91,6 +91,7 @@ public final class BackpackManager {
             }
         });
         OnGameTrueStarted.EVENT.register(BackpackManager::settleAssignedCards);
+        OnGameTrueStarted.EVENT.register(FactionCardForcing::settlePending);
         OnGameEnd.EVENT.register((world, game) -> clearRoleChoiceReservations());
         ServerLifecycleEvents.SERVER_STOPPING.register(BackpackManager::flushAllBlocking);
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
@@ -371,7 +372,9 @@ public final class BackpackManager {
         ALREADY_ACTIVE,
         ON_COOLDOWN,
         /** 自定义卡必须带上目标阵营（命令里漏参数或传了非法阵营）。 */
-        NEEDS_TARGET
+        NEEDS_TARGET,
+        /** 自定义卡指定的职业不在玩家今日的个人职业池里（或已经不是合法可选职业）。 */
+        ROLE_NOT_IN_DAILY_POOL
     }
 
     /** 固定目标阵营卡：目标就是卡自己的阵营。 */
@@ -383,6 +386,124 @@ public final class BackpackManager {
         return activateCardResult(player, type, type);
     }
 
+    /**
+     * 使用自定义卡并指定一个<b>具体职业</b>：目标必须落在该玩家今日的个人 30 职业池里。
+     *
+     * <p>
+     * 与按阵营强制的老路径的区别：<b>不</b>写 {@code ForcePlayerTeam}，只登记「本局想要这个职业」，
+     * 由职业池建池与分配阶段给出定向加成；职业能不能真的进池仍受地图禁用 / 职业启用 /
+     * 数量上限约束，分不到就按 {@link FactionCardForcing} 的统一规则退卡。
+     *
+     * <p>
+     * 这就是「类似 forceRole 但只是概率很高」的落点：不做硬性指定，靠权重把结果推到大概率。
+     */
+    public static ActivateResult activateCardForRole(ServerPlayer player, FactionCardType consumed,
+            ResourceLocation roleId) {
+        if (!isLoaded(player.getUUID())) return ActivateResult.NOT_LOADED;
+        if (SREGameWorldComponent.KEY.get(player.serverLevel()).isRunning()) return ActivateResult.GAME_RUNNING;
+        Entry entry = getEntry(player.getUUID());
+        int current = consumed == null ? 0 : entry.state.cards.getOrDefault(consumed, 0);
+        if (consumed != FactionCardType.CUSTOM || current < 1) {
+            return ActivateResult.INVALID;
+        }
+        SRERole role = roleId == null ? null : TMMRoles.getRole(roleId);
+        if (role == null || !dailyRolePool(player).contains(role.identifier().toString())) {
+            return ActivateResult.ROLE_NOT_IN_DAILY_POOL;
+        }
+        if (PlayerRoleWeightManager.ForcePlayerTeam.containsKey(player.getUUID())
+                || FactionCardForcing.hasPending(player.getUUID()) || !entry.state.pendingRoleId.isBlank()) {
+            return ActivateResult.ALREADY_ACTIVE;
+        }
+        if (FactionCardCooldown.isOnCooldown(entry.state, consumed)) {
+            return ActivateResult.ON_COOLDOWN;
+        }
+        FactionCardForcing.registerRole(player.getUUID(), consumed, role);
+        entry.state.cards.put(consumed, current - 1);
+        entry.state.markUsed(consumed, System.currentTimeMillis());
+        markDirty(player, entry);
+        sendPendingCard(player);
+        Component message = Component.translatable("message.sre.progression.custom_card_role_activated",
+                role.getName());
+        player.sendSystemMessage(message);
+        player.displayClientMessage(message, true);
+        return ActivateResult.SUCCESS;
+    }
+
+    // ====================== 自定义卡的每日职业池 ======================
+
+    /**
+     * 玩家今日的个人职业池（职业 ID 字符串，见 {@link CustomCardRolePool}）。
+     *
+     * <p>
+     * 候选口径与 {@code RoleAssignmentPool} 一致：排掉原版特殊职业（平民 / 杀手 / 迷失者 / 游客）
+     * 与模式专属职业，再排掉被禁用 / 被职业轮换关掉的职业——这些职业本来就进不了本局职业池，
+     * 让玩家选到只能白退卡。地图级限制（{@code AreasSettings}）不进这里：地图每局不同，
+     * 而池子一天才刷新一次，留给分配阶段裁决。
+     */
+    public static List<String> dailyRolePool(ServerPlayer player) {
+        return dailyRolePool(player.getUUID());
+    }
+
+    public static List<String> dailyRolePool(UUID uuid) {
+        long day = CustomCardRolePool.dayIndex(System.currentTimeMillis());
+        return CustomCardRolePool.build(uuid, day, selectableRoleIds(), SREConfig.instance().customCardDailyRoleCount);
+    }
+
+    /** 可以作为「指定角色卡」目标的职业 ID：结构不变（注册表规模不变时），可缓存。 */
+    private static final Set<String> STRUCTURAL_ROLE_CACHE = ConcurrentHashMap.newKeySet();
+    private static volatile int structuralRoleRegistrySize = -1;
+
+    /**
+     * 当前可选职业 ID。
+     *
+     * <p>
+     * 分两层：<b>结构性过滤</b>（模式专属 / 原版特殊职业）只随注册表变化，结果缓存；
+     * <b>运行期过滤</b>（职业被禁用 / 被职业轮换关掉）每局都可能变，必须现算——
+     * 否则管理员刚关掉的职业还会在当天池子里，玩家选中就必然白退卡。
+     */
+    private static List<String> selectableRoleIds() {
+        if (structuralRoleRegistrySize != TMMRoles.ROLES.size()) {
+            Set<String> ids = new HashSet<>();
+            for (SRERole role : TMMRoles.ROLES.values()) {
+                if (isStructurallySelectable(role)) {
+                    ids.add(role.identifier().toString());
+                }
+            }
+            STRUCTURAL_ROLE_CACHE.clear();
+            STRUCTURAL_ROLE_CACHE.addAll(ids);
+            structuralRoleRegistrySize = TMMRoles.ROLES.size();
+        }
+        List<String> ids = new ArrayList<>(STRUCTURAL_ROLE_CACHE.size());
+        for (String id : STRUCTURAL_ROLE_CACHE) {
+            ResourceLocation roleId = ResourceLocation.tryParse(id);
+            SRERole role = roleId == null ? null : TMMRoles.getRole(roleId);
+            if (role != null && !SREDisableManager.isRoleDisabled(role)) {
+                ids.add(id);
+            }
+        }
+        return ids;
+    }
+
+    /** 单个职业能不能被自定义卡选中：非模式专属、非原版特殊职业、且当前没被禁用 / 关掉。 */
+    public static boolean isSelectableForCustomCard(SRERole role) {
+        return isStructurallySelectable(role) && !SREDisableManager.isRoleDisabled(role);
+    }
+
+    /** 与运行期启用状态无关的那部分过滤（可缓存）。 */
+    private static boolean isStructurallySelectable(SRERole role) {
+        if (role == null || role.isOtherModeRole()) {
+            return false;
+        }
+        return !Harpymodloader.VANNILA_ROLES.contains(role);
+    }
+    /**
+     * 统一的「使用一张卡」入口：{@code consumed} 是被扣掉的那张卡，{@code target} 是本局要强制的目标阵营。
+     *
+     * <p>
+     * 固定阵营卡两者相同；自定义卡传 {@code consumed = }{@link FactionCardType#CUSTOM}、
+     * {@code target} 为玩家选中的阵营。目标阵营同时决定硬强制（{@code ForcePlayerTeam}）与选人加成，
+     * 而分不到时退还的始终是 {@code consumed}（见 {@link FactionCardForcing}）。
+     */
     public static ActivateResult activateCardResult(ServerPlayer player, FactionCardType consumed,
             FactionCardType target) {
         if (consumed == null || consumed == FactionCardType.NONE) return ActivateResult.INVALID;
@@ -398,6 +519,7 @@ public final class BackpackManager {
             return ActivateResult.NO_CARD;
         }
         if (entry.state.pendingFactionCard != FactionCardType.NONE
+                || FactionCardForcing.hasPending(player.getUUID())
                 || PlayerRoleWeightManager.ForcePlayerTeam.containsKey(player.getUUID())) {
             return ActivateResult.ALREADY_ACTIVE;
         }
@@ -466,8 +588,9 @@ public final class BackpackManager {
         }
 
         Entry entry = getEntry(player.getUUID());
-        if (PlayerRoleWeightManager.ForcePlayerTeam.containsKey(player.getUUID())
-                && entry.state.pendingFactionCard == FactionCardType.NONE) {
+        if (FactionCardForcing.hasRoleTarget(player.getUUID())
+                || (PlayerRoleWeightManager.ForcePlayerTeam.containsKey(player.getUUID())
+                        && entry.state.pendingFactionCard == FactionCardType.NONE)) {
             return ChoiceResult.ALREADY_FORCED;
         }
         if (entry.state.pendingRoleId.isBlank()) {
@@ -493,6 +616,10 @@ public final class BackpackManager {
         }
         Entry entry = getEntry(player.getUUID());
         boolean changed = false;
+        if (FactionCardForcing.hasRoleTarget(player.getUUID())) {
+            FactionCardForcing.handleRoleFailure(player, player.getUUID());
+            changed = true;
+        }
         if (!entry.state.pendingRoleId.isBlank()) {
             entry.state.pendingRoleId = "";
             entry.state.roleChoiceCards = (int) Math.min(Integer.MAX_VALUE, (long) entry.state.roleChoiceCards + 1L);
@@ -725,7 +852,13 @@ public final class BackpackManager {
         return CARD_PART_STAMP.updateAndGet(previous -> Math.max(previous + 1L, System.currentTimeMillis()));
     }
 
-    /** 把「本局待兑现的卡」推给客户端；没有待生效卡时推空状态。 */
+    /**
+     * 把「本局待兑现的卡」+「今日个人职业池」推给客户端；没有待生效卡时推空卡状态但保留池子。
+     *
+     * <p>
+     * 池子随这个分区一起下发，客户端打开自定义卡选择界面时就不必再自己算一遍
+     * （算法虽然可复现，但职业启用状态只有服务端知道）。
+     */
     static void sendPendingCard(ServerPlayer player) {
         BackpackState backpack = getEntry(player.getUUID()).state;
         FactionCardType target = FactionCardType.fromRoleType(backpack.pendingFactionCardRoleType());
@@ -733,8 +866,19 @@ public final class BackpackManager {
         PendingCardState state = target == FactionCardType.NONE
                 ? PendingCardState.none(stamp)
                 : PendingCardState.of(backpack.pendingFactionCard, target, stamp);
+        var exact = FactionCardForcing.pending(player.getUUID());
+        if (exact != null && exact.roleTargeted()) {
+            state = PendingCardState.of(exact.card(), FactionCardType.fromRoleType(exact.targetRoleType()),
+                    exact.targetRole().toString(), stamp);
+        }
+        state.dailyPool = dailyRolePool(player.getUUID());
         ServerPlayNetworking.send(player,
                 new PlayerDataPartSyncPayload(player.getUUID(), CARD_PART, GSON.toJson(state), stamp));
+    }
+
+    /** 只重发「今日个人职业池」（例如刚打开选择界面）。 */
+    public static void resendDailyPool(ServerPlayer player) {
+        sendPendingCard(player);
     }
 
     /** 命令开屏前可调用以保证客户端数据新鲜。 */

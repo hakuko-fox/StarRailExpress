@@ -316,10 +316,13 @@ public class SREClient implements ClientModInitializer {
         io.wifi.starrailexpress.training.client.TrainingClient.register();
         io.wifi.starrailexpress.client.render.ShaderPackFog.register();
         io.wifi.starrailexpress.settlement.client.SettlementClient.register();
+        net.exmo.sre.loading.AnniversaryTitleSceneRenderer.register();
+        io.wifi.starrailexpress.content.anniversary.client.AnniversaryCandyClient.register();
         LetterNewspaperBuilder.init();
         RhythmMapManager.registerEvents();
         SceneAssetClient.initialize();
         SceneAssetNetwork.registerClientReceivers();
+        io.wifi.starrailexpress.mapsystem.client.MapEditorClient.initialize();
         ClientScheduler.init();
         ClientSkinCache.init();
         MorphApiClient.registerClient();
@@ -351,6 +354,8 @@ public class SREClient implements ClientModInitializer {
                     io.wifi.starrailexpress.client.morph.ClientMorphCache.clear();
                     io.wifi.starrailexpress.client.plush.ClientPlushEquipmentCache.clear();
                     ClientPlayerDataCache.clear();
+                    io.wifi.starrailexpress.client.data.ClientSponsorCache.clear();
+                    io.wifi.starrailexpress.client.util.SponsorAvatarCache.clear();
                 });
         io.wifi.starrailexpress.client.mirror.MirrorReflectionManager.init();
         ClientConfigEvents.register();
@@ -696,6 +701,8 @@ public class SREClient implements ClientModInitializer {
                 HudStoreRenderer.tick();
                 TimeRenderer.tick();
                 StaminaRenderer.tick();
+                // 手持物品提示的计时器 / 缓存失效（纯 tick 逻辑，不参与渲染）
+                io.wifi.starrailexpress.client.hud.HeldItemTooltipHud.tick(Minecraft.getInstance());
             }
 
             // // 全息展示方块客户端tick
@@ -757,7 +764,7 @@ public class SREClient implements ClientModInitializer {
             if (gameComponent != null) {
                 if (gameComponent.isRunning()) {
                     if (client != null && client.player != null) {
-                        if (GameUtils.isPlayerSpectator(client.player)) {
+                        if (GameUtils.isPlayerSpectator(client.player) && !DeathCinematicClient.isActive()) {
                             intervalTime++;
                             if (intervalTime >= 30 * 10) { // 30s
                                 if (TrainVoicePlugin.CLIENT_API != null) {
@@ -774,6 +781,8 @@ public class SREClient implements ClientModInitializer {
 
                 }
             }
+            DeathCinematicClient.tick(client);
+            ReviveCinematicClient.tick(client);
             SREClient.handParticleManager.tick();
             RoundTextRenderer.tick();
             net.exmo.sre.subtitle.client.SubtitleHUD.INSTANCE.tick();
@@ -832,6 +841,7 @@ public class SREClient implements ClientModInitializer {
         // 保证上一台服务器 / 单机残留的自定义内容不会参与这次连接的渲染与判定
         ClientPlayConnectionEvents.INIT.register((handler, client) -> {
             ClientPlayerDataCache.clear();
+            io.wifi.starrailexpress.client.plush.ClientPlushPoseCache.clear();
             clearCustomContentCaches();
         });
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
@@ -841,8 +851,11 @@ public class SREClient implements ClientModInitializer {
             // 进入世界时再清一次（与 INIT 同一段逻辑）：服务的握手在这之后才会到，
             // 所以不会把马上要同步下来的内容清掉
             clearCustomContentCaches();
+            // 将客户端本地保存的 Fumo 姿势配置同步至服务端
+            client.execute(io.wifi.starrailexpress.client.plush.ClientPlushPoseCache::syncSavedPoseToServer);
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> {
+            io.wifi.starrailexpress.client.plush.ClientPlushPoseCache.clear();
             FourthRoomClientState.clear();
             FourthRoomCameraDirector.clear();
             net.exmo.sre.camera.client.AdvancedCameraDirector.clear();
@@ -951,6 +964,10 @@ public class SREClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(io.wifi.starrailexpress.network.ProgressionQuestToastPayload.ID,
                 (payload, context) -> context.client().execute(
                         () -> io.wifi.starrailexpress.client.hud.ProgressionQuestToastHud.push(payload)));
+        // 拾取物品提示（左下角）：服务端只发给拾取者本人
+        ClientPlayNetworking.registerGlobalReceiver(io.wifi.starrailexpress.network.ItemPickupToastPayload.ID,
+                (payload, context) -> context.client().execute(
+                        () -> io.wifi.starrailexpress.client.hud.ItemPickupToastHud.push(payload)));
         ClientPlayNetworking.registerGlobalReceiver(io.wifi.starrailexpress.network.SkillCastAnnouncePayload.ID,
                 (payload, context) -> context.client().execute(
                         () -> io.wifi.starrailexpress.client.hud.SkillCastAnnounceHud.push(payload)));
@@ -963,6 +980,9 @@ public class SREClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(io.wifi.starrailexpress.network.PlushEquipmentSyncPayload.ID,
                 (payload, context) -> context.client()
                         .execute(() -> io.wifi.starrailexpress.client.plush.ClientPlushEquipmentCache.applySync(payload)));
+        ClientPlayNetworking.registerGlobalReceiver(io.wifi.starrailexpress.network.PlushPoseSyncS2CPayload.ID,
+                (payload, context) -> context.client()
+                        .execute(() -> io.wifi.starrailexpress.client.plush.ClientPlushPoseCache.applySync(payload)));
         ClientPlayNetworking.registerGlobalReceiver(io.wifi.starrailexpress.network.PetSyncPayload.ID,
                 (payload, context) -> context.client()
                         .execute(() -> io.wifi.starrailexpress.client.pet.ClientPetCache.applySync(payload)));
@@ -980,6 +1000,7 @@ public class SREClient implements ClientModInitializer {
             MapStatusBarClientState.set(MapStatusBarType.NONE, 20, 20);
             io.wifi.starrailexpress.client.gui.OpeningPresentationCoordinator.clear();
             io.wifi.starrailexpress.client.gui.MobRiotHudRenderer.reset();
+            io.wifi.starrailexpress.client.hud.ItemPickupToastHud.reset();
             context.client().execute(WaypointHUD::resetForNewGame);
             OnGameFinishedClient.EVENT.invoker().gameFinished();
         });
@@ -1065,7 +1086,8 @@ public class SREClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(io.wifi.starrailexpress.network.RoleRosterSyncPayload.ID,
                 (payload, context) -> io.wifi.starrailexpress.client.data.ClientRoleRosterCache.update(payload.json()));
         ClientPlayNetworking.registerGlobalReceiver(io.wifi.starrailexpress.sponsor.SponsorListPayload.ID,
-                (payload, context) -> io.wifi.starrailexpress.client.data.ClientSponsorCache.update(payload.names()));
+                (payload, context) -> io.wifi.starrailexpress.client.data.ClientSponsorCache
+                        .update(payload.names(), payload.pageUrl()));
         ClientPlayNetworking.registerGlobalReceiver(io.wifi.starrailexpress.network.OpenRoleRosterScreenPayload.ID,
                 (payload, context) -> context.client().execute(() -> context.client().setScreen(payload.admin()
                         ? new io.wifi.starrailexpress.client.gui.screen.roster.RoleRosterEditScreen()
@@ -1104,6 +1126,8 @@ public class SREClient implements ClientModInitializer {
             NoellesrolesClient.isTaskInstinctEnabled = false;
             // isInstinctToggleEnabled = false;
         });
+        ClientPlayNetworking.registerGlobalReceiver(io.wifi.starrailexpress.network.DeathCinematicPayload.ID,
+                (payload, context) -> context.client().execute(() -> DeathCinematicClient.start(payload)));
         // 注册实体交互方块的客户端网络接收器
         io.wifi.starrailexpress.client.network.EntityInteractionBlockClientNetwork.register();
         // 注册展示方块（文本展示 / 方块展示）的客户端网络接收器
@@ -1268,6 +1292,8 @@ public class SREClient implements ClientModInitializer {
                 io.wifi.starrailexpress.client.hud.TimedGrenadeHUD.render(guiGraphics,
                         deltaTick.getRealtimeDeltaTicks());
             }
+            // 准心右侧的方块交互提示（内部已含镜头 / 准心 / 开场演出等隐藏条件）
+            io.wifi.starrailexpress.client.hud.BlockInteractionHintHud.render(guiGraphics);
         });
         ClientTickEvents.START_CLIENT_TICK.register(client -> {
             if (io.wifi.starrailexpress.client.gui.OpeningPresentationCoordinator.isRulesVisible()) {
@@ -1315,10 +1341,13 @@ public class SREClient implements ClientModInitializer {
             }
 
             if (skinsKeybind.consumeClick()) {
-                if (client.screen instanceof SkinManagementScreen) {
-                    client.setScreen(null);
-                } else {
-                    client.setScreen(new SkinManagementScreen());
+                if (net.fabricmc.loader.api.FabricLoader.getInstance()
+                        .isModLoaded("starrail-express-item-skin-mod")) {
+                    if (client.screen instanceof SkinManagementScreen) {
+                        client.setScreen(null);
+                    } else {
+                        client.setScreen(new SkinManagementScreen());
+                    }
                 }
             }
 
@@ -1573,16 +1602,25 @@ public class SREClient implements ClientModInitializer {
 
     public static OptionalInt getCachedInstinctHighlight(Entity target) {
         OptionalInt cached = cachedHighLightMap.get(target.getUUID());
+        OptionalInt result;
         if (cached != null) {
             // 仅动态改色，仍复用缓存的轮廓可见性，避免彩虹色随缓存冻结。
-            return org.agmas.noellesroles.client.CloneDoctorClient.applyOutlineColor(target, cached);
-        }
-        if (!isInstinctHighlightCandidate(target)) {
+            result = org.agmas.noellesroles.client.CloneDoctorClient.applyOutlineColor(target, cached);
+        } else if (!isInstinctHighlightCandidate(target)) {
             return OptionalInt.empty();
+        } else {
+            result = getInstinctHighlight(target);
+            cachedHighLightMap.put(target.getUUID(), result);
         }
-        OptionalInt color = getInstinctHighlight(target);
-        cachedHighLightMap.put(target.getUUID(), color);
-        return color;
+        if (result.isEmpty()
+                && org.agmas.noellesroles.client.FlowStateShader.INSTANCE.isFlowActive()
+                && target instanceof Player other
+                && other != Minecraft.getInstance().player
+                && !other.isSpectator()
+                && !other.isInvisible()) {
+            return OptionalInt.of(0xF5F7FF);
+        }
+        return result;
     }
 
     private static boolean isInstinctHighlightCandidate(Entity target) {

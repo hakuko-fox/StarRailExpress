@@ -18,11 +18,14 @@ package org.agmas.noellesroles.client.hud;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import io.wifi.starrailexpress.client.SREClient;
 import io.wifi.starrailexpress.client.StaminaRenderer;
+import io.wifi.starrailexpress.client.gui.anim.GuiAnim;
 import io.wifi.starrailexpress.game.data.MapStatusBarType;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
+import io.wifi.starrailexpress.client.hud.TrainBottomHudLayout;
 import org.agmas.noellesroles.Noellesroles;
 
 public final class MapStatusBarHudRenderer {
@@ -32,10 +35,7 @@ public final class MapStatusBarHudRenderer {
             "hud/food_full");
     private static final ResourceLocation POLLUTION_ICON = Noellesroles.id("stamina/pollution_icon");
 
-    private static final int BAR_WIDTH = 120;
-    private static final int BAR_HEIGHT = 2;
-    private static final int ICON_SIZE = 9;
-    private static final int ICON_GAP = 4;
+    // 条宽 / 条高 / 图标尺寸统一由 TrainBottomHudLayout 提供，保证与体力条同一套尺寸
 
     /** 低于此比例触发屏幕边框效果（保暖/口渴/饥饿） */
     private static final float LOW_THRESHOLD = 0.35f;
@@ -58,30 +58,43 @@ public final class MapStatusBarHudRenderer {
     private static final int POLLUTION_EDGE_COLOR = 0xFF888888;
     private static long lastWarnedTime = 0;
     private static boolean warningVisible = false;
+    private static MapStatusBarType lastRenderType = MapStatusBarType.NONE;
+    private static float displayedValue = -1f;
 
     private MapStatusBarHudRenderer() {
     }
 
-    public static void render(GuiGraphics graphics) {
+    /**
+     * 本帧地图状态条（污染值等）是否会出现。
+     *
+     * <p>
+     * 排版（{@link TrainBottomHudLayout}）需要先知道这一点，才能决定体力条
+     * 和状态条谁占最下面一格、以及文字信息区从哪往上排。
+     */
+    public static boolean isVisible() {
+        return resolveType() != MapStatusBarType.NONE;
+    }
+
+    /** 当前地图状态条类型（已考虑区域设置覆盖），无则返回 {@link MapStatusBarType#NONE}。 */
+    private static MapStatusBarType resolveType() {
         Minecraft client = Minecraft.getInstance();
         if (client.player == null || client.level == null || client.options.hideGui) {
-            return;
+            return MapStatusBarType.NONE;
         }
         SREGameWorldComponent gameComponent = SREGameWorldComponent.KEY.get(client.player.level());
         if (gameComponent == null || !gameComponent.isRunning()) {
-            return;
+            return MapStatusBarType.NONE;
         }
         // 自由相机/观战状态下不渲染，和体力条一致
         if (!SREClient.isPlayerAliveAndInSurvival()) {
-            return;
+            return MapStatusBarType.NONE;
         }
-        MapStatusBarType type = MapStatusBarClientState.type();
-        if (type == MapStatusBarType.NONE) {
-            return;
-        }
-        if (SREClient.areaComponent != null) {
-            type = SREClient.areaComponent.areasSettings.mapStatusBar;
-        }
+        return MapStatusBarClientState.effectiveType();
+    }
+
+    public static void render(GuiGraphics graphics) {
+        Minecraft client = Minecraft.getInstance();
+        MapStatusBarType type = resolveType();
         if (type == MapStatusBarType.NONE) {
             return;
         }
@@ -161,22 +174,33 @@ public final class MapStatusBarHudRenderer {
             warningVisible = true;
         }
 
-        int barX = graphics.guiWidth() / 2 - BAR_WIDTH / 2;
-        int barY = graphics.guiHeight() - 28;
-        int iconX = barX - ICON_SIZE - ICON_GAP;
-        int iconY = barY - ICON_SIZE / 2 + BAR_HEIGHT / 2;
+        // 位置交给统一排版：有体力条时让到上面一格，两根条保持固定间距，不显拥挤
+        int slot = TrainBottomHudLayout.statusBarSlot();
+        int barX = graphics.guiWidth() / 2 - TrainBottomHudLayout.BAR_WIDTH / 2;
+        int barY = TrainBottomHudLayout.barY(graphics, slot);
 
-        // 绘制图标——默认常驻显示
-        graphics.blitSprite(icon(type), iconX, iconY, ICON_SIZE, ICON_SIZE);
-
-        // 绘制背景条
-        graphics.fill(barX, barY, barX + BAR_WIDTH, barY + BAR_HEIGHT, 0x66000000);
-
-        // 绘制填充条
-        int fillWidth = Math.round(BAR_WIDTH * value);
-        if (fillWidth > 0) {
-            graphics.fill(barX, barY, barX + fillWidth, barY + BAR_HEIGHT, color(type, value));
+        // 平滑插值条值，避免服务端同步阶梯跳变
+        float clampedValue = Mth.clamp(value, 0f, 1f);
+        if (lastRenderType != type || displayedValue < 0f || Math.abs(displayedValue - clampedValue) > 0.5f) {
+            displayedValue = clampedValue;
+            lastRenderType = type;
+        } else {
+            displayedValue = GuiAnim.approach(displayedValue, clampedValue, 10f, GuiAnim.frameDeltaSeconds());
         }
+
+        // 绘制图标——默认隐藏，按住 Shift 才显示（与体力条一致）
+        if (TrainBottomHudLayout.showBarIcons()) {
+            TrainBottomHudLayout.drawBarIconBadge(graphics, icon(type),
+                    TrainBottomHudLayout.barIconX(graphics),
+                    TrainBottomHudLayout.barIconY(graphics, slot),
+                    TrainBottomHudLayout.BAR_ICON_SIZE);
+        }
+
+        boolean isDanger = (type == MapStatusBarType.POLLUTION) ? (clampedValue > 0.8f) : (clampedValue < 0.2f);
+        int topCol = topColor(type, clampedValue);
+        int bottomCol = bottomColor(type, clampedValue);
+        TrainBottomHudLayout.drawStyledBar(graphics, barX, barY, TrainBottomHudLayout.BAR_WIDTH,
+                TrainBottomHudLayout.BAR_HEIGHT, displayedValue, topCol, bottomCol, isDanger);
     }
 
     private static ResourceLocation icon(MapStatusBarType type) {
@@ -189,20 +213,33 @@ public final class MapStatusBarHudRenderer {
         };
     }
 
-    private static int color(MapStatusBarType type, float value) {
-        // 污染值：大于80%变红（与其他状态栏方向相反）
+    private static int topColor(MapStatusBarType type, float value) {
         if (type == MapStatusBarType.POLLUTION) {
-            if (value > 0.8f) return 0xFFDD3333;
-            return 0xFFAAAAAA; // 淡灰色
+            return value > 0.8f ? 0xFFFF5E5E : 0xFFB8BEC8;
         }
         if (value < 0.2f) {
-            return 0xFFDD3333; // 红色 (低于1/5)
+            return 0xFFFF5E5E;
         }
         return switch (type) {
-            case WARMTH -> 0xFFFF8830; // 橙色
-            case THIRST -> 0xFF4488FF; // 蓝色
-            case HUNGER -> 0xFFC89632; // 棕黄色
+            case WARMTH -> 0xFFFFAA4C;
+            case THIRST -> 0xFF5EC2FF;
+            case HUNGER -> 0xFFE2B454;
             default -> 0xFFFFFFFF;
+        };
+    }
+
+    private static int bottomColor(MapStatusBarType type, float value) {
+        if (type == MapStatusBarType.POLLUTION) {
+            return value > 0.8f ? 0xFFC92A2A : 0xFF7A808A;
+        }
+        if (value < 0.2f) {
+            return 0xFFC92A2A;
+        }
+        return switch (type) {
+            case WARMTH -> 0xFFE06D1F;
+            case THIRST -> 0xFF2B78E4;
+            case HUNGER -> 0xFFA87824;
+            default -> 0xFFC8C8C8;
         };
     }
 

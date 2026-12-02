@@ -36,6 +36,7 @@ import org.agmas.noellesroles.game.modes.fourthroom.game.FourthRoomGameManager;
 
 import java.util.List;
 import java.util.UUID;
+import io.wifi.starrailexpress.game.RoundOverrides;
 
 public class StartCommand {
   public static LiteralCommandNode<CommandSourceStack> START_COMMAND_NODE;
@@ -103,8 +104,7 @@ public class StartCommand {
         return 0;
       }
     }
-    int ticks = GameConstants.getInTicks(
-        resolvedStartMinutes >= 0 ? resolvedStartMinutes : gameMode.defaultStartTime, 0);
+    int ticks = resolvedStartMinutes >= 0 ? GameConstants.getInTicks(resolvedStartMinutes, 0) : RoundOverrides.resolveStartTicks(gameMode.defaultStartTime);
     if (!GameUtils.tryStartGame(source.getLevel(), gameMode, ticks)) return -1;
     source.sendSuccess(
         () -> Component.translatable("commands.sre.start", gameMode.toString(), resolvedStartMinutes)

@@ -182,7 +182,9 @@ class IdentityScannerTest {
         int hidden = renderer.indexOf("itemStack.is(ModItems.PORTABLE_IDENTITY_SCANNER)");
         assertTrue(hidden >= 0);
         assertTrue(renderer.substring(hidden, renderer.indexOf("});", hidden)).contains("return ItemStack.EMPTY"));
-        assertFalse(renderer.substring(renderer.indexOf("public static void register()"), hidden).contains("if (!mainHand)"));
+        int listener = renderer.lastIndexOf("AllowItemShowInHand.EVENT.register", hidden);
+        assertTrue(listener >= 0);
+        assertFalse(renderer.substring(listener, hidden).contains("if (!mainHand)"));
         var model = JsonParser.parseString(Files.readString(Path.of(
                 "src/main/resources/assets/noellesroles/models/item/portable_identity_scanner.json"))).getAsJsonObject();
         assertTrue(model.has("textures"));
