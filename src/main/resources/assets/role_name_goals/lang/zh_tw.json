@@ -773,6 +773,9 @@
   "announcement.star.win.veteran": "乘客勝利！",
   "announcement.star.role.vigilante": "義警",
   "announcement.star.goals.vigilante": "消滅所有兇手並保護平民",
+  "announcement.star.role.return_vigilante": "返魂義警",
+  "announcement.star.goals.return_vigilante": "靈魂重返人間，繼續守護乘客",
+  "announcement.star.win.return_vigilante": "乘客獲勝！",
   "announcement.star.win.vigilante": "乘客獲勝！",
   "announcement.star.win.vigilantes": "乘客獲勝！",
   "announcement.star.role.voice_changer": "變聲怪傑",
@@ -898,5 +901,9 @@
   "announcement.star.modifier.noellesroles.sleepy": "昏昏欲睡",
   "announcement.star.modifier.noellesroles.vengeful_spirit": "怨靈",
   "announcement.star.modifier.noellesroles.gluttony": "暴食",
-  "announcement.star.modifier.noellesroles.instant_eat": "一步到胃"
+  "announcement.star.modifier.noellesroles.instant_eat": "一步到胃",
+  "announcement.star.role.rival_blades": "對立雙刃",
+  "announcement.star.goals.rival_blades": "我們的戰爭，是改變世界的旋律 — 擊敗宿敵，決定你的最終陣營",
+  "announcement.star.modifier.starrailexpress.discount_master": "優惠大師",
+  "announcement.star.modifier.starrailexpress.veteran_sleeper": "資深睡眠者"
 }

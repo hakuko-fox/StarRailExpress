@@ -125,7 +125,8 @@
     "roles.hakukofox.HakukoFoxAttackBlockMixin",
     "spear.LivingEntitySpearMixin",
     "roles.vtuber.ServerItemCooldownsAccessor",
-    "roles.vtuber.VtuberWeaponCooldownMixin"
+    "roles.vtuber.VtuberWeaponCooldownMixin",
+    "network.ServerGamePacketListenerRivalBladeMixin"
   ],
   "injectors": {
     "defaultRequire": 1
@@ -282,7 +283,11 @@
     "client.echo.EchoRollModelMixin",
     "client.echo.EchoRollInputMixin",
     "client.echo.EchoRollHandMixin",
-    "client.echo.EchoInterceptorScaleMixin"
+    "client.echo.EchoInterceptorScaleMixin",
+    "client.rival_blades.MinecraftRivalBladeInputMixin",
+    "client.rival_blades.ItemInHandRendererRivalBladeMixin",
+    "client.rival_blades.HumanoidModelRivalBladeMixin",
+    "client.rival_blades.RivalBladeCameraShakeMixin"
   ],
   "overwrites": {
     "requireAnnotations": true

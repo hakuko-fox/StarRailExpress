@@ -284,6 +284,8 @@ public class NoellesrolesClient implements ClientModInitializer {
         org.agmas.noellesroles.client.map.AreaMapHud.register();
         // 中控员：激光模块的客户端粒子形状（服务端只发一个自定义形状包）
         org.agmas.noellesroles.client.fx.CentralControlLaserClientFx.register();
+        // 激光轰击中心：预警光圈 + 天降激光柱（服务端只发一个自定义形状包）
+        org.agmas.noellesroles.client.fx.LaserStrikeClientFx.register();
         // 突击兵：钩索绳索的客户端外观（服务端只发一个自定义形状包）
         org.agmas.noellesroles.client.fx.GrappleRopeClientFx.register();
         // 中控员：红外线扫描仪让监控画面变亮（覆盖环境亮度，不改 io/wifi 的渲染代码）
@@ -414,6 +416,8 @@ public class NoellesrolesClient implements ClientModInitializer {
                         registrationHelper.register(new SpeakerShoulderFeatureRenderer(pr));
                         registrationHelper.register(
                                 new io.wifi.starrailexpress.client.plush.PlushWearableFeatureRenderer(pr));
+                        registrationHelper.register(
+                                new org.agmas.noellesroles.game.roles.neutral.rival_blades.client.RivalBladeCloakFeatureRenderer(pr));
                     }
                 });
 
@@ -502,6 +506,18 @@ public class NoellesrolesClient implements ClientModInitializer {
                 mc.setScreen(new org.agmas.noellesroles.client.screen.TrashCanConfigScreen(pos,
                         trashCan.isWhitelistEnabled(),
                         trashCan.getWhitelist(), trashCan.isBlacklistEnabled(), trashCan.getBlacklist()));
+            }
+        };
+        // 激光轰击中心：创造模式右键打开配置界面
+        org.agmas.noellesroles.content.block.scene.LaserStrikeCenterBlock.openConfigCallback = (pos) -> {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.level == null)
+                return;
+            if (mc.level.getBlockEntity(
+                    pos) instanceof org.agmas.noellesroles.content.block_entity.scene.LaserStrikeCenterBlockEntity center) {
+                mc.setScreen(new org.agmas.noellesroles.client.screen.LaserStrikeCenterConfigScreen(pos,
+                        center.getIntervalSeconds(), center.getRadius(), center.getStrikeCount(),
+                        center.isBreakBlocks(), center.getSequence()));
             }
         };
         EntityRendererRegistry.register(ModEntities.THREAD_BALL,
@@ -671,6 +687,7 @@ public class NoellesrolesClient implements ClientModInitializer {
         });
         ClientPlayNetworking.registerGlobalReceiver(org.agmas.noellesroles.packet.PriestHeavenStateS2CPacket.ID,
                 (payload, context) -> context.client().execute(() -> PriestHeavenClient.apply(payload)));
+        org.agmas.noellesroles.game.roles.neutral.rival_blades.client.RivalBladesClient.register();
         ClientPlayNetworking.registerGlobalReceiver(LoanContractOpenS2CPacket.ID, (payload, context) ->
                 context.client().execute(() -> context.client().setScreen(new LoanContractScreen(payload))));
         ClientPlayNetworking.registerGlobalReceiver(InsuranceOpenS2CPacket.ID, (payload, context) ->
@@ -838,6 +855,12 @@ public class NoellesrolesClient implements ClientModInitializer {
                 }
             });
         });
+        ClientPlayNetworking.registerGlobalReceiver(
+                org.agmas.noellesroles.packet.ReturnVigilanteRoomListS2CPacket.ID, (payload, context) -> {
+                    var client = context.client();
+                    client.execute(() -> client.setScreen(
+                            new org.agmas.noellesroles.client.screen.ReturnVigilanteRebirthScreen(payload.rooms())));
+                });
         ClientPlayNetworking.registerGlobalReceiver(ProblemScreenOpenC2SPacket.ID, (payload, context) -> {
             var client = context.client();
             client.execute(() -> {
@@ -1561,9 +1584,7 @@ public class NoellesrolesClient implements ClientModInitializer {
                 });
             }
             boolean abilityPressed = abilityBind.consumeClick();
-            if (nextAbilityBind.consumeClick()) {
-                ClientAbilityHandler.selectNextSkill(client);
-            }
+            boolean nextPressed = nextAbilityBind.consumeClick();
             if (abilityPressed && org.agmas.noellesroles.client.hud.roles.CentralControlHud
                     .isMonitorHandlingAbilityKey(client)) {
                 // 监控页面里技能键被激光模块接管：上报摄像头位置 + 画面当前朝向，射线检测交给服务端
@@ -1575,6 +1596,9 @@ public class NoellesrolesClient implements ClientModInitializer {
             }
             ClientAbilityHandler.tickContinuousInput(client);
             if (client.player.isCreative()) {
+                if (nextPressed) {
+                    ClientAbilityHandler.selectNextSkill(client);
+                }
                 if (foolPrayerBind.consumeClick()) {
                     ClientPlayNetworking
                             .send(new org.agmas.noellesroles.game.roles.innocence.fool.FoolPrayerC2SPacket());
@@ -1598,9 +1622,7 @@ public class NoellesrolesClient implements ClientModInitializer {
                 ClientPlayNetworking.send(new org.agmas.noellesroles.game.roles.innocence.fool.FoolPrayerC2SPacket());
             }
 
-            if (abilityPressed && !org.agmas.noellesroles.game.modes.echo.client.EchoRollClient.handleAbility(client)) {
-                ClientAbilityHandler.handler(client);
-            }
+            ClientAbilityHandler.tickSkillKeys(client, abilityPressed, nextPressed);
 
             if (inTarotAssembly) {
                 if (client.options.keyUse.consumeClick()) {

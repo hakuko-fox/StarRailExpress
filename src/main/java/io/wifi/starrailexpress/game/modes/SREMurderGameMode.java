@@ -1050,7 +1050,9 @@ public class SREMurderGameMode extends GameMode {
                 boolean hasOtherAlive = false;
                 for (ServerPlayer player : serverWorld.players()) {
                     if (!gameWorldComponent.isRole(player, TMMRoles.LOOSE_END)
-                            && !GameUtils.isPlayerEliminated(player)) {
+                            && !GameUtils.isPlayerEliminated(player)
+                            && !io.wifi.starrailexpress.api.VictoryExclusionApi.isExcluded(player,
+                                    TMMRoles.LOOSE_END.identifier())) {
                         hasOtherAlive = true;
                         break;
                     }
@@ -1255,19 +1257,6 @@ public class SREMurderGameMode extends GameMode {
             }
             if (playerRole instanceof CustomWinnerRoleInterface cwr) {
                 isWinner = cwr.didPlayerWin(player, isWinner, winStatus);
-            }
-        }
-        java.util.UUID possessedTarget = org.agmas.noellesroles.game.modifier.vengeful_spirit.VengefulSpiritManager
-                .getPossessedTarget(player.getUUID());
-        if (possessedTarget != null && !possessedTarget.equals(player.getUUID())
-                && org.agmas.noellesroles.game.modifier.vengeful_spirit.VengefulSpiritManager
-                        .getPossessedTarget(possessedTarget) == null) {
-            ServerPlayer target = world.getServer().getPlayerList().getPlayer(possessedTarget);
-            if (target != null) {
-                SRERole targetRole = gameComponent.getRole(target);
-                if (targetRole != null) {
-                    return isPlayerTheWinner(world, target, targetRole, roundEnd, gameComponent);
-                }
             }
         }
         return isWinner;

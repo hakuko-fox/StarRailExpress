@@ -200,6 +200,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
@@ -603,6 +604,19 @@ public class SREClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(io.wifi.starrailexpress.network.ClickLockoutPayload.TYPE,
                 (payload, context) -> io.wifi.starrailexpress.anticheat.ClickAntiCheatClient
                         .applyLockout(payload.remainingMillis()));
+        // 睡袋：同步某玩家是否正躺在睡袋里，客户端据此维持 SLEEPING 躺姿（与举重躺姿同步同一套做法）
+        ClientPlayNetworking.registerGlobalReceiver(
+                io.wifi.starrailexpress.network.original.SleepingBagPosePayload.ID, (payload, context) ->
+                        context.client().execute(() -> {
+                            io.wifi.starrailexpress.content.item.SleepingBagManager
+                                    .setClientLying(payload.playerId(), payload.lying());
+                            Player target = context.client().level == null ? null
+                                    : context.client().level.getPlayerByUUID(payload.playerId());
+                            if (target != null) {
+                                target.setPose(payload.lying() ? Pose.SLEEPING : Pose.STANDING);
+                                target.refreshDimensions();
+                            }
+                        }));
         ClientPlayNetworking.registerGlobalReceiver(IsLobbyConfigPayload.ID, (payload, context) -> {
             SREClient.isInLobby = payload.isLobby();
             SRE.isLobby = payload.isLobby();
@@ -1611,14 +1625,6 @@ public class SREClient implements ClientModInitializer {
         } else {
             result = getInstinctHighlight(target);
             cachedHighLightMap.put(target.getUUID(), result);
-        }
-        if (result.isEmpty()
-                && org.agmas.noellesroles.client.FlowStateShader.INSTANCE.isFlowActive()
-                && target instanceof Player other
-                && other != Minecraft.getInstance().player
-                && !other.isSpectator()
-                && !other.isInvisible()) {
-            return OptionalInt.of(0xF5F7FF);
         }
         return result;
     }

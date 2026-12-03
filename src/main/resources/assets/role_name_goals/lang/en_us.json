@@ -728,6 +728,9 @@
   "announcement.star.win.veteran": "Passengers win!",
   "announcement.star.role.vigilante": "Vigilante",
   "announcement.star.goals.vigilante": "Eliminate all murderers and protect the civilians",
+  "announcement.star.role.return_vigilante": "Returned Vigilante",
+  "announcement.star.goals.return_vigilante": "Return from beyond and keep protecting the passengers",
+  "announcement.star.win.return_vigilante": "Passengers win!",
   "announcement.star.win.vigilante": "Passengers win!",
   "announcement.star.win.vigilantes": "Passengers win!",
   "announcement.star.role.voice_changer": "Voice Changer",
@@ -849,5 +852,9 @@
   "announcement.star.modifier.noellesroles.sleepy": "Sleepy",
   "announcement.star.modifier.noellesroles.vengeful_spirit": "Vengeful Spirit",
   "announcement.star.modifier.noellesroles.gluttony": "Gluttony",
-  "announcement.star.modifier.noellesroles.instant_eat": "Straight to Stomach"
+  "announcement.star.modifier.noellesroles.instant_eat": "Straight to Stomach",
+  "announcement.star.role.rival_blades": "Rival Blades",
+  "announcement.star.goals.rival_blades": "Our war is the melody that reshapes the world — slay your rival and choose your final faction",
+  "announcement.star.modifier.starrailexpress.discount_master": "Discount Master",
+  "announcement.star.modifier.starrailexpress.veteran_sleeper": "Veteran Sleeper"
 }

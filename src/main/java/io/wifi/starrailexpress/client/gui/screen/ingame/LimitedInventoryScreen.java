@@ -199,6 +199,27 @@ public class LimitedInventoryScreen extends LimitedHandledScreen<InventoryMenu> 
         return worn;
     }
 
+    /** 当前快捷栏之外的主背包非空槽位（9..35）。 */
+    private List<Slot> getExtraInventorySlots() {
+        if (!isGameActive() || echoPanel != null || this.handler == null) {
+            return List.of();
+        }
+        List<Slot> extra = new ArrayList<>();
+        for (int idx = 9; idx <= 35; idx++) {
+            if (idx < this.handler.slots.size()) {
+                Slot slot = this.handler.slots.get(idx);
+                if (slot.hasItem()) {
+                    extra.add(slot);
+                }
+            }
+        }
+        return extra;
+    }
+
+    private boolean isExtraInventorySlot(Slot slot) {
+        return isGameActive() && echoPanel == null && slot.index >= 9 && slot.index <= 35 && slot.hasItem();
+    }
+
     /** 当前玩家是否参与下一局游戏（默认参与）。 */
     private boolean isParticipating() {
         if (this.player == null) {
@@ -389,12 +410,25 @@ public class LimitedInventoryScreen extends LimitedHandledScreen<InventoryMenu> 
         int top = isGameActive() ? this.y : panelTop();
         int right = left + (isGameActive() ? backgroundWidth : scaled(PANEL_W));
         int bottom = top + (isGameActive() ? backgroundHeight : scaled(PANEL_H));
-        if (trainingEntryFits(trainingButton.getX(), trainingButton.getY(), trainingButton.getWidth(), left, top, right, bottom)) return;
+        int[] armorBounds = getWornArmorPanelBounds();
+        int[] extraBounds = getExtraInventoryPanelBounds();
+        if (armorBounds != null) {
+            left = Math.min(left, armorBounds[0]);
+            top = Math.min(top, armorBounds[1]);
+            bottom = Math.max(bottom, armorBounds[1] + armorBounds[3]);
+        }
+        if (extraBounds != null) {
+            right = Math.max(right, extraBounds[0] + extraBounds[2]);
+            top = Math.min(top, extraBounds[1]);
+            bottom = Math.max(bottom, extraBounds[1] + extraBounds[3]);
+        }
+        if (trainingEntryFits(trainingButton.getX(), trainingButton.getY(), trainingButton.getWidth(),
+                left, top, right, bottom, armorBounds, extraBounds)) return;
         int preferredWidth = Math.min(104, Math.max(24, Math.max(left - 8, width - right - 8)));
         for (int buttonWidth : new int[]{preferredWidth, 24}) {
             for (int side : new int[]{right + 4, left - buttonWidth - 4}) {
                 for (int buttonY = Math.min(height - 24, bottom - 20); buttonY >= 4; buttonY -= 24) {
-                    if (trainingEntryFits(side, buttonY, buttonWidth, left, top, right, bottom)) {
+                    if (trainingEntryFits(side, buttonY, buttonWidth, left, top, right, bottom, armorBounds, extraBounds)) {
                         trainingButton.setX(side); trainingButton.setY(buttonY);
                         trainingButton.setWidth(buttonWidth); trainingButton.setHeight(20);
                         return;
@@ -403,7 +437,7 @@ public class LimitedInventoryScreen extends LimitedHandledScreen<InventoryMenu> 
             }
             for (int buttonY = height - 24; buttonY >= 4; buttonY -= 24) {
                 for (int buttonX = 4; buttonX + buttonWidth <= width - 4; buttonX += 24) {
-                    if (trainingEntryFits(buttonX, buttonY, buttonWidth, left, top, right, bottom)) {
+                    if (trainingEntryFits(buttonX, buttonY, buttonWidth, left, top, right, bottom, armorBounds, extraBounds)) {
                         trainingButton.setX(buttonX); trainingButton.setY(buttonY);
                         trainingButton.setWidth(buttonWidth); trainingButton.setHeight(20);
                         return;
@@ -416,9 +450,14 @@ public class LimitedInventoryScreen extends LimitedHandledScreen<InventoryMenu> 
         trainingButton.active = false;
     }
 
-    private boolean trainingEntryFits(int bx, int by, int bw, int left, int top, int right, int bottom) {
+    private boolean trainingEntryFits(int bx, int by, int bw, int left, int top, int right, int bottom,
+            int[] armorBounds, int[] extraBounds) {
         if (bx < 4 || by < 4 || bx + bw > width - 4 || by + 20 > height - 4) return false;
         if (bx < right + 2 && bx + bw > left - 2 && by < bottom + 2 && by + 20 > top - 2) return false;
+        if (armorBounds != null && bx < armorBounds[0] + armorBounds[2] + 2 && bx + bw > armorBounds[0] - 2
+                && by < armorBounds[1] + armorBounds[3] + 2 && by + 20 > armorBounds[1] - 2) return false;
+        if (extraBounds != null && bx < extraBounds[0] + extraBounds[2] + 2 && bx + bw > extraBounds[0] - 2
+                && by < extraBounds[1] + extraBounds[3] + 2 && by + 20 > extraBounds[1] - 2) return false;
         for (var child : children()) {
             if (child instanceof AbstractWidget widget && widget != trainingButton && widget.visible
                     && bx < widget.getRight() + 2 && bx + bw > widget.getX() - 2
@@ -649,35 +688,109 @@ public class LimitedInventoryScreen extends LimitedHandledScreen<InventoryMenu> 
         if (isGameActive()) {
             context.blit(BACKGROUND_TEXTURE, this.x, this.y, 0, 0, this.backgroundWidth, this.backgroundHeight);
             renderWornArmorPanel(context);
+            renderExtraInventoryPanel(context);
             renderOpenMenuBackdrop(context);
         } else {
             renderWaitingPanel(context);
         }
     }
 
-    /** 若玩家身上穿戴了护甲/装备，在居中快捷栏左侧绘制紧凑的装备展示卡（未穿戴时不显示）。 */
-    private void renderWornArmorPanel(GuiGraphics context) {
+    private static int getArmorCols(int count) {
+        return count >= 3 ? 2 : 1;
+    }
+
+    private static int getArmorRows(int count) {
+        return count == 1 ? 1 : 2;
+    }
+
+    private static int getExtraCols(int count) {
+        if (count <= 2) return 1;
+        if (count <= 4) return 2;
+        if (count <= 9) return 3;
+        return 4;
+    }
+
+    private static int getExtraRows(int count, int cols) {
+        return (count + cols - 1) / cols;
+    }
+
+    /** 使用快捷栏同款纹理（7px 边框 + 18x18 槽位）绘制网格展示框。 */
+    private void renderHotbarStyleGridPanel(GuiGraphics context, int cardX, int cardY, int cols, int rows) {
+        int innerW = cols * 18;
+        int innerH = rows * 18;
+        int cardW = innerW + 14;
+        int cardH = innerH + 14;
+
+        // 四角 (7x7)
+        context.blit(BACKGROUND_TEXTURE, cardX, cardY, 0, 0, 7, 7);
+        context.blit(BACKGROUND_TEXTURE, cardX + cardW - 7, cardY, 169, 0, 7, 7);
+        context.blit(BACKGROUND_TEXTURE, cardX, cardY + cardH - 7, 0, 25, 7, 7);
+        context.blit(BACKGROUND_TEXTURE, cardX + cardW - 7, cardY + cardH - 7, 169, 25, 7, 7);
+
+        // 上下边框 (innerW <= 162, 可直接从 u=7..169 截取)
+        context.blit(BACKGROUND_TEXTURE, cardX + 7, cardY, 7, 0, innerW, 7);
+        context.blit(BACKGROUND_TEXTURE, cardX + 7, cardY + cardH - 7, 7, 25, innerW, 7);
+
+        // 左右边框与内部槽位 (按行平铺 18px)
+        for (int row = 0; row < rows; row++) {
+            int rowY = cardY + 7 + row * 18;
+            context.blit(BACKGROUND_TEXTURE, cardX, rowY, 0, 7, 7, 18);
+            context.blit(BACKGROUND_TEXTURE, cardX + cardW - 7, rowY, 169, 7, 7, 18);
+            for (int col = 0; col < cols; col++) {
+                context.blit(BACKGROUND_TEXTURE, cardX + 7 + col * 18, rowY, 7, 7, 18, 18);
+            }
+        }
+    }
+
+    private int @Nullable [] getWornArmorPanelBounds() {
         List<Slot> worn = getWornArmorSlots();
         if (worn.isEmpty()) {
-            return;
+            return null;
         }
         int count = worn.size();
-        int cols = count >= 3 ? 2 : 1;
-        int rows = count == 1 ? 1 : 2;
-        int cardW = cols * 18 + 6;
-        int cardH = rows * 18 + 6;
+        int cols = getArmorCols(count);
+        int rows = getArmorRows(count);
+        int cardW = cols * 18 + 14;
+        int cardH = rows * 18 + 14;
         int cardX = this.x - 6 - cardW;
         int cardY = this.y + (this.backgroundHeight - cardH) / 2;
+        return new int[] { cardX, cardY, cardW, cardH };
+    }
 
-        UiSurface.card(context, cardX, cardY, cardW, cardH, 0xD818181A, SRETheme.BORDER, UiSurface.RADIUS_CARD);
-        for (int i = 0; i < count; i++) {
-            int col = i % cols;
-            int row = i / cols;
-            int wellX = cardX + 3 + col * 18;
-            int wellY = cardY + 3 + row * 18;
-            context.fill(wellX, wellY, wellX + 18, wellY + 18, 0xFF352A1E);
-            context.fill(wellX + 1, wellY + 1, wellX + 17, wellY + 17, 0xCC101012);
+    private int @Nullable [] getExtraInventoryPanelBounds() {
+        List<Slot> extra = getExtraInventorySlots();
+        if (extra.isEmpty()) {
+            return null;
         }
+        int count = extra.size();
+        int cols = getExtraCols(count);
+        int rows = getExtraRows(count, cols);
+        int cardW = cols * 18 + 14;
+        int cardH = rows * 18 + 14;
+        int cardX = this.x + this.backgroundWidth + 6;
+        int cardY = this.y + (this.backgroundHeight - cardH) / 2;
+        return new int[] { cardX, cardY, cardW, cardH };
+    }
+
+    /** 若玩家身上穿戴了护甲/装备，在居中快捷栏左侧绘制与快捷栏同风格的装备展示卡（未穿戴时不显示）。 */
+    private void renderWornArmorPanel(GuiGraphics context) {
+        int[] bounds = getWornArmorPanelBounds();
+        if (bounds == null) {
+            return;
+        }
+        int count = getWornArmorSlots().size();
+        renderHotbarStyleGridPanel(context, bounds[0], bounds[1], getArmorCols(count), getArmorRows(count));
+    }
+
+    /** 若快捷栏外（主背包 9..35）有物品，在居中快捷栏右侧绘制同风格展示卡。 */
+    private void renderExtraInventoryPanel(GuiGraphics context) {
+        int[] bounds = getExtraInventoryPanelBounds();
+        if (bounds == null) {
+            return;
+        }
+        int count = getExtraInventorySlots().size();
+        int cols = getExtraCols(count);
+        renderHotbarStyleGridPanel(context, bounds[0], bounds[1], cols, getExtraRows(count, cols));
     }
 
     /** 便捷菜单展开时在按钮栈背后绘制统一的深色黄铜边框底板。 */
@@ -744,7 +857,18 @@ public class LimitedInventoryScreen extends LimitedHandledScreen<InventoryMenu> 
         if (isHotbarSlot(slot)) {
             return true;
         }
-        return isGameActive() && echoPanel == null && slot.index >= 5 && slot.index <= 8 && slot.hasItem();
+        return (isGameActive() && echoPanel == null && slot.index >= 5 && slot.index <= 8 && slot.hasItem())
+                || isExtraInventorySlot(slot);
+    }
+
+    @Override
+    protected boolean isSlotClickable(Slot slot) {
+        return isHotbarSlot(slot) || isExtraInventorySlot(slot);
+    }
+
+    @Override
+    protected boolean canPlaceInSlot(Slot slot) {
+        return !isExtraInventorySlot(slot);
     }
 
     @Override
@@ -757,12 +881,21 @@ public class LimitedInventoryScreen extends LimitedHandledScreen<InventoryMenu> 
             List<Slot> worn = getWornArmorSlots();
             int idx = worn.indexOf(slot);
             if (idx >= 0) {
-                int count = worn.size();
-                int cols = count >= 3 ? 2 : 1;
-                int cardW = cols * 18 + 6;
+                int cols = getArmorCols(worn.size());
+                int cardW = cols * 18 + 14;
                 int cardX = this.x - 6 - cardW;
                 int col = idx % cols;
-                return (cardX + 4 + col * 18) - this.x;
+                return (cardX + 8 + col * 18) - this.x;
+            }
+        }
+        if (isExtraInventorySlot(slot)) {
+            List<Slot> extra = getExtraInventorySlots();
+            int idx = extra.indexOf(slot);
+            if (idx >= 0) {
+                int cols = getExtraCols(extra.size());
+                int cardX = this.x + this.backgroundWidth + 6;
+                int col = idx % cols;
+                return (cardX + 8 + col * 18) - this.x;
             }
         }
         return super.getSlotRenderX(slot);
@@ -779,13 +912,27 @@ public class LimitedInventoryScreen extends LimitedHandledScreen<InventoryMenu> 
             int idx = worn.indexOf(slot);
             if (idx >= 0) {
                 int count = worn.size();
-                int cols = count >= 3 ? 2 : 1;
-                int rows = count == 1 ? 1 : 2;
-                int cardH = rows * 18 + 6;
+                int cols = getArmorCols(count);
+                int rows = getArmorRows(count);
+                int cardH = rows * 18 + 14;
                 int cardY = this.y + (this.backgroundHeight - cardH) / 2;
                 int row = idx / cols;
                 int translatedScreenTop = this.y - getYOffset();
-                return (cardY + 4 + row * 18) - translatedScreenTop;
+                return (cardY + 8 + row * 18) - translatedScreenTop;
+            }
+        }
+        if (isExtraInventorySlot(slot)) {
+            List<Slot> extra = getExtraInventorySlots();
+            int idx = extra.indexOf(slot);
+            if (idx >= 0) {
+                int count = extra.size();
+                int cols = getExtraCols(count);
+                int rows = getExtraRows(count, cols);
+                int cardH = rows * 18 + 14;
+                int cardY = this.y + (this.backgroundHeight - cardH) / 2;
+                int row = idx / cols;
+                int translatedScreenTop = this.y - getYOffset();
+                return (cardY + 8 + row * 18) - translatedScreenTop;
             }
         }
         return super.getSlotRenderY(slot);
@@ -864,7 +1011,7 @@ public class LimitedInventoryScreen extends LimitedHandledScreen<InventoryMenu> 
         LimitedInventoryScreenEvents.RENDER_TAIL.invoker().onRender(this, context, mouseX, mouseY, delta);
     }
 
-    /** 右上角统一卡片：将金币、代币与信息行收拢到一块半透明黄铜边框卡片中。 */
+    /** 右上角统一卡片：将金币、代币与信息行收拢到一块与左上角职业卡风格一致的半透明卡片中。 */
     private void renderTopRightUnifiedCard(GuiGraphics context, float delta) {
         if (!isGameActive()) {
             StoreRenderer.renderHud(this.font, this.player, context, delta);
@@ -877,49 +1024,65 @@ public class LimitedInventoryScreen extends LimitedHandledScreen<InventoryMenu> 
                 ? CommonClientHudRenderer.collectMessagesBelowMoney(this.minecraft, fakeGraphics, DeltaTracker.ONE, true)
                 : List.of();
 
+        float scale = this.height <= 300 ? 0.72f : (this.height <= 420 ? 0.82f : 0.92f);
+        int padX = 8;
+        int padY = 6;
+        int maxPanelWidth = Math.min(200, Math.max(115, (int) (this.width * 0.27f)));
+        int innerMaxPx = Math.max(80, (int) ((maxPanelWidth - padX * 2 - 4) / scale));
+
+        List<FormattedCharSequence> wrappedLines = new ArrayList<>();
+        for (Component line : infoLines) {
+            wrappedLines.addAll(this.font.split(line, innerMaxPx));
+        }
+
         SRERole role = getCurrentRole();
         boolean canSeeCoin = role != null && role.canSeeCoin();
         var minigameTask = io.wifi.starrailexpress.cca.SREPlayerMinigameTaskComponent.KEY.get(this.player);
         int tokenCount = minigameTask != null ? minigameTask.getTokens() : 0;
         int headerW = 0;
         if (canSeeCoin) {
-            headerW += StoreRenderer.view.getWidth(this.font) + 8;
+            headerW += StoreRenderer.view.getWidth(this.font);
         }
         if (tokenCount > 0) {
             Component tokenText = Component.translatable("hud.sre.game_token",
                     ShopEntry.Currency.MINIGAME_TOKEN.amountText(tokenCount));
-            headerW += this.font.width(tokenText) + (canSeeCoin ? 12 : 4);
+            headerW += this.font.width(tokenText) + (canSeeCoin ? 8 : 0);
         }
         boolean hasHeader = canSeeCoin || tokenCount > 0;
 
-        int maxLineW = headerW;
-        for (Component line : infoLines) {
-            maxLineW = Math.max(maxLineW, this.font.width(line));
+        int contentW = headerW;
+        for (FormattedCharSequence line : wrappedLines) {
+            contentW = Math.max(contentW, Math.round(this.font.width(line) * scale));
         }
-        if (hasHeader || !infoLines.isEmpty()) {
-            int padX = 8;
-            int cardW = Math.min(Math.max(108, maxLineW + padX * 2 + 6), Math.max(120, (int) (this.width * 0.32f)));
-            int lineStep = this.font.lineHeight + 3;
-            int headerH = hasHeader ? 14 : 0;
-            int dividerGap = (hasHeader && !infoLines.isEmpty()) ? 4 : 0;
-            int cardH = 4 + headerH + dividerGap + infoLines.size() * lineStep + 4;
-            int cardX = this.width - 6 - cardW;
-            int cardY = 4;
+        if (hasHeader || !wrappedLines.isEmpty()) {
+            int cardW = Math.min(maxPanelWidth, Math.max(88, contentW + padX * 2 + 4));
+            int lineStep = Math.max(8, Math.round((this.font.lineHeight + 2) * scale));
+            int headerH = hasHeader ? (wrappedLines.isEmpty() ? this.font.lineHeight : this.font.lineHeight + 3) : 0;
+            int dividerGap = (hasHeader && !wrappedLines.isEmpty()) ? 5 : 0;
+            int cardH = padY * 2 + headerH + dividerGap + wrappedLines.size() * lineStep;
+            int cardX = this.width - 8 - cardW;
+            int cardY = 8;
 
             UiSurface.card(context, cardX, cardY, cardW, cardH, 0xD818181A, SRETheme.BORDER, UiSurface.RADIUS_CARD);
             context.fill(cardX + cardW - 3, cardY + 3, cardX + cardW - 1, cardY + cardH - 3, SRETheme.BRASS);
-            if (hasHeader && !infoLines.isEmpty()) {
-                context.fill(cardX + 6, cardY + 4 + headerH, cardX + cardW - 6, cardY + 5 + headerH,
-                        SRETheme.ROW_SEPARATOR);
+            if (hasHeader && !wrappedLines.isEmpty()) {
+                int dividerY = cardY + padY + headerH;
+                context.fill(cardX + 6, dividerY, cardX + cardW - 6, dividerY + 1, SRETheme.ROW_SEPARATOR);
             }
 
-            StoreRenderer.renderHud(this.font, this.player, context, delta);
-
-            int curY = cardY + 4 + headerH + dividerGap + 1;
             int rightEdge = cardX + cardW - padX - 2;
-            for (Component line : infoLines) {
-                int lineW = this.font.width(line);
-                context.drawString(this.font, line, rightEdge - lineW, curY, 0xFFFFFFFF, true);
+            if (hasHeader) {
+                StoreRenderer.renderInCard(this.font, this.player, context, delta, rightEdge, cardY + padY);
+            }
+
+            int curY = cardY + padY + headerH + dividerGap;
+            for (FormattedCharSequence line : wrappedLines) {
+                int lineW = Math.round(this.font.width(line) * scale);
+                context.pose().pushPose();
+                context.pose().translate(rightEdge - lineW, curY, 0);
+                context.pose().scale(scale, scale, 1.0F);
+                context.drawString(this.font, line, 0, 0, 0xFFD4D0C8, true);
+                context.pose().popPose();
                 curY += lineStep;
             }
         }
@@ -1050,20 +1213,6 @@ public class LimitedInventoryScreen extends LimitedHandledScreen<InventoryMenu> 
             if (!this.visible)
                 return;
             Font font = LimitedInventoryScreen.this.font;
-            // ESC 按钮九宫格左右边距为 29px（共 58px），以 0.75 倍缩放绘制贴图保证短按钮四角不裁剪
-            float spriteScale = 0.75F;
-            int spriteW = Math.max(60, Math.round(this.width / spriteScale));
-            int spriteH = Math.max(20, Math.round(this.height / spriteScale));
-            ResourceLocation sprite = ESC_BUTTON_SPRITES.get(this.active, this.isHoveredOrFocused());
-            context.pose().pushPose();
-            context.pose().translate(getX(), getY(), 0);
-            context.pose().scale(spriteScale, spriteScale, 1.0F);
-            com.mojang.blaze3d.systems.RenderSystem.enableBlend();
-            com.mojang.blaze3d.systems.RenderSystem.enableDepthTest();
-            context.setColor(1.0F, 1.0F, 1.0F, this.alpha);
-            context.blitSprite(sprite, 0, 0, spriteW, spriteH);
-            context.setColor(1.0F, 1.0F, 1.0F, 1.0F);
-            context.pose().popPose();
 
             int maxLineWidth = Math.min(Math.max(20, this.width - 6), font.width(FOUR_CJK_CHARACTERS));
             List<FormattedCharSequence> lines = font.split(this.getMessage(), maxLineWidth);
@@ -1139,12 +1288,34 @@ public class LimitedInventoryScreen extends LimitedHandledScreen<InventoryMenu> 
             ShopEntry.Currency currency = liveEntry.currency() == null
                     ? ShopEntry.Currency.MONEY
                     : liveEntry.currency();
-            MutableComponent price = currency.formatAmount(effectivePrice)
+            // 折扣券预览：玩家背包里有折扣券、且该商品以金币结算时，显示券面折扣 + 原价，并提示购买将消耗一张券。
+            // 折后价与服务端结算保持同一算法（applyDiscount，向下取整），保证显示价 = 实际扣费价。
+            ItemStack coupon = currency == ShopEntry.Currency.MONEY && clientPlayer != null
+                    ? io.wifi.starrailexpress.content.item.DiscountCouponItem.findBestCoupon(clientPlayer)
+                    : null;
+            int couponRate = coupon == null ? 100
+                    : io.wifi.starrailexpress.content.item.DiscountCouponItem.getDiscount(coupon);
+            int payable = coupon == null ? effectivePrice
+                    : io.wifi.starrailexpress.content.item.DiscountCouponItem.applyDiscount(effectivePrice, couponRate);
+            MutableComponent price = currency.formatAmount(payable)
                     .withColor(currency.color());
             int displayX = this.getX() - 4 - this.screen.font.width(price) / 2;
             int displayY = this.getY() - 9;
             List<Component> renders = new ArrayList<>();
 
+            if (coupon != null) {
+                // 折扣行（金色）：折扣券 X 折 + 原价
+                displayY -= 12;
+                renders.add(Component.translatable("gui.starrailexpress.shop.coupon_discount",
+                        io.wifi.starrailexpress.content.item.DiscountCouponItem.formatZhe(couponRate),
+                        couponRate,
+                        currency.formatAmount(effectivePrice).withStyle(net.minecraft.ChatFormatting.GRAY))
+                        .withStyle(net.minecraft.ChatFormatting.GOLD));
+                // 消耗提示（灰色）
+                displayY -= 12;
+                renders.add(Component.translatable("gui.starrailexpress.shop.coupon_consume")
+                        .withStyle(net.minecraft.ChatFormatting.GRAY));
+            }
             if (effectivePrice < basePrice) {
                 displayY -= 12;
                 renders.add(Component.translatable("gui.starrailexpress.shop.discount",

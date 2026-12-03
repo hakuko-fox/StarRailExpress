@@ -77,7 +77,7 @@ class FakeSteveControlAndInfectionTest {
 
     @Test
     void abilityKeyBypassesItsOwnBanWithoutTriggeringOriginalSkills() throws Exception {
-        String client = read("client/NoellesrolesClient.java");
+        String client = read("client/ClientAbilityHandler.java");
         assertTrue(client.indexOf("FakeSteveClient.handleAbilityKey(client, abilityPressed)")
                 < client.indexOf("EchoRollClient.handleAbility(client)"));
         String key = read("mixin/client/general/MobEffectKeyMixin.java");

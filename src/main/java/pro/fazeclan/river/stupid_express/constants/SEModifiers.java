@@ -17,6 +17,7 @@ package pro.fazeclan.river.stupid_express.constants;
 
 import io.wifi.starrailexpress.SREConfig;
 import io.wifi.starrailexpress.api.RoleTeam;
+import io.wifi.starrailexpress.api.SRERole;
 import io.wifi.starrailexpress.api.TMMRoles;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import io.wifi.starrailexpress.event.OnGameEnd;
@@ -188,7 +189,7 @@ public class SEModifiers {
             null,
             false,
             true))
-            .setDefaultEnableChance(200)
+            .setDefaultEnableChance(600)
             .setDefaultEnableNeededPlayerCount(12)
             .setDefaultMax(1);
 
@@ -206,7 +207,7 @@ public class SEModifiers {
     public static SREModifier UNYIELDING = HMLModifiers.registerModifier(new SREModifier(
             StupidExpress.id("unyielding"),
             new Color(200, 80, 80).getRGB(),
-            new HashSet<>(List.of(ModRoles.PUPPETEER)),
+            null,
             null,
             false,
             false))
@@ -253,6 +254,20 @@ public class SEModifiers {
     public static void init() {
         // 一局最多出现 1 对双重人格
         SPLIT_PERSONALITY.setDefaultMax(1);
+        // 返魂义警以旁观状态开局，与复活、配对类修饰符互斥。
+        excludeReturnVigilante(REFUGEE);
+        excludeReturnVigilante(LOVERS);
+        excludeReturnVigilante(TWIN_CHILDREN);
+        excludeReturnVigilante(SPLIT_PERSONALITY);
+        // 不屈原本只硬编码排除傀儡师，这里统一排除所有延续职业数据的特殊职业。
+        if (UNYIELDING.cannotBeAppliedTo == null) {
+            UNYIELDING.cannotBeAppliedTo = new HashSet<>();
+        }
+        for (SRERole role : TMMRoles.ROLES.values()) {
+            if (role != null && !role.isAutoReset()) {
+                UNYIELDING.cannotBeAppliedTo.add(role);
+            }
+        }
         SPLIT_PERSONALITY.civilianOnly = true;
         VIGOROUS.civilianOnly = true;
         // 双生之子：不会出现在杀手阵营身上（杀手与杀手方中立都不分配）。
@@ -293,6 +308,14 @@ public class SEModifiers {
             }
             return false;
         });
+    }
+
+    /** 阻止指定修饰符出现在返魂义警身上，同时保留其已有的其他职业黑名单。 */
+    private static void excludeReturnVigilante(SREModifier modifier) {
+        if (modifier.cannotBeAppliedTo == null) {
+            modifier.cannotBeAppliedTo = new HashSet<>();
+        }
+        modifier.cannotBeAppliedTo.add(ModRoles.RETURN_VIGILANTE);
     }
 
     public static void assignModifierComponents() {

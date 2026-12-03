@@ -18,8 +18,10 @@ package io.wifi.starrailexpress.content.anniversary;
 import io.wifi.starrailexpress.SRE;
 import io.wifi.starrailexpress.content.anniversary.AnniversaryCandySyncPayload.PlayerCandyState;
 import io.wifi.starrailexpress.content.anniversary.AnniversaryCandySyncPayload.PoopPileState;
+import io.wifi.starrailexpress.event.ItemGameplayEvents;
 import io.wifi.starrailexpress.event.OnGameTrueStarted;
 import io.wifi.starrailexpress.game.GameUtils;
+import io.wifi.starrailexpress.util.ParticleFx;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
@@ -41,18 +43,17 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
-import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import org.agmas.harpymodloader.events.ResetPlayerEvent;
+import org.agmas.noellesroles.init.ModEffects;
 import org.joml.Vector3f;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -69,9 +70,8 @@ public final class AnniversaryCandyManager {
 
     private static final ResourceLocation RED_SHRINK_MODIFIER_ID = SRE.id("anniversary_red_shrink");
     private static final ResourceLocation CANDY_GREED_DEATH = SRE.id("anniversary_candy_greed");
-    private static final ResourceLocation PINK_CANDY_DEATH = SRE.id("anniversary_pink_candy");
 
-    private static final double MIN_SHRINK_DELTA = -0.6667D; // 1.8 * (1 - 0.6667) ≈ 0.6 格
+    private static final double MIN_SHRINK_DELTA = -0.20D; // 碰撞箱最多缩小 20%（最低 0.80）
 
     private static final DustParticleOptions BLOOD_DUST = new DustParticleOptions(new Vector3f(0.75F, 0.05F, 0.08F), 1.3F);
     private static final DustParticleOptions YELLOW_DUST = new DustParticleOptions(new Vector3f(1.0F, 0.85F, 0.12F), 1.0F);
@@ -107,6 +107,14 @@ public final class AnniversaryCandyManager {
             removeShrinkModifier(handler.player);
             dirtySync = true;
         });
+        // 活动规则走统一地面拾取门禁，不把 instanceof 判断塞进通用 Mixin。
+        ItemGameplayEvents.ALLOW_WORLD_PICKUP.register((player, stack) -> {
+            if (!(player instanceof ServerPlayer serverPlayer)
+                    || !(stack.getItem() instanceof AnniversaryCandyItem)) {
+                return true;
+            }
+            return onAttemptPickupCandy(serverPlayer);
+        });
     }
 
     public static void resetAllForRound(MinecraftServer server) {
@@ -140,19 +148,19 @@ public final class AnniversaryCandyManager {
     }
 
     /**
-     * 拾取掉落的周年庆糖果时检查每局次数限制。
+     * 拾取掉落的周年庆糖果时检查每局次数限制，由统一地面拾取门禁调用。
      *
      * @return {@code true} 允许拾取，{@code false} 已触发第 3 次断手并取消拾取。
      */
-    public static boolean onAttemptPickupCandy(ServerPlayer player, ItemEntity itemEntity) {
-        if (itemEntity.hasPickUpDelay()) {
-            return true;
-        }
-        if (recordCandyTake(player)) {
-            return true;
-        }
-        itemEntity.discard();
-        return false;
+    public static boolean onAttemptPickupCandy(ServerPlayer player) {
+        return recordCandyTake(player);
+    }
+
+    /**
+     * 拾取他人丢弃或掉落的周年庆糖果：不计入每局拿糖次数，也不触发断手。
+     */
+    public static boolean onAttemptPickupCandy(ServerPlayer player, net.minecraft.world.entity.item.ItemEntity itemEntity) {
+        return true;
     }
 
     private static boolean recordCandyTake(ServerPlayer player) {
@@ -249,10 +257,10 @@ public final class AnniversaryCandyManager {
                         .withStyle(ChatFormatting.YELLOW), true);
             }
             case GREEN -> {
-                eater.removeEffect(MobEffects.MOVEMENT_SLOWDOWN);
-                eater.removeEffect(MobEffects.BLINDNESS);
-                eater.addEffect(new MobEffectInstance(MobEffects.JUMP, 300, 1, false, true, true));
-                eater.addEffect(new MobEffectInstance(MobEffects.REGENERATION, 300, 1, false, true, true));
+                eater.addEffect(new MobEffectInstance(MobEffects.NIGHT_VISION, 300, 0, false, true, true));
+                eater.addEffect(new MobEffectInstance(ModEffects.INFINITE_STAMINA, 300, 0, false, true, true));
+                eater.addEffect(new MobEffectInstance(MobEffects.CONFUSION, 300, 0, false, true, true));
+                eater.addEffect(new MobEffectInstance(ModEffects.VIRTUAL_HEALTH_RESTORE, 300, 0, false, true, true));
                 level.sendParticles(ParticleTypes.HAPPY_VILLAGER,
                         eater.getX(), eater.getY() + 1.0, eater.getZ(), 24, 0.45, 0.55, 0.45, 0.05);
                 level.playSound(null, eater.blockPosition(), SoundEvents.EXPERIENCE_ORB_PICKUP, SoundSource.PLAYERS, 1.0F, 1.1F);
@@ -295,7 +303,7 @@ public final class AnniversaryCandyManager {
                         .withStyle(ChatFormatting.WHITE), true);
             }
             case PINK -> {
-                triggerPinkExplosion(eater, level);
+                triggerPinkExplosion(eater, level, state);
                 eater.displayClientMessage(Component.translatable("message.starrailexpress.candy.eat_pink")
                         .withStyle(ChatFormatting.LIGHT_PURPLE, ChatFormatting.BOLD), true);
             }
@@ -306,7 +314,7 @@ public final class AnniversaryCandyManager {
         dirtySync = true;
     }
 
-    private static void triggerPinkExplosion(ServerPlayer eater, ServerLevel level) {
+    private static void triggerPinkExplosion(ServerPlayer eater, ServerLevel level, ActiveState state) {
         Vec3 pos = eater.position();
         level.sendParticles(ParticleTypes.EXPLOSION_EMITTER, pos.x, pos.y + 1.0, pos.z, 3, 0.5, 0.5, 0.5, 0.1);
         level.sendParticles(ParticleTypes.FIREWORK, pos.x, pos.y + 1.0, pos.z, 55, 1.2, 1.2, 1.2, 0.25);
@@ -315,19 +323,31 @@ public final class AnniversaryCandyManager {
         level.playSound(null, eater.blockPosition(), SoundEvents.GENERIC_EXPLODE.value(), SoundSource.PLAYERS, 1.6F, 1.0F);
         level.playSound(null, eater.blockPosition(), SoundEvents.FIREWORK_ROCKET_LARGE_BLAST, SoundSource.PLAYERS, 1.4F, 1.1F);
 
-        // 自身直接炸上天
+        // 自身直接炸上天（非致死，落地期间免除摔落伤害）
         Vec3 vel = eater.getDeltaMovement();
         eater.setDeltaMovement(vel.x * 0.4, 2.65, vel.z * 0.4);
         eater.hurtMarked = true;
+        eater.resetFallDistance();
+        state.pinkNoFallTicks = 140;
+        state.pinkSpiralTicks = 60;
 
-        // 炸死周围所有存活玩家
+        // 对周围存活玩家只做非致死炸飞弹开，不造成死亡
         double radiusSq = 6.5D * 6.5D;
         for (ServerPlayer other : level.players()) {
             if (other == eater || !GameUtils.isPlayerAliveAndSurvival(other)) {
                 continue;
             }
             if (other.distanceToSqr(eater) <= radiusSq) {
-                GameUtils.killPlayer(other, true, eater, PINK_CANDY_DEATH);
+                Vec3 delta = other.position().subtract(pos);
+                Vec3 horiz = new Vec3(delta.x, 0.0, delta.z);
+                if (horiz.lengthSqr() < 0.01D) {
+                    horiz = new Vec3(1.0, 0.0, 0.0);
+                } else {
+                    horiz = horiz.normalize();
+                }
+                other.setDeltaMovement(horiz.x * 0.95, 0.55, horiz.z * 0.95);
+                other.hurtMarked = true;
+                other.resetFallDistance();
             }
         }
     }
@@ -341,19 +361,22 @@ public final class AnniversaryCandyManager {
         boolean anyActive = false;
 
         // 1. 更新玩家糖果状态
-        Iterator<Map.Entry<UUID, ActiveState>> it = ACTIVE_STATES.entrySet().iterator();
-        while (it.hasNext()) {
-            Map.Entry<UUID, ActiveState> entry = it.next();
+        // 快照后遍历：击杀 / 重置玩家的回调会在 tick 中途直接改动 ACTIVE_STATES，
+        // 用实时 HashMap 迭代器删除会触发 ConcurrentModificationException。
+        for (Map.Entry<UUID, ActiveState> entry : new ArrayList<>(ACTIVE_STATES.entrySet())) {
             UUID uuid = entry.getKey();
             ActiveState state = entry.getValue();
+            if (ACTIVE_STATES.get(uuid) != state) {
+                continue;
+            }
             ServerPlayer player = server.getPlayerList().getPlayer(uuid);
             if (player == null) {
-                it.remove();
+                ACTIVE_STATES.remove(uuid, state);
                 dirtySync = true;
                 continue;
             }
             if (!GameUtils.isPlayerAliveAndSurvival(player) && !player.isCreative()) {
-                it.remove();
+                ACTIVE_STATES.remove(uuid, state);
                 removeShrinkModifier(player);
                 dirtySync = true;
                 continue;
@@ -445,24 +468,44 @@ public final class AnniversaryCandyManager {
                 state.whiteWingsTicks--;
             }
 
+            if (state.pinkNoFallTicks > 0) {
+                state.pinkNoFallTicks--;
+                player.resetFallDistance();
+            }
+
+            if (state.pinkSpiralTicks > 0) {
+                state.pinkSpiralTicks--;
+                if (state.pinkSpiralTicks < 52 && player.onGround()) {
+                    state.pinkSpiralTicks = 0;
+                    dirtySync = true;
+                }
+            }
+
+            if (state.redShrinkTicks > 0) {
+                state.redShrinkTicks--;
+                if (state.redShrinkTicks == 0) {
+                    state.redShrinkProgress = 0.0F;
+                    removeShrinkModifier(player);
+                    dirtySync = true;
+                }
+            }
+
             if (state.isEmpty()) {
-                it.remove();
+                ACTIVE_STATES.remove(uuid, state);
                 dirtySync = true;
             } else {
                 anyActive = true;
             }
         }
 
-        // 2. 更新地面大便与踩踏滑倒检测
-        Iterator<PoopPile> poopIt = POOP_PILES.iterator();
-        while (poopIt.hasNext()) {
-            PoopPile pile = poopIt.next();
+        // 2. 更新地面大便与踩踏滑倒检测（同样使用快照，避免遍历期间新增 / 清理大便）
+        for (PoopPile pile : new ArrayList<>(POOP_PILES)) {
             pile.remainingTicks--;
             if (pile.ownerImmunityTicks > 0) {
                 pile.ownerImmunityTicks--;
             }
             if (pile.remainingTicks <= 0) {
-                poopIt.remove();
+                POOP_PILES.remove(pile);
                 dirtySync = true;
                 continue;
             }
@@ -470,7 +513,8 @@ public final class AnniversaryCandyManager {
             tickPoopPile(pile);
         }
 
-        if (dirtySync || (anyActive && tickCounter % 4 == 0) || (!anyActive && hadActiveLastSync)) {
+        // 常规校时降到每 10 tick 一批（状态变化仍由 dirtySync 立即下发），避免高频全员广播。
+        if (dirtySync || (anyActive && tickCounter % 10 == 0) || (!anyActive && hadActiveLastSync)) {
             broadcastSync(server);
             dirtySync = false;
             hadActiveLastSync = anyActive;
@@ -483,12 +527,11 @@ public final class AnniversaryCandyManager {
         Vec3 look = eater.getLookAngle().normalize();
 
         if (tickCounter % 2 == 0) {
-            for (int i = 1; i <= 5; i++) {
-                double dist = i * 0.78;
-                Vec3 pt = eye.add(look.scale(dist));
-                level.sendParticles(i % 2 == 0 ? ParticleTypes.FLAME : ParticleTypes.SMALL_FLAME,
-                        pt.x, pt.y - 0.15, pt.z, 2, 0.18, 0.14, 0.18, 0.03);
-            }
+            // 沿视线的一段火焰：合并成一个包，散布参数覆盖整段，不再逐点发包。
+            Vec3 end = eye.add(look.scale(5 * 0.78D));
+            ParticleFx.segment(level, ParticleTypes.FLAME,
+                    eye.add(0.0D, -0.15D, 0.0D), end.add(0.0D, -0.15D, 0.0D),
+                    10, 0.05D, 0.03D);
         }
         if (tickCounter % 20 == 0) {
             level.playSound(null, eater.blockPosition(), SoundEvents.BLAZE_SHOOT, SoundSource.PLAYERS, 0.75F, 1.15F);
@@ -521,10 +564,30 @@ public final class AnniversaryCandyManager {
         if (attr == null) {
             return;
         }
+        ActiveState targetState = ACTIVE_STATES.computeIfAbsent(target.getUUID(), k -> new ActiveState());
+        if (tickCounter - targetState.lastRedShrinkTick < 4) {
+            return;
+        }
+        targetState.lastRedShrinkTick = tickCounter;
+        targetState.redShrinkTicks = 200; // 10秒时限
+
+        float nextProgress = Math.min(1.0F, targetState.redShrinkProgress + 0.08F);
+        if (nextProgress != targetState.redShrinkProgress) {
+            targetState.redShrinkProgress = nextProgress;
+            dirtySync = true;
+        }
+
+        double currentScale = attr.getValue();
+        double minScale = 0.80D; // 碰撞箱仅变小 20%
+        if (currentScale <= minScale + 1e-4D) {
+            return;
+        }
         AttributeModifier existing = attr.getModifier(RED_SHRINK_MODIFIER_ID);
         double cur = existing != null ? existing.amount() : 0.0D;
-        double next = Math.max(MIN_SHRINK_DELTA, cur - 0.045D);
-        if (next != cur) {
+        double desiredDelta = Math.max(MIN_SHRINK_DELTA, -0.20D * targetState.redShrinkProgress);
+        double step = Math.min(Math.max(0.0D, cur - desiredDelta), currentScale - minScale);
+        double next = Math.max(MIN_SHRINK_DELTA, cur - step);
+        if (next < cur - 1e-6D) {
             attr.removeModifier(RED_SHRINK_MODIFIER_ID);
             attr.addTransientModifier(new AttributeModifier(
                     RED_SHRINK_MODIFIER_ID, next, AttributeModifier.Operation.ADD_VALUE));
@@ -638,7 +701,9 @@ public final class AnniversaryCandyManager {
                     s.purpleHeliTicks,
                     s.whiteAscendTicks,
                     s.whiteWingsTicks,
-                    s.bleedTicks
+                    s.pinkSpiralTicks,
+                    s.bleedTicks,
+                    s.redShrinkProgress
             ));
         }
         List<PoopPileState> poops = new ArrayList<>(POOP_PILES.size());
@@ -665,7 +730,12 @@ public final class AnniversaryCandyManager {
         int whiteAscendTicks;
         int whiteWingsTicks;
         int bleedTicks;
+        int pinkNoFallTicks;
+        int pinkSpiralTicks;
         int lastOrangeSoundTick;
+        int lastRedShrinkTick = -100;
+        int redShrinkTicks;
+        float redShrinkProgress;
 
         boolean isEmpty() {
             return redFireTicks <= 0
@@ -676,7 +746,11 @@ public final class AnniversaryCandyManager {
                     && purpleHeliTicks <= 0
                     && whiteAscendTicks <= 0
                     && whiteWingsTicks <= 0
-                    && bleedTicks <= 0;
+                    && bleedTicks <= 0
+                    && pinkNoFallTicks <= 0
+                    && pinkSpiralTicks <= 0
+                    && redShrinkTicks <= 0
+                    && redShrinkProgress <= 0.0F;
         }
     }
 
