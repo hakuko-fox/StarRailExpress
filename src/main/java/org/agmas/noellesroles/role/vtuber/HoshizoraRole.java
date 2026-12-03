@@ -49,12 +49,14 @@ public class HoshizoraRole extends NormalRole {
 
     public static void giveInitialItems(Player player) {
         SniperShootPayload.resetZoraState(player.getUUID());
-        var sniper = TMMItems.SNIPER_RIFLE.getDefaultInstance();
-        SniperRifleItem.setAmmoCount(sniper,
-                SniperRifleItem.MAX_AMMO);
-        SniperRifleItem.setScopeAttached(sniper, true);
-        RoleUtils.insertStackInFreeSlot(player, sniper);
+        RoleUtils.insertStackInFreeSlot(player, createInitialRifle());
+    }
 
+    static ItemStack createInitialRifle() {
+        var sniper = TMMItems.SNIPER_RIFLE.getDefaultInstance();
+        SniperRifleItem.setAmmoCount(sniper, SniperRifleItem.MAX_AMMO);
+        SniperRifleItem.setScopeAttached(sniper, true);
+        return sniper;
     }
 
     @Override

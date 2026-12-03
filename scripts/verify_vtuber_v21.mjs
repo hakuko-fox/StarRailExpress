@@ -89,6 +89,7 @@ for (const locale of locales) {
     assert.ok(description?.trim() && summary?.trim() && skillText?.trim(), `${label} missing role or skill text`);
     assert.ok(stories[`star.story.role.${id}`]?.trim().split('\n').filter(line => line.trim()).length > 1,
       `${label} missing full story text`);
+    assert.ok(stories[`star.settings.role.${id}`]?.trim(), `${label} missing role settings`);
     assert.doesNotMatch(description, /^(簡介|简介|Biography)\s*$/m, `${label} biography belongs in the story tab`);
     assert.doesNotMatch(description, /^\s*(技能|Skills|[－]{2,})\s*$/mi, `${label} still has an embedded skill section`);
     assert.ok(summary.split('\n').length <= 2, `${label} summary still includes skill text`);
@@ -106,6 +107,12 @@ for (const locale of locales) {
   for (const key of keys) if (!key.endsWith('.')) assert.ok(merged[key], `${locale}: missing ${key}`);
 }
 const events = read(`${java}/init/ModRolesInitialEventRegister.java`);
+const startingItems = read(`${java}/role/vtuber/VtuberRoleItems.java`);
+const [, preview, grant] = startingItems.split(/public static (?:List<ItemStack> getInitialItemPreview|boolean giveInitialItems)\(/);
+const rolesIn = code => new Set([...code.matchAll(/role == ModRoles\.(\w+)/g)].map(match => match[1]));
+assert.deepEqual(rolesIn(preview), rolesIn(grant), 'VTuber starting item previews must cover every custom grant');
+assert.ok(read(`${java}/init/RoleInitialItems.java`).includes('result.addAll(VtuberRoleItems.getInitialItemPreview(role));'),
+  'Role introduction must use the VTuber starting item previews');
 for (const match of declarations) {
   const name = match[1];
   const owner = /new (\w+Role)\(/.exec(match[2])?.[1];

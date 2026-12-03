@@ -27,6 +27,7 @@ import net.minecraft.world.item.component.Unbreakable;
 import org.agmas.noellesroles.role.ModMeetingRoles;
 import org.agmas.noellesroles.role.ModRoles;
 import org.agmas.noellesroles.role.TraitorAndModifiers;
+import org.agmas.noellesroles.role.vtuber.VtuberRoleItems;
 import org.agmas.noellesroles.role.bouns.BounsRoles;
 import org.agmas.noellesroles.role.touhou.THRedHouseRoles;
 import org.agmas.noellesroles.utils.MCItemsUtils;
@@ -115,6 +116,9 @@ public class RoleInitialItems {
                     }
                 }
             }
+        }
+        if (result.isEmpty()) {
+            result.addAll(VtuberRoleItems.getInitialItemPreview(role));
         }
         return result;
     }
