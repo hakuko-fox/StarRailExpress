@@ -296,6 +296,9 @@ public final class SceneTaskManager {
                 continue; // 玩家不在此维度
             }
             State s = e.getValue();
+            if (org.agmas.noellesroles.game.modifier.UnstablePersonModifier.isShifted(player)) {
+                continue;
+            }
             switch (s.type) {
                 case LIGHT_STOVE -> tickStove(level, player, s, it);
                 case PRAY -> tickPray(level, player, s, it);

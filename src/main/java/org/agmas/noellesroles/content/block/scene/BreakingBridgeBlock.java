@@ -319,7 +319,8 @@ public class BreakingBridgeBlock extends SlabBlock implements EntityBlock {
     // -------- 原有功能：踩踏断裂、恢复、tick等（保持不变）--------
     @Override
     public void stepOn(Level level, BlockPos pos, BlockState state, Entity entity) {
-        if (!level.isClientSide && !state.getValue(BROKEN) && entity instanceof Player
+        if (!level.isClientSide && !state.getValue(BROKEN) && entity instanceof Player player
+                && !org.agmas.noellesroles.game.modifier.UnstablePersonModifier.blockAction(player)
                 && level instanceof ServerLevel serverLevel
                 && !serverLevel.getBlockTicks().hasScheduledTick(pos, this)) {
             startBreaking(state, serverLevel, pos);

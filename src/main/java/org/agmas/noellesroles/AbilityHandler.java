@@ -151,7 +151,7 @@ public class AbilityHandler {
         SREGameWorldComponent gameWorldComponent = (SREGameWorldComponent) SREGameWorldComponent.KEY
                 .get(player.level());
         final var role = gameWorldComponent.getRole(player);
-        if (player.hasEffect(ModEffects.UNSTABLE_SHIFT)
+        if (org.agmas.noellesroles.game.modifier.UnstablePersonModifier.blockAction(player)
                 || (player.hasEffect(ModEffects.TIME_STOP) && !TimeStopEffect.canMovePlayers.contains(player.getUUID()))) {
             return;
         }
@@ -496,7 +496,7 @@ public class AbilityHandler {
         SREGameWorldComponent gameWorldComponent = (SREGameWorldComponent) SREGameWorldComponent.KEY
                 .get(player.level());
         final var role = gameWorldComponent.getRole(player);
-        if (player.hasEffect(ModEffects.UNSTABLE_SHIFT)
+        if (org.agmas.noellesroles.game.modifier.UnstablePersonModifier.blockAction(player)
                 || (player.hasEffect(ModEffects.TIME_STOP) && !TimeStopEffect.canMovePlayers.contains(player.getUUID()))) {
             return;
         }

@@ -431,8 +431,11 @@ public class ModPacketsReciever {
       RoleUtils.insertStackInFreeSlot(player, cooked_food);
     });
     ServerPlayNetworking.registerGlobalReceiver(ChefTrayInteractC2SPacket.ID, (payload, context) -> {
-        context.server().execute(() ->
-                org.agmas.noellesroles.game.roles.neutral.chef.ChefTrayManager.onRightClick(context.player(), payload.pos()));
+        context.server().execute(() -> {
+            if (!org.agmas.noellesroles.game.modifier.UnstablePersonModifier.blockAction(context.player())) {
+                org.agmas.noellesroles.game.roles.neutral.chef.ChefTrayManager.onRightClick(context.player(), payload.pos());
+            }
+        });
     });
     ServerPlayNetworking.registerGlobalReceiver(MushroomCultivationC2SPacket.ID, (payload, context) ->
             context.server().execute(() -> MushroomScholarRole.handleCultivationResult(context.player(), payload.pours())));

@@ -17,11 +17,14 @@ package io.wifi.starrailexpress.mixin.client;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.wifi.starrailexpress.client.SREClient;
 import net.exmo.sre.planecrash.client.PlaneCrashClientEffects;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.EntityModel;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
@@ -37,6 +40,7 @@ import org.agmas.noellesroles.utils.RoleUtils;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
@@ -45,6 +49,28 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity, M extend
         extends EntityRenderer<T> {
     protected LivingEntityRendererMixin(EntityRendererProvider.Context ctx) {
         super(ctx);
+    }
+
+    @Inject(method = "getRenderType", at = @At("HEAD"), cancellable = true)
+    private void sre$unstableShiftRenderType(T entity, boolean bodyVisible, boolean translucent, boolean glowing,
+            CallbackInfoReturnable<RenderType> cir) {
+        if (bodyVisible && sre$isSeenFromRift(entity)) {
+            cir.setReturnValue(RenderType.itemEntityTranslucentCull(getTextureLocation(entity)));
+        }
+    }
+
+    @ModifyArg(method = "render(Lnet/minecraft/world/entity/LivingEntity;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/model/EntityModel;renderToBuffer(Lcom/mojang/blaze3d/vertex/PoseStack;Lcom/mojang/blaze3d/vertex/VertexConsumer;III)V"),
+            index = 4)
+    private int sre$unstableShiftOpacity(int color, @Local(argsOnly = true) T entity) {
+        return sre$isSeenFromRift(entity) ? (color & 0x00FFFFFF) | (((color >>> 24) / 2) << 24) : color;
+    }
+
+    @org.spongepowered.asm.mixin.Unique
+    private static boolean sre$isSeenFromRift(Entity entity) {
+        var viewer = Minecraft.getInstance().player;
+        return entity instanceof Player && viewer != null && entity != viewer
+                && viewer.hasEffect(ModEffects.UNSTABLE_SHIFT);
     }
 
     @WrapOperation(method = "render(Lnet/minecraft/world/entity/LivingEntity;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/entity/layers/RenderLayer;render(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;ILnet/minecraft/world/entity/Entity;FFFFFF)V"))
@@ -68,7 +94,7 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity, M extend
         boolean isPsycho = livingEntity instanceof Player player
                 && SREClient.PLAYER_PSYCHO_CACHE.getOrDefault(player.getUUID(), false);
         boolean isItemRenderer = instance instanceof ItemInHandLayer<?, ?>;
-        if (!isPsycho || isItemRenderer) {
+        if (!sre$isSeenFromRift(livingEntity) && (!isPsycho || isItemRenderer)) {
             original.call(instance, matrixStack, vertexConsumerProvider, i, t, limbAngle, limbDistance, tickDelta,
                     animationProgress, headYaw, headPitch);
         }

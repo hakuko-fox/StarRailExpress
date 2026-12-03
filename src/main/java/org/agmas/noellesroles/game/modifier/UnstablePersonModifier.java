@@ -11,6 +11,7 @@ import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.fabricmc.fabric.api.event.player.UseItemCallback;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.InteractionResultHolder;
@@ -27,16 +28,38 @@ import java.util.Map;
 import java.util.WeakHashMap;
 
 public final class UnstablePersonModifier {
-    private static final int PHASE_TICKS = 15 * 20;
+    private static final int PHASE_TICKS = 30 * 20;
     private static final int MIN_WAIT_TICKS = 45 * 20;
     private static final int MAX_WAIT_TICKS = 90 * 20;
     private static final int SOUND_RADIUS = 10;
     private static final Map<ServerPlayer, Long> NEXT_SHIFT = new WeakHashMap<>();
+    private static final Map<Player, Long> LAST_NOTICE = new WeakHashMap<>();
 
     private UnstablePersonModifier() {}
 
     public static boolean isShifted(Player player) {
         return player.hasEffect(ModEffects.UNSTABLE_SHIFT);
+    }
+
+    public static boolean blockAction(Player player) {
+        if (player == null || !isShifted(player)) {
+            return false;
+        }
+        long now = System.nanoTime();
+        synchronized (LAST_NOTICE) {
+            Long last = LAST_NOTICE.get(player);
+            if (last != null && now - last < 750_000_000L) {
+                return true;
+            }
+            LAST_NOTICE.put(player, now);
+        }
+        var notice = Component.translatable("message.noellesroles.unstable_shift.blocked");
+        if (player instanceof ServerPlayer serverPlayer) {
+            serverPlayer.serverLevel().getServer().execute(() -> serverPlayer.displayClientMessage(notice, true));
+        } else {
+            player.displayClientMessage(notice, true);
+        }
+        return true;
     }
 
     static void serverTick(ServerPlayer player) {
@@ -54,10 +77,15 @@ public final class UnstablePersonModifier {
 
         NEXT_SHIFT.put(player, now + PHASE_TICKS + randomWait(player));
         player.addEffect(new MobEffectInstance(ModEffects.UNSTABLE_SHIFT, PHASE_TICKS, 0, false, false, false));
+        player.stopUsingItem();
+        player.closeContainer();
         for (ServerPlayer listener : player.serverLevel().players()) {
             if (listener.distanceToSqr(player) <= SOUND_RADIUS * SOUND_RADIUS) {
                 RoleUtils.playSound(listener, NRSounds.TIME_STOP, SoundSource.PLAYERS,
                         player.getX(), player.getY(), player.getZ(), 1.0F, 1.0F);
+                listener.sendSystemMessage(listener == player
+                        ? Component.translatable("message.noellesroles.unstable_shift.entered_self")
+                        : Component.translatable("message.noellesroles.unstable_shift.entered", player.getDisplayName()));
             }
         }
     }
@@ -99,12 +127,12 @@ public final class UnstablePersonModifier {
         UseBlockCallback.EVENT.register(phase, (player, level, hand, hit) -> interaction(player));
         UseEntityCallback.EVENT.register(phase, (player, level, hand, target, hit) ->
                 target instanceof Player other && isShifted(other) ? InteractionResult.FAIL : interaction(player));
-        UseItemCallback.EVENT.register(phase, (player, level, hand) -> isShifted(player)
+        UseItemCallback.EVENT.register(phase, (player, level, hand) -> blockAction(player)
                 ? InteractionResultHolder.fail(player.getItemInHand(hand))
                 : InteractionResultHolder.pass(player.getItemInHand(hand)));
     }
 
     private static InteractionResult interaction(Player player) {
-        return isShifted(player) ? InteractionResult.FAIL : InteractionResult.PASS;
+        return blockAction(player) ? InteractionResult.FAIL : InteractionResult.PASS;
     }
 }

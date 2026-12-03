@@ -242,7 +242,8 @@ public class NRInteractionEvents {
     private static void registerChatEvents() {
         // 分裂人格聊天广播
         ServerMessageEvents.ALLOW_CHAT_MESSAGE.register((message, serverPlayer, bound) -> {
-            if (serverPlayer.hasEffect(ModEffects.CHAT_BAN) || serverPlayer.hasEffect(ModEffects.UNSTABLE_SHIFT)) return false;
+            if (org.agmas.noellesroles.game.modifier.UnstablePersonModifier.blockAction(serverPlayer)
+                    || serverPlayer.hasEffect(ModEffects.CHAT_BAN)) return false;
             if (!WorldModifierComponent.KEY.get(serverPlayer.level()).isModifier(serverPlayer,
                     SEModifiers.SPLIT_PERSONALITY))
                 return true;

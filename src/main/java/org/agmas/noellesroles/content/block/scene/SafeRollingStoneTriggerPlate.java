@@ -99,7 +99,8 @@ public class SafeRollingStoneTriggerPlate extends BaseEntityBlock {
     }
 
     private void tryTriggerPlate(Level level, BlockPos pos, BlockState state, Entity entity) {
-        if (!level.isClientSide && entity instanceof Player && level instanceof ServerLevel serverLevel) {
+        if (level instanceof ServerLevel serverLevel && entity instanceof Player player
+                && !org.agmas.noellesroles.game.modifier.UnstablePersonModifier.blockAction(player)) {
             BlockEntity be = serverLevel.getBlockEntity(pos);
             if (be instanceof SafeRollingStoneTriggerPlateEntity plate && plate.tryTrigger(serverLevel)) {
                 spawnStone(serverLevel, pos, state.getValue(FACING));

@@ -35,6 +35,9 @@ public record CompleteFourthRoomTaskPayload() implements CustomPacketPayload {
     public static class Receiver implements ServerPlayNetworking.PlayPayloadHandler<CompleteFourthRoomTaskPayload> {
         @Override
         public void receive(@NotNull CompleteFourthRoomTaskPayload payload, ServerPlayNetworking.@NotNull Context context) {
+            if (org.agmas.noellesroles.game.modifier.UnstablePersonModifier.blockAction(context.player())) {
+                return;
+            }
             FourthRoomGameManager.of(context.player().serverLevel()).taskScheduler().completeTask(context.player().getUUID());
         }
     }

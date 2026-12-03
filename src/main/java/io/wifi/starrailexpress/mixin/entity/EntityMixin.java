@@ -33,6 +33,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 
 import org.agmas.noellesroles.content.entity.SREMinecart;
+import org.agmas.noellesroles.game.modifier.UnstablePersonModifier;
 import org.agmas.noellesroles.role.ModRoles;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -46,8 +47,20 @@ public class EntityMixin {
     @Shadow
     private Level level;
 
+    @Inject(method = "isIgnoringBlockTriggers", at = @At("HEAD"), cancellable = true)
+    private void sre$ignoreBlockTriggersInRift(CallbackInfoReturnable<Boolean> cir) {
+        if ((Object) this instanceof Player player && UnstablePersonModifier.isShifted(player)) {
+            cir.setReturnValue(true);
+        }
+    }
+
     @Inject(method = "push", at = @At("HEAD"), cancellable = true)
     public void push(Entity entity, CallbackInfo ci) {
+        if (((Object) this instanceof Player player && UnstablePersonModifier.isShifted(player))
+                || (entity instanceof Player other && UnstablePersonModifier.isShifted(other))) {
+            ci.cancel();
+            return;
+        }
         if (entity instanceof SREMinecart) {
             ci.cancel();
             return;

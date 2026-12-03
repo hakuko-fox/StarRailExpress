@@ -55,6 +55,9 @@ public class CropBlockEntity extends BlockEntity {
         long now = serverLevel.getGameTime();
         int bounced = 0;
         for (Player p : players) {
+            if (org.agmas.noellesroles.game.modifier.UnstablePersonModifier.blockAction(p)) {
+                continue;
+            }
             Long last = be.lastBounce.get(p.getUUID());
             if (last != null && now - last < DEBOUNCE) {
                 continue;

@@ -644,7 +644,7 @@
   "info.screen.modifier.vengeful_spirit": "隐藏修饰符\n死亡后以灵魂方式附身到击杀你的人身上。\n附身期间说话和打字只能被附身目标听到或看到。\n附身目标死亡后你回归死亡频道；你复活后脱离目标并移除该修饰符。\n附身期间你与附身目标同胜负。",
   "info.screen.modifier.gluttony": "修饰符\n你的进食速度提高50%%。",
   "info.screen.modifier.instant_eat": "修饰符\n你可以右键瞬间食用食物。",
-  "info.screen.modifier.unstable_person": "修饰符\n由于来自其他时空，你的身体处于不稳定的状态。\n你会不定期进入异世界，每次持续15秒。\n你仍能看见其他人，但他们看不见你，你也无法与他们对话或互动。",
+  "info.screen.modifier.unstable_person": "修饰符\n由于来自其他时空，你的身体处于不稳定的状态。\n你会不定期进入异世界，每次持续30秒。\n其他人在你眼中是半透明的，也看不见你。\n你在时空裂缝中无法对话或进行任何互动。",
   "info.screen.modifier.fake_steve_virus": "修饰符\n伪人病毒会感染玩家，让被感染者成为伪人并由 AI 控制。",
   "info.screen.roleid.halic": "简介\n\n哈力克\n\n恭喜你～你现在已经是哈力克了。\n你拥有哈力克的样貌，才智，以及独有技能。\n好好使用令自己存活到最後吧！\n\n介绍\n\n平民阵营\n香港个人势Vtuber\n\n高效率量产哈力克以达成统领世界 取代人类的目标吧！\n不过...设计完美的仿生人都总会有漏电的情况",
   "info.screen.roleid.halic.simple": "平民阵营",
