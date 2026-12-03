@@ -53,6 +53,7 @@ import org.agmas.harpymodloader.commands.RoleCountManager;
 import org.agmas.harpymodloader.SREDisableManager;
 import org.agmas.harpymodloader.modded_murder.ForceTeamInfo.ForceTeamType;
 
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -61,7 +62,11 @@ import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -75,8 +80,8 @@ public final class BackpackManager {
     private static final long FLUSH_INTERVAL_MS = 5_000L;
     private static final long FLUSH_TIMEOUT_MS = 4_000L;
     private static final long EXTERNAL_REFRESH_INTERVAL_MS = 15_000L;
-    private static long nextExternalRefreshAt;
-    private static Entry externalRefreshEntry;
+    private static long nextSyncAt;
+    private static boolean pendingRestored;
     private static final Map<UUID, Entry> ENTRIES = new ConcurrentHashMap<>();
     private static final Map<ResourceLocation, Set<UUID>> ROUND_PARTICIPANTS = new HashMap<>();
     private static final Map<UUID, SRERole> ROLE_CHOICE_RESERVATIONS = new HashMap<>();
@@ -96,9 +101,11 @@ public final class BackpackManager {
         OnGameTrueStarted.EVENT.register(BackpackManager::settleAssignedCards);
         OnGameTrueStarted.EVENT.register(FactionCardForcing::settlePending);
         OnGameEnd.EVENT.register((world, game) -> clearRoleChoiceReservations());
-        ServerLifecycleEvents.SERVER_STOPPING.register(BackpackManager::flushAllBlocking);
+        ServerLifecycleEvents.SERVER_STOPPING.register(BackpackManager::flushPending);
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
             ENTRIES.clear();
+            pendingRestored = false;
+            nextSyncAt = 0;
             ROUND_PARTICIPANTS.clear();
             clearRoleChoiceReservations();
             FactionCardForcing.clearAll();
@@ -187,6 +194,7 @@ public final class BackpackManager {
             return false;
         }
         Entry entry = getEntry(player.getUUID());
+        entry.state.vtuberCoinDebt = 0;
         entry.state.vtuberCoins = amount;
         markDirty(player, entry);
         return true;
@@ -218,6 +226,19 @@ public final class BackpackManager {
         entry.state.roleChoiceCards = (int) next;
         markDirty(player, entry);
         return true;
+    }
+
+    public static void setCardCount(ServerPlayer player, FactionCardType type, int amount) {
+        if (amount < 0 || !isLoaded(player.getUUID())) return;
+        Entry entry = getEntry(player.getUUID());
+        if (type == FactionCardType.NONE) {
+            entry.state.roleChoiceCardDebt = 0;
+            entry.state.roleChoiceCards = amount;
+        } else {
+            entry.state.factionCardDebts.remove(type);
+            entry.state.cards.put(type, amount);
+        }
+        markDirty(player, entry);
     }
 
     public static boolean tryBuyRoleChoiceCard(ServerPlayer player, int price) {
@@ -256,8 +277,8 @@ public final class BackpackManager {
 
     public static boolean isQueuedVtuberRewardSaved(UUID playerId, UUID roundId) {
         Entry entry = ENTRIES.get(playerId);
-        return entry != null && entry.loaded && !entry.dirty && !entry.saveInFlight && !entry.loadInFlight
-                && entry.state.appliedQueuedVtuberRewards.contains(roundId.toString());
+        // The reward and its round ID reach the local journal together before markDirty returns.
+        return entry != null && entry.loaded && entry.state.appliedQueuedVtuberRewards.contains(roundId.toString());
     }
 
     private static int awardVtuberCoinsInternal(ServerPlayer player, UUID roundId, int baseAmount,
@@ -361,8 +382,9 @@ public final class BackpackManager {
             return;
         }
         Entry entry = getEntry(player.getUUID());
+        bind(player.serverLevel().getServer(), entry);
         int current = entry.state.cards.getOrDefault(type, 0);
-        entry.state.cards.put(type, Math.max(0, current + count));
+        entry.state.cards.put(type, Math.clamp((long) current + count, 0, Integer.MAX_VALUE));
         markDirty(player, entry);
     }
 
@@ -904,31 +926,36 @@ public final class BackpackManager {
 
     public static boolean flushBlocking(UUID playerUuid) {
         Entry entry = ENTRIES.get(playerUuid);
-        if (entry == null || !entry.loaded || entry.loadInFlight || entry.saveInFlight || !isDatabaseEnabled()) {
-            return false;
+        if (entry == null || !entry.loaded || entry.loadInFlight || entry.expectedRevisions == null
+                || !canSyncNow()) return false;
+        if (!entry.dirty && entry.write == null) return true;
+        CompletableFuture<Boolean> write = entry.write != null ? entry.write : startWrite(entry);
+        if (write == null) return false;
+        try {
+            boolean success = write.get(FLUSH_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+            finishWrite(entry, write, success, null);
+            return success && !entry.dirty;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (ExecutionException | TimeoutException e) {
+            // The callback still reconciles the write if this wait times out.
         }
-        boolean success = MysqlPlayerDataStore.saveBatchBlocking(
-                playerUuid,
-                Map.of(PART, toJson(entry.state, entry.updatedAt)),
-                Math.max(1L, entry.updatedAt),
-                FLUSH_TIMEOUT_MS);
-        if (success) {
-            entry.dirty = false;
-        }
-        return success;
+        return false;
     }
 
     // ====================== 迁移（移动，一次性） ======================
 
     /**
      * 把通行证的 {@code factionCards} 计数搬入背包并清零通行证侧。须在背包与通行证两侧 DB 记录都加载完成后调用，
-     * 在 {@link ProgressionDataManager#reloadFromDatabase} 与本类 {@link #reloadFromDatabase} 完成时各触发一次。
+     * 在通行证与背包分别完成远端读取时检查。
      * 严格顺序：先落背包并置 migrated，再清/落通行证 —— 任一步失败都不会丢卡或重复计数。
      */
     public static void migrateIfNeeded(ServerPlayer player) {
         UUID uuid = player.getUUID();
         Entry entry = ENTRIES.get(uuid);
-        if (entry == null || !entry.loaded || !ProgressionDataManager.isLoaded(uuid)) {
+        if (entry == null || !entry.loaded || !ProgressionDataManager.isLoaded(uuid)
+                || (SREConfig.instance().mysqlPlayerSyncEnabled && (!canSyncNow()
+                    || entry.expectedRevisions == null || entry.write != null || entry.loadInFlight))) {
             return; // 等两侧都加载完，由后完成者再触发
         }
         BackpackState bp = entry.state;
@@ -955,218 +982,217 @@ public final class BackpackManager {
     private static void onJoin(ServerPlayer player) {
         Entry entry = getEntry(player.getUUID());
         entry.online = true;
+        bind(player.serverLevel().getServer(), entry);
         send(player, entry);
         sendPendingCard(player);
-        if (!isDatabaseEnabled()) {
-            loadLocal(player, entry);
-            entry.loaded = true;
-            entry.dirty = true;
-            send(player, entry);
+        if (SREConfig.instance().mysqlPlayerSyncEnabled) {
+            if (!entry.loadInFlight && entry.write == null) entry.expectedRevisions = null;
+        } else {
             migrateIfNeeded(player);
-            return;
         }
-        if (entry.loaded && entry.dirty) {
-            return;
-        }
-        reloadFromDatabase(player, entry);
     }
 
-    private static void reloadFromDatabase(ServerPlayer player, Entry entry) {
-        reloadFromDatabase(player, entry, false);
+    private static void bind(MinecraftServer server, Entry entry) {
+        boolean configured = SREConfig.instance().mysqlPlayerSyncEnabled;
+        if (entry.server == server && (!configured || entry.replicaMode)) return;
+        BackpackSavedData storage = BackpackSavedData.get(server);
+        entry.server = server;
+        entry.replicaMode = configured || storage.replicaMetadata(entry.id) != null;
+        if (entry.replicaMode || storage.isUnreadable(entry.id)) {
+            entry.restore(storage, entry.id);
+        } else {
+            String json = storage.get(entry.id);
+            entry.state = json == null ? BackpackState.createDefault() : fromJson(json);
+            entry.updatedAt = entry.state.version;
+            entry.loaded = true;
+        }
     }
 
-    private static void reloadFromDatabase(ServerPlayer player, Entry entry, boolean externalRefresh) {
-        if (!isDatabaseEnabled() || entry.loadInFlight || entry.saveInFlight) {
+    private static boolean canSyncNow() {
+        return SREConfig.instance().mysqlPlayerSyncEnabled && MysqlPlayerDataStore.isAvailable()
+                && !MysqlPlayerDataStore.isConnectionBackoffActive();
+    }
+
+    private static void readRemote(Entry entry) {
+        MinecraftServer server = entry.server;
+        BackpackSavedData storage = BackpackSavedData.get(server);
+        entry.lastReadAt = System.currentTimeMillis();
+        String ackKey;
+        try {
+            ackKey = storage.acknowledgementKey();
+        } catch (UncheckedIOException failure) {
+            SRE.LOGGER.error("Could not open the local backpack journal for {}", entry.id, failure);
             return;
         }
         entry.loadInFlight = true;
-        entry.lastLoadAttemptAt = System.currentTimeMillis();
-        Map<FactionCardType, Integer> beforeRead = new HashMap<>(entry.state.cards);
-        MysqlPlayerDataStore.loadBatchAsync(player.getUUID(), List.of(PART))
-                .whenComplete((records, throwable) -> {
-                    MinecraftServer server = player.getServer();
-                    if (server == null) {
-                        entry.loadInFlight = false;
-                        return;
-                    }
-                    server.execute(() -> {
-                        // Keep saves excluded until the payload AND its baseline are installed.
-                        entry.loadInFlight = false;
-                        if (ENTRIES.get(player.getUUID()) != entry) {
+        MysqlPlayerDataStore.loadBatchAsync(entry.id, List.of(PART, ackKey)).whenComplete((records, failure) ->
+                server.execute(() -> {
+                    if (ENTRIES.get(entry.id) != entry) return;
+                    entry.loadInFlight = false;
+                    if (failure != null) {
+                        if (!MysqlPlayerDataStore.isConnectionFailure(failure)) {
+                            SRE.LOGGER.warn("Failed to read backpack for {}", entry.id, failure);
+                        }
+                    } else {
+                        boolean wasLoaded = entry.loaded;
+                        BackpackState previous = entry.state;
+                        try {
+                            entry.receive(storage, entry.id, records);
+                        } catch (RuntimeException e) {
+                            entry.expectedRevisions = null;
+                            SRE.LOGGER.error("Could not reconcile the cached backpack for {}", entry.id, e);
                             return;
                         }
-                        if (throwable != null) {
-                            SRE.LOGGER.warn("Failed to load backpack part for {}", player.getUUID(), throwable);
-                            return;
-                        }
-                        MysqlPlayerDataStore.SyncRecord record = records.get(PART);
-                        if (record != null && record.payload() != null && !record.payload().isBlank()) {
-                            BackpackState loaded = fromJson(record.payload());
-                            if (externalRefresh) {
-                                // Only the changes made while this clean-cache read was in flight
-                                // are local deltas. Never re-add the old cached balance.
-                                mergeExternalRefresh(entry.state, loaded, beforeRead);
-                            } else {
-                                entry.dirty = false;
+                        ServerPlayer player = server.getPlayerList().getPlayer(entry.id);
+                        if (entry.online && player != null) {
+                            send(player, entry);
+                            if (!wasLoaded || previous.pendingFactionCard != entry.state.pendingFactionCard
+                                    || previous.pendingFactionCardRoleType() != entry.state.pendingFactionCardRoleType()) {
+                                sendPendingCard(player);
                             }
-                            entry.state = loaded;
-                            entry.updatedAt = Math.max(entry.updatedAt, record.updatedAt());
+                            migrateIfNeeded(player);
                         }
-                        entry.loaded = true;
-                        if (!entry.online) {
-                            // Disconnect during a refresh must not drop its in-flight local deltas.
-                            if (entry.dirty) flushAsync(player, entry);
-                            else ENTRIES.remove(player.getUUID(), entry);
-                            return;
-                        }
-                        send(player, entry);
-                        migrateIfNeeded(player);
-                    });
-                });
-    }
-
-    static void mergeExternalRefresh(BackpackState local, BackpackState loaded,
-            Map<FactionCardType, Integer> beforeRead) {
-        for (FactionCardType type : FactionCardType.values()) {
-            if (type == FactionCardType.NONE) continue;
-            int delta = local.cards.getOrDefault(type, 0) - beforeRead.getOrDefault(type, 0);
-            loaded.cards.put(type, Math.max(0, loaded.cards.getOrDefault(type, 0) + delta));
-            long used = local.lastUsedAt(type);
-            if (used > loaded.lastUsedAt(type)) loaded.markUsed(type, used);
-        }
-        loaded.migrated |= local.migrated;
+                    }
+                    releaseIfIdle(entry);
+                }));
     }
 
     private static void onDisconnect(ServerPlayer player) {
         Entry entry = ENTRIES.get(player.getUUID());
         if (entry != null) {
             entry.online = false;
-            if (!isDatabaseEnabled()) {
-                saveLocal(player, entry);
-                ENTRIES.remove(player.getUUID(), entry);
-                return;
-            }
-            // An in-flight read first merges local deltas, then flushes them.
-            // An in-flight save's completion also retains any newer dirty state.
-            if (!entry.loadInFlight && !entry.saveInFlight) {
-                if (entry.dirty) flushAsync(player, entry);
-                else ENTRIES.remove(player.getUUID(), entry);
-            }
+            releaseIfIdle(entry);
+        }
+    }
+
+    private static void releaseIfIdle(Entry entry) {
+        if (!entry.online && !entry.dirty && !entry.loadInFlight && entry.write == null) {
+            ENTRIES.remove(entry.id, entry);
         }
     }
 
     private static void tick(MinecraftServer server) {
         long now = System.currentTimeMillis();
-        ServerPlayer refreshPlayer = null;
-        Entry refreshCandidate = null;
-        for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-            Entry entry = ENTRIES.get(player.getUUID());
-            if (entry == null || !entry.online || entry.saveInFlight || entry.loadInFlight) continue;
-            if (!entry.loaded && now - entry.lastLoadAttemptAt >= FLUSH_INTERVAL_MS) {
-                reloadFromDatabase(player, entry);
-                continue;
+        if (now < nextSyncAt) return;
+        nextSyncAt = now + 1_000L;
+        if (!SREConfig.instance().mysqlPlayerSyncEnabled) {
+            pendingRestored = false;
+            for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+                migrateWhenDue(player, getEntry(player.getUUID()), now);
             }
-            if (entry.loaded && now - entry.lastMigrationAttemptAt >= FLUSH_INTERVAL_MS) {
-                migrateIfNeeded(player);
-            }
-            if (entry.dirty) {
-                if (now - entry.lastFlushAt >= FLUSH_INTERVAL_MS) flushAsync(player, entry);
-            } else if (entry.loaded && isDatabaseEnabled()
-                    && now >= nextExternalRefreshAt
-                    && now - entry.lastExternalRefreshAt >= EXTERNAL_REFRESH_INTERVAL_MS
-                    && (externalRefreshEntry == null || !externalRefreshEntry.loadInFlight)) {
-                // Oldest first: a fixed player-list order must not starve larger servers.
-                if (refreshCandidate == null || entry.lastExternalRefreshAt < refreshCandidate.lastExternalRefreshAt) {
-                    refreshPlayer = player;
-                    refreshCandidate = entry;
-                }
-            }
-        }
-        if (refreshCandidate != null) {
-            // Single server-wide lane: <=1 SELECT/second, <=1 in flight.
-            nextExternalRefreshAt = now + 1_000L;
-            refreshCandidate.lastExternalRefreshAt = now;
-            externalRefreshEntry = refreshCandidate;
-            reloadFromDatabase(refreshPlayer, refreshCandidate, true);
-        }
-    }
-
-    private static void flushAsync(ServerPlayer player, Entry entry) {
-        if (!isDatabaseEnabled() || !entry.loaded || entry.loadInFlight || entry.saveInFlight) {
             return;
         }
-        entry.saveInFlight = true;
-        entry.dirty = false;
-        entry.lastFlushAt = System.currentTimeMillis();
-        long updatedAt = Math.max(1L, entry.updatedAt);
-        MysqlPlayerDataStore.saveBatchAsync(player.getUUID(), Map.of(PART, toJson(entry.state, updatedAt)), updatedAt)
-                .whenComplete((success, throwable) -> {
-                    MinecraftServer server = player.getServer();
-                    if (server == null) { entry.saveInFlight = false; return; }
-                    server.execute(() -> {
-                        entry.saveInFlight = false;
-                        if (ENTRIES.get(player.getUUID()) != entry) return;
-                        if (throwable != null || !Boolean.TRUE.equals(success)) {
-                            entry.dirty = true;
-                            if (throwable != null) {
-                                SRE.LOGGER.warn("Failed to save backpack part for {}", player.getUUID(), throwable);
-                            } else {
-                                reloadFromDatabase(player, entry);
-                            }
-                        } else if (!entry.online) {
-                            if (entry.dirty) flushAsync(player, entry);
-                            else ENTRIES.remove(player.getUUID(), entry);
-                        }
-                    });
-                });
+        if (!pendingRestored) {
+            BackpackSavedData storage = BackpackSavedData.get(server);
+            for (UUID id : storage.pendingPlayers()) bind(server, getEntry(id));
+            for (ServerPlayer player : server.getPlayerList().getPlayers()) bind(server, getEntry(player.getUUID()));
+            pendingRestored = true;
+        }
+        if (!MysqlPlayerDataStore.isAvailable()) MysqlPlayerDataStore.tryReconnect();
+        if (!canSyncNow()) return;
+
+        // One read at a time; the oldest due entry wins, including disconnected players.
+        Entry candidate = null;
+        boolean reading = false;
+        for (Entry entry : ENTRIES.values()) {
+            if (entry.server != server || entry.blocked || entry.write != null) continue;
+            if (entry.loadInFlight) {
+                reading = true;
+                continue;
+            }
+            if (entry.expectedRevisions != null && entry.dirty) {
+                if (now - entry.lastFlushAt >= FLUSH_INTERVAL_MS) startWrite(entry);
+                continue;
+            }
+            if (!entry.online && !entry.dirty) continue;
+            if (entry.online) {
+                ServerPlayer player = server.getPlayerList().getPlayer(entry.id);
+                if (player != null) migrateWhenDue(player, entry, now);
+                if (entry.expectedRevisions != null && (entry.dirty || entry.write != null)) continue;
+            }
+            long interval = entry.expectedRevisions == null ? FLUSH_INTERVAL_MS : EXTERNAL_REFRESH_INTERVAL_MS;
+            if (now - entry.lastReadAt >= interval && (candidate == null || entry.lastReadAt < candidate.lastReadAt)) {
+                candidate = entry;
+            }
+        }
+        if (!reading && candidate != null) readRemote(candidate);
     }
 
-    private static void flushAllBlocking(MinecraftServer server) {
-        for (UUID playerUuid : List.copyOf(ENTRIES.keySet())) {
-            flushBlocking(playerUuid);
+    private static void migrateWhenDue(ServerPlayer player, Entry entry, long now) {
+        if (entry.loaded && now - entry.lastMigrationAttemptAt >= FLUSH_INTERVAL_MS) migrateIfNeeded(player);
+    }
+
+    private static CompletableFuture<Boolean> startWrite(Entry entry) {
+        BackpackSavedData storage = BackpackSavedData.get(entry.server);
+        entry.lastFlushAt = System.currentTimeMillis();
+        try {
+            Map<String, String> payloads = entry.prepareWrite(storage, entry.id);
+            CompletableFuture<Boolean> write = MysqlPlayerDataStore.saveBatchAsyncWithConflictResult(
+                    entry.id, payloads, Math.max(1L, entry.updatedAt), entry.expectedRevisions);
+            entry.write = write;
+            write.whenComplete((success, failure) ->
+                    entry.server.execute(() -> finishWrite(entry, write, success, failure)));
+            return write;
+        } catch (UncheckedIOException e) {
+            SRE.LOGGER.error("Could not persist the pending backpack write for {}", entry.id, e);
+            return null;
         }
+    }
+
+    private static void finishWrite(Entry entry, CompletableFuture<Boolean> write, Boolean success, Throwable failure) {
+        if (ENTRIES.get(entry.id) != entry || entry.write != write) return;
+        entry.write = null;
+        if (Boolean.TRUE.equals(success)) {
+            try {
+                entry.written(BackpackSavedData.get(entry.server), entry.id);
+            } catch (UncheckedIOException e) {
+                entry.expectedRevisions = null;
+                SRE.LOGGER.error("Could not checkpoint the backpack acknowledgement for {}", entry.id, e);
+            }
+        } else {
+            // A lost COMMIT response may mean the database already applied this token.
+            entry.expectedRevisions = null;
+            if (failure != null && !MysqlPlayerDataStore.isConnectionFailure(failure)) {
+                SRE.LOGGER.warn("Failed to sync backpack for {}", entry.id, failure);
+            }
+        }
+        releaseIfIdle(entry);
+    }
+
+    private static void flushPending(MinecraftServer server) {
+        if (!canSyncNow()) return;
+        for (Entry entry : ENTRIES.values()) {
+            if (entry.server == server && entry.dirty && !entry.loadInFlight
+                    && entry.write == null && entry.expectedRevisions != null) startWrite(entry);
+        }
+        // Pending writes already live on disk. Bound the shutdown wait across all players.
+        MysqlPlayerDataStore.awaitPendingWrites(FLUSH_TIMEOUT_MS);
     }
 
     private static Entry getEntry(UUID uuid) {
-        return ENTRIES.computeIfAbsent(uuid, ignored -> new Entry());
+        return ENTRIES.computeIfAbsent(uuid, Entry::new);
     }
 
     private static void markDirty(ServerPlayer player, Entry entry) {
-        entry.updatedAt = Math.max(System.currentTimeMillis(), entry.updatedAt + 1L);
-        entry.state.version = entry.updatedAt;
-        entry.dirty = true;
-        saveLocal(player, entry);
+        BackpackSavedData storage = BackpackSavedData.get(player.serverLevel().getServer());
+        if (entry.replicaMode) {
+            entry.changed(storage, entry.id);
+        } else {
+            entry.updatedAt = Math.max(System.currentTimeMillis(), entry.updatedAt + 1L);
+            storage.put(entry.id, toJson(entry.state, entry.updatedAt));
+        }
         send(player, entry);
     }
 
-    private static void loadLocal(ServerPlayer player, Entry entry) {
-        MinecraftServer server = player.getServer();
-        if (server == null) {
-            return;
-        }
-        String json = BackpackSavedData.get(server).get(player.getUUID());
-        if (json == null || json.isBlank()) {
-            return;
-        }
-        entry.state = fromJson(json);
-        entry.updatedAt = Math.max(entry.updatedAt, entry.state.version);
-    }
-
-    private static void saveLocal(ServerPlayer player, Entry entry) {
-        MinecraftServer server = player.getServer();
-        if (server != null) {
-            BackpackSavedData.get(server).put(player.getUUID(), toJson(entry.state, entry.updatedAt));
-        }
-    }
-
     private static void send(ServerPlayer player, Entry entry) {
-        ServerPlayNetworking.send(player,
-                new PlayerDataPartSyncPayload(player.getUUID(), PART, toJson(entry.state, entry.updatedAt),
-                        entry.updatedAt));
+        String snapshot = snapshotIfLoaded(entry.state, entry.updatedAt, entry.loaded);
+        if (snapshot != null) {
+            ServerPlayNetworking.send(player, new PlayerDataPartSyncPayload(player.getUUID(), PART, snapshot, entry.updatedAt));
+        }
     }
 
-    private static boolean isDatabaseEnabled() {
-        return SREConfig.instance().mysqlPlayerSyncEnabled && MysqlPlayerDataStore.isAvailable();
+    static String snapshotIfLoaded(BackpackState state, long updatedAt, boolean loaded) {
+        return loaded ? toJson(state, updatedAt) : null;
     }
 
     private static BackpackState fromJson(String json) {
@@ -1183,17 +1209,19 @@ public final class BackpackManager {
         return GSON.toJson(state.normalized());
     }
 
-    private static final class Entry {
-        private BackpackState state = BackpackState.createDefault();
-        private volatile boolean online;
-        private volatile boolean dirty;
-        private volatile boolean loaded;
-        private volatile boolean loadInFlight;
-        private volatile boolean saveInFlight;
-        private volatile long updatedAt;
-        private volatile long lastFlushAt;
-        private volatile long lastLoadAttemptAt;
-        private long lastMigrationAttemptAt;
-        private long lastExternalRefreshAt;
+    private static final class Entry extends BackpackCacheEntry {
+        final UUID id;
+        MinecraftServer server;
+        boolean replicaMode;
+        boolean online;
+        boolean loadInFlight;
+        CompletableFuture<Boolean> write;
+        long lastFlushAt;
+        long lastReadAt;
+        long lastMigrationAttemptAt;
+
+        Entry(UUID id) {
+            this.id = id;
+        }
     }
 }

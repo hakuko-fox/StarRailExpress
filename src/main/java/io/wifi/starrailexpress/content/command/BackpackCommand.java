@@ -114,7 +114,8 @@ public final class BackpackCommand {
             switch (op) {
                 case ADD -> add(player, spec, count);
                 case REMOVE -> add(player, spec, -count);
-                case SET -> add(player, spec, count - getCount(player, spec));
+                case SET -> BackpackManager.setCardCount(player,
+                        spec.roleChoice() ? FactionCardType.NONE : spec.factionType(), count);
             }
             affected++;
             last = player;

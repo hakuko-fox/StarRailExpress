@@ -107,6 +107,24 @@ class ClientPlayerDataCacheTest {
     }
 
     @Test
+    void onlyAValidBackpackSnapshotMarksThePlayerReady() {
+        assertNull(ClientPlayerDataCache.backpackIfLoaded(null));
+        assertNull(ClientPlayerDataCache.backpackIfLoaded(player));
+        assertEquals(0, ClientPlayerDataCache.backpack(player).vtuberCoins);
+        ClientPlayerDataCache.update(player, "economy", "{}", 1);
+        ClientPlayerDataCache.update(UUID.randomUUID(), "backpack", "{}", 1);
+        ClientPlayerDataCache.update(player, "backpack", "null", 2);
+        assertNull(ClientPlayerDataCache.backpackIfLoaded(player));
+
+        ClientPlayerDataCache.update(player, "backpack", "{}", 3);
+        assertEquals(0, ClientPlayerDataCache.backpackIfLoaded(player).vtuberCoins);
+        ClientPlayerDataCache.update(player, "backpack", "{\"vtuberCoins\":42}", 4);
+        assertEquals(42, ClientPlayerDataCache.backpackIfLoaded(player).vtuberCoins);
+        ClientPlayerDataCache.clear();
+        assertNull(ClientPlayerDataCache.backpackIfLoaded(player));
+    }
+
+    @Test
     void rejectedUpdateInputsLeaveExistingSnapshotUntouched() {
         ClientPlayerDataCache.update(player, "economy", ECONOMY, 1);
         ClientPlayerDataCache.update(null, "economy", "{}", 2);

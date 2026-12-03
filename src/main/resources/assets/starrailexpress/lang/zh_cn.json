@@ -5260,6 +5260,7 @@
   "screen.sre.vtuber_store.page": "第 %s/%s 页",
   "message.sre.vtuber_store.game_running": "游戏进行期间无法使用 Vtuber 商店。",
   "message.sre.vtuber_store.not_loaded": "你的跨局背包数据仍在加载。",
+  "message.sre.vtuber_store.not_saved": "无法保存这笔交易，请重试。",
   "message.sre.vtuber_store.unavailable": "此商品目前不可购买。",
   "message.sre.vtuber_store.already_owned": "你已拥有此皮肤。",
   "message.sre.vtuber_store.insufficient": "Vtuber Coin 不足，或交易无法完成。",

@@ -53,6 +53,8 @@ public final class MysqlPlayerDataStore {
     private static volatile HikariDataSource dataSource;
     private static volatile String tableName = "sre_player_sync_data";
     private static volatile long fastFailUntil = 0L;
+    private static PoolTarget reconnectTarget;
+    private static boolean openingPool;
     private static final Set<CompletableFuture<Boolean>> PENDING_WRITES = ConcurrentHashMap.newKeySet();
     private static final Map<UUID, CompletableFuture<Boolean>> BATCH_UPLOADS = new ConcurrentHashMap<>();
     private static final Map<RecordKey, Long> KNOWN_REVISIONS = new ConcurrentHashMap<>();
@@ -70,6 +72,8 @@ public final class MysqlPlayerDataStore {
     private record RecordKey(UUID playerUuid, String dataKey) {
     }
 
+    private record PoolTarget(HikariConfig config, String table) {}
+
     public static synchronized void initializeFromConfig() {
         shutdownDataSource();
         fastFailUntil = 0L;
@@ -79,7 +83,12 @@ public final class MysqlPlayerDataStore {
         logger.info("MySQL 玩家数据同步已启用，数据库初始化中...");
 
         tableName = sanitizeTablePrefix(SREConfig.instance().mysqlSyncTablePrefix) + "player_sync_data";
+        reconnectTarget = new PoolTarget(createPoolConfig(), tableName);
+        openingPool = true;
+        openPool(reconnectTarget);
+    }
 
+    static HikariConfig createPoolConfig() {
         HikariConfig hikariConfig = new HikariConfig();
         hikariConfig.setJdbcUrl(buildJdbcUrl());
         hikariConfig.setUsername(SREConfig.instance().mysqlSyncUsername);
@@ -96,25 +105,53 @@ public final class MysqlPlayerDataStore {
         hikariConfig.addDataSourceProperty("prepStmtCacheSqlLimit", "2048");
         hikariConfig.addDataSourceProperty("useServerPrepStmts", "true");
         hikariConfig.addDataSourceProperty("rewriteBatchedStatements", "true");
+        // A conditional ON DUPLICATE KEY UPDATE that does nothing must report zero rows.
+        hikariConfig.addDataSourceProperty("useAffectedRows", "true");
+        hikariConfig.addDataSourceProperty("compensateOnDuplicateKeyUpdateCounts", "false");
+        return hikariConfig;
+    }
 
+    /** 首次启动未建池时由服务器 tick 调用；已有连接池自行管理重连。 */
+    public static synchronized void tryReconnect() {
+        if (reconnectTarget == null || dataSource != null || openingPool || isConnectionBackoffActive()) {
+            return;
+        }
+        openingPool = true;
+        PoolTarget target = reconnectTarget;
+        EXECUTOR.execute(() -> openPool(target));
+    }
+
+    private static void openPool(PoolTarget target) {
         HikariDataSource candidate = null;
         try {
-            candidate = new HikariDataSource(hikariConfig);
+            candidate = new HikariDataSource(target.config());
             try (Connection connection = candidate.getConnection()) {
-                ensureSchema(connection);
+                ensureSchema(connection, target.table());
             }
-            dataSource = candidate;
-            logger.info("MySQL 玩家数据同步已连接到 {}:{}/{}，表 {} 已就绪。",
-                    SREConfig.instance().mysqlSyncHost,
-                    SREConfig.instance().mysqlSyncPort,
-                    SREConfig.instance().mysqlSyncDatabase,
-                    tableName);
+            synchronized (MysqlPlayerDataStore.class) {
+                if (reconnectTarget != target) return;
+                dataSource = candidate;
+                candidate = null;
+                clearFastFail();
+                logger.info("MySQL 玩家数据同步已连接到 {}:{}/{}，表 {} 已就绪。",
+                        SREConfig.instance().mysqlSyncHost, SREConfig.instance().mysqlSyncPort,
+                        SREConfig.instance().mysqlSyncDatabase, target.table());
+            }
         } catch (Exception exception) {
-            if (candidate != null) {
-                candidate.close();
+            synchronized (MysqlPlayerDataStore.class) {
+                if (reconnectTarget == target) {
+                    fastFailUntil = System.currentTimeMillis() + FAST_FAIL_BACKOFF_MS;
+                    logger.warn("MySQL 玩家数据同步暂不可用，将在 {} 秒后重试。", FAST_FAIL_BACKOFF_MS / 1000, exception);
+                }
             }
-            dataSource = null;
-            logger.error("初始化 MySQL 玩家数据同步失败，已禁用数据库同步，服务器会继续启动。", exception);
+        } finally {
+            try {
+                if (candidate != null) candidate.close();
+            } finally {
+                synchronized (MysqlPlayerDataStore.class) {
+                    if (reconnectTarget == target) openingPool = false;
+                }
+            }
         }
     }
 
@@ -178,12 +215,13 @@ public final class MysqlPlayerDataStore {
         if (playerUuid == null || normalizedKeys.isEmpty()) {
             return CompletableFuture.completedFuture(Map.of());
         }
-        if (dataSource == null) {
+        HikariDataSource source = dataSource;
+        if (source == null) {
             // 数据库不可用时显式失败，避免调用方把“没有数据”与“数据库不可用”混为一谈而误清空玩家数据。
             return CompletableFuture.failedFuture(
-                    new SQLException("MySQL player data store is not available"));
+                    unavailable());
         }
-        return CompletableFuture.supplyAsync(() -> loadBatch(playerUuid, normalizedKeys), EXECUTOR);
+        return CompletableFuture.supplyAsync(() -> loadBatch(source, playerUuid, normalizedKeys), EXECUTOR);
     }
 
     public static CompletableFuture<Boolean> saveBatchAsync(UUID playerUuid, Map<String, String> payloads,
@@ -205,6 +243,21 @@ public final class MysqlPlayerDataStore {
         return saveBatchAsync(playerUuid, payloads, updatedAt, false, Map.copyOf(expectedRevisions));
     }
 
+    /** 成功提交返回 true，只有版本冲突返回 false。连接异常（含提交结果未知）由 future 抛出。 */
+    public static CompletableFuture<Boolean> saveBatchAsyncWithConflictResult(UUID playerUuid,
+            Map<String, String> payloads, long updatedAt, Map<String, Long> expectedRevisions) {
+        if (expectedRevisions == null || payloads == null || !expectedRevisions.keySet().containsAll(payloads.keySet())
+                || expectedRevisions.values().stream().anyMatch(value -> value == null || value < 0)) {
+            return CompletableFuture.failedFuture(new IllegalArgumentException("Missing or invalid expected revisions"));
+        }
+        return enqueueSave(playerUuid, payloads, updatedAt, false, Map.copyOf(expectedRevisions), true);
+    }
+
+    public static CompletableFuture<Boolean> saveBatchAsyncWithConflictResult(UUID playerUuid,
+            Map<String, String> payloads, long updatedAt) {
+        return enqueueSave(playerUuid, payloads, updatedAt, false, null, true);
+    }
+
     public static CompletableFuture<Boolean> saveBatchForceAsync(UUID playerUuid, Map<String, String> payloads,
             long updatedAt) {
         return saveBatchAsync(playerUuid, payloads, updatedAt, true, null);
@@ -212,15 +265,34 @@ public final class MysqlPlayerDataStore {
 
     private static CompletableFuture<Boolean> saveBatchAsync(UUID playerUuid, Map<String, String> payloads,
             long updatedAt, boolean force, Map<String, Long> expectedRevisions) {
+        return enqueueSave(playerUuid, payloads, updatedAt, force, expectedRevisions, false);
+    }
+
+    private static CompletableFuture<Boolean> enqueueSave(UUID playerUuid, Map<String, String> payloads,
+            long updatedAt, boolean force, Map<String, Long> expectedRevisions, boolean reportSqlFailure) {
         Map<String, String> normalizedPayloads = normalizePayloads(payloads);
-        if (playerUuid == null || normalizedPayloads.isEmpty() || dataSource == null) {
-            return CompletableFuture.completedFuture(false);
+        if (playerUuid == null || normalizedPayloads.isEmpty()
+                || (reportSqlFailure && normalizedPayloads.size() != payloads.size())) {
+            return reportSqlFailure ? CompletableFuture.failedFuture(new IllegalArgumentException("Invalid player payloads"))
+                    : CompletableFuture.completedFuture(false);
+        }
+        HikariDataSource source = dataSource;
+        if (source == null) {
+            return reportSqlFailure ? CompletableFuture.failedFuture(unavailable()) : CompletableFuture.completedFuture(false);
         }
         // 始终异步执行，包括停服阶段；同一玩家串行，避免最后快照被较早写入反超。
         CompletableFuture<Boolean> next = BATCH_UPLOADS.compute(playerUuid, (uuid, previous) -> {
             CompletableFuture<?> ready = previous == null ? CompletableFuture.completedFuture(null)
                     : previous.handle((result, failure) -> null);
-            return ready.thenApplyAsync(ignored -> saveBatch(uuid, normalizedPayloads, updatedAt, force, expectedRevisions), EXECUTOR);
+            return ready.thenApplyAsync(ignored -> {
+                try {
+                    if (dataSource != source) throw unavailable();
+                    return saveBatch(source, uuid, normalizedPayloads, updatedAt, force, expectedRevisions);
+                } catch (SQLException exception) {
+                    if (reportSqlFailure) throw new CompletionException(exception);
+                    return false;
+                }
+            }, EXECUTOR);
         });
         next.whenComplete((result, failure) -> BATCH_UPLOADS.remove(playerUuid, next));
         return trackWrite(next);
@@ -264,7 +336,7 @@ public final class MysqlPlayerDataStore {
 
     private static boolean saveEquippedSkins(UUID playerUuid, String equippedJson, long updatedAt) {
         HikariDataSource source = dataSource;
-        if (source == null || isFastFailActive()) {
+        if (source == null || isConnectionBackoffActive()) {
             return false;
         }
         // JSON_SET 在数据库持有行锁时只替换 equipped，网站同时发奖也不会被本地旧快照覆盖。
@@ -309,7 +381,7 @@ public final class MysqlPlayerDataStore {
 
     private static boolean saveBatchBlocking(UUID playerUuid, Map<String, String> payloads, long updatedAt,
             long timeoutMs, boolean force) {
-        if (isFastFailActive()) {
+        if (isConnectionBackoffActive()) {
             return false;
         }
         try {
@@ -321,10 +393,9 @@ public final class MysqlPlayerDataStore {
         }
     }
 
-    private static Map<String, SyncRecord> loadBatch(UUID playerUuid, List<String> dataKeys) {
-        HikariDataSource source = dataSource;
-        if (source == null) {
-            return Map.of();
+    private static Map<String, SyncRecord> loadBatch(HikariDataSource source, UUID playerUuid, List<String> dataKeys) {
+        if (dataSource != source) {
+            throw new CompletionException(unavailable());
         }
         throwIfFastFailActive();
 
@@ -378,12 +449,9 @@ public final class MysqlPlayerDataStore {
         return records;
     }
 
-    private static boolean saveBatch(UUID playerUuid, Map<String, String> payloads, long updatedAt, boolean force,
-            Map<String, Long> expectedRevisions) {
-        HikariDataSource source = dataSource;
-        if (source == null || isFastFailActive()) {
-            return false;
-        }
+    private static boolean saveBatch(HikariDataSource source, UUID playerUuid, Map<String, String> payloads,
+            long updatedAt, boolean force, Map<String, Long> expectedRevisions) throws SQLException {
+        if (isConnectionBackoffActive()) throw paused();
 
         String sql = "INSERT INTO " + tableName
                 + " (player_uuid, data_key, payload_json, updated_at, record_version, created_at, updated_by) "
@@ -429,8 +497,10 @@ public final class MysqlPlayerDataStore {
                             .param(entry.getValue())
                             .param(GAME_SERVER_WRITER)
                             .numbers(10);
-                    if (changedRows == 0) {
-                        rollbackQuietly(connection, playerUuid);
+                    // With useAffectedRows=true, 1 is an insert, 2 an update and 0 a rejected update.
+                    // An insert cannot satisfy a CAS that expected an existing positive revision.
+                    if (changedRows == 0 || (changedRows == 1 && expectedRevision > 0)) {
+                        connection.rollback();
                         if (expectedRevision == PRESERVE_REVISION) {
                             logger.warn(
                                     "跳过玩家 {} 的 MySQL 同步写入 {}：数据库基线版本未知，为防数据归零不覆盖已有记录，等待重新拉取后合并。",
@@ -453,7 +523,7 @@ public final class MysqlPlayerDataStore {
         } catch (SQLException exception) {
             rollbackQuietly(connection, playerUuid);
             handleSqlFailure("写入", playerUuid, exception);
-            return false;
+            throw exception;
         } finally {
             closeQuietly(connection);
         }
@@ -552,15 +622,20 @@ public final class MysqlPlayerDataStore {
         }
     }
 
-    private static boolean isFastFailActive() {
+    public static boolean isConnectionBackoffActive() {
         return System.currentTimeMillis() < fastFailUntil;
     }
 
+    private static SQLTransientConnectionException unavailable() {
+        return new SQLTransientConnectionException("MySQL player data store is not available", "08001");
+    }
+
+    private static SQLTransientConnectionException paused() {
+        return new SQLTransientConnectionException("MySQL sync is temporarily paused after recent connection failures.", "08001");
+    }
+
     private static void throwIfFastFailActive() {
-        if (!isFastFailActive()) {
-            return;
-        }
-        throw new CompletionException(new SQLException("MySQL sync is temporarily paused after recent connection failures."));
+        if (isConnectionBackoffActive()) throw new CompletionException(paused());
     }
 
     private static void clearFastFail() {
@@ -568,10 +643,17 @@ public final class MysqlPlayerDataStore {
     }
 
     private static void handleSqlFailure(String operation, UUID playerUuid, SQLException exception) {
-        if (shouldFastFail(exception)) {
+        if (isConnectionFailure(exception)) {
             fastFailUntil = System.currentTimeMillis() + FAST_FAIL_BACKOFF_MS;
         }
         logger.warn("{}玩家 {} 的 MySQL 同步数据失败。", operation, playerUuid, exception);
+    }
+
+    public static boolean isConnectionFailure(Throwable failure) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof SQLException sql && shouldFastFail(sql)) return true;
+        }
+        return false;
     }
 
     private static boolean shouldFastFail(SQLException exception) {
@@ -627,7 +709,7 @@ public final class MysqlPlayerDataStore {
                 + "&socketTimeout=" + getSocketTimeoutMs();
     }
 
-    private static void ensureSchema(Connection connection) throws SQLException {
+    private static void ensureSchema(Connection connection, String tableName) throws SQLException {
         String ddl = "CREATE TABLE IF NOT EXISTS " + tableName + " ("
                 + "player_uuid CHAR(36) NOT NULL,"
                 + "data_key VARCHAR(64) NOT NULL,"
@@ -647,11 +729,11 @@ public final class MysqlPlayerDataStore {
             statement.execute(ddl);
         }
         tracked.record();
-        ensureColumn(connection, "record_version", "BIGINT NOT NULL DEFAULT 0");
-        ensureColumn(connection, "created_at", "BIGINT NOT NULL DEFAULT 0");
-        ensureColumn(connection, "updated_by", "VARCHAR(64) NOT NULL DEFAULT 'legacy'");
-        ensureIndex(connection, "idx_data_key_updated_at", "data_key, updated_at");
-        ensureIndex(connection, "idx_player_uuid_updated_at", "player_uuid, updated_at");
+        ensureColumn(connection, tableName, "record_version", "BIGINT NOT NULL DEFAULT 0");
+        ensureColumn(connection, tableName, "created_at", "BIGINT NOT NULL DEFAULT 0");
+        ensureColumn(connection, tableName, "updated_by", "VARCHAR(64) NOT NULL DEFAULT 'legacy'");
+        ensureIndex(connection, tableName, "idx_data_key_updated_at", "data_key, updated_at");
+        ensureIndex(connection, tableName, "idx_player_uuid_updated_at", "player_uuid, updated_at");
         try (Statement statement = connection.createStatement()) {
             statement.setQueryTimeout(5);
             statement.executeUpdate("UPDATE " + tableName
@@ -661,8 +743,8 @@ public final class MysqlPlayerDataStore {
         }
     }
 
-    private static void ensureColumn(Connection connection, String columnName, String definition) throws SQLException {
-        if (columnExists(connection, columnName)) {
+    private static void ensureColumn(Connection connection, String tableName, String columnName, String definition) throws SQLException {
+        if (columnExists(connection, tableName, columnName)) {
             return;
         }
         try (Statement statement = connection.createStatement()) {
@@ -671,7 +753,7 @@ public final class MysqlPlayerDataStore {
         }
     }
 
-    private static boolean columnExists(Connection connection, String columnName) throws SQLException {
+    private static boolean columnExists(Connection connection, String tableName, String columnName) throws SQLException {
         String sql = "SELECT 1 FROM information_schema.COLUMNS "
                 + "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ? LIMIT 1";
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
@@ -684,8 +766,8 @@ public final class MysqlPlayerDataStore {
         }
     }
 
-    private static void ensureIndex(Connection connection, String indexName, String columns) throws SQLException {
-        if (indexExists(connection, indexName)) {
+    private static void ensureIndex(Connection connection, String tableName, String indexName, String columns) throws SQLException {
+        if (indexExists(connection, tableName, indexName)) {
             return;
         }
         try (Statement statement = connection.createStatement()) {
@@ -694,7 +776,7 @@ public final class MysqlPlayerDataStore {
         }
     }
 
-    private static boolean indexExists(Connection connection, String indexName) throws SQLException {
+    private static boolean indexExists(Connection connection, String tableName, String indexName) throws SQLException {
         String sql = "SELECT 1 FROM information_schema.STATISTICS "
                 + "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ? LIMIT 1";
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
@@ -708,6 +790,8 @@ public final class MysqlPlayerDataStore {
     }
 
     private static synchronized void shutdownDataSource() {
+        reconnectTarget = null;
+        openingPool = false;
         HikariDataSource source = dataSource;
         dataSource = null;
         fastFailUntil = 0L;

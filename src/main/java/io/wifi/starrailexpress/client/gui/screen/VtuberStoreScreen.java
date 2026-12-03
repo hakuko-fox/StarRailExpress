@@ -32,10 +32,9 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
 import java.util.List;
+import java.util.function.Supplier;
 
 public final class VtuberStoreScreen extends Screen {
-    private static final int VISIBLE_ROWS = 2;
-    private static final int GRID_COLUMNS = 3;
     private static final int GRID_GAP = 6;
     private static final int ACCENT = 0xFFD4AF37;
     private static final int BORDER = 0xFF72571D;
@@ -44,6 +43,7 @@ public final class VtuberStoreScreen extends Screen {
     private static final int TEXT_OWNED = 0xFF8DFFA2;
 
     private final Screen parent;
+    private final Supplier<BackpackState> backpackSnapshot;
     private Category category = Category.KNIFE;
     private int scrollRow;
     private String selectedProductId;
@@ -58,8 +58,17 @@ public final class VtuberStoreScreen extends Screen {
     private int dialogCardCount = -1;
 
     public VtuberStoreScreen(Screen parent) {
+        this(parent, () -> {
+            Minecraft client = Minecraft.getInstance();
+            return client == null || client.player == null ? null
+                    : ClientPlayerDataCache.backpackIfLoaded(client.player.getUUID());
+        });
+    }
+
+    VtuberStoreScreen(Screen parent, Supplier<BackpackState> backpackSnapshot) {
         super(Component.translatable("screen.sre.vtuber_store.title"));
         this.parent = parent;
+        this.backpackSnapshot = backpackSnapshot;
     }
 
     @Override
@@ -101,12 +110,13 @@ public final class VtuberStoreScreen extends Screen {
         graphics.renderOutline(l.panelX, l.panelY, l.panelWidth, l.panelHeight, ACCENT);
         graphics.drawCenteredString(font, title, width / 2, l.panelY + 10, TEXT_PRIMARY);
 
-        BackpackState backpack = backpack();
-        graphics.drawString(font, Component.translatable("screen.sre.vtuber_store.balance", backpack.vtuberCoins),
-                l.leftX, l.panelY + 30, TEXT_SECONDARY, true);
+        BackpackState backpack = backpackSnapshot.get();
+        Component balance = backpack == null ? Component.translatable("message.sre.vtuber_store.not_loaded")
+                : Component.translatable("screen.sre.vtuber_store.balance", backpack.vtuberCoins);
+        graphics.drawString(font, balance, l.leftX, l.panelY + 30, TEXT_SECONDARY, true);
 
         List<VtuberStoreManager.CatalogEntry> products = filteredProducts();
-        scrollRow = Math.min(scrollRow, maxScrollRow(products));
+        scrollRow = Math.min(scrollRow, l.maxScrollRow(products.size()));
         ensureSelection();
         if (category == Category.INFO) {
             renderInfoPanel(graphics, l);
@@ -114,9 +124,9 @@ public final class VtuberStoreScreen extends Screen {
             renderProductGrid(graphics, l, products, mouseX, mouseY, backpack);
             renderPreview(graphics, l, selectedProduct(), backpack, mouseX, mouseY);
         }
-        refreshButtons();
+        refreshButtons(backpack);
         super.render(graphics, mouseX, mouseY, partialTick);
-        renderDialog(graphics, mouseX, mouseY, partialTick);
+        renderDialog(graphics, mouseX, mouseY, partialTick, backpack);
     }
 
     private void renderInfoPanel(GuiGraphics graphics, Layout l) {
@@ -126,7 +136,8 @@ public final class VtuberStoreScreen extends Screen {
         graphics.drawCenteredString(font, Component.translatable("screen.sre.vtuber_store.info.title"),
                 l.leftX + panelWidth / 2, l.gridY + 18, TEXT_SECONDARY);
         int textX = l.leftX + 24;
-        int textY = l.gridY + 52;
+        int textY = l.gridY + Math.min(52, l.gridHeight / 3);
+        int lineSpacing = Math.min(24, (l.gridY + l.gridHeight - textY - font.lineHeight - 4) / 4);
         var rewards = ClientVtuberStoreCache.rewards();
         for (int index = 1; index <= 5; index++) {
             Component line = switch (index) {
@@ -137,11 +148,11 @@ public final class VtuberStoreScreen extends Screen {
                 default -> Component.translatable("screen.sre.vtuber_store.info.line" + index);
             };
             graphics.drawString(font, line,
-                    textX, textY + (index - 1) * 24, index == 1 ? TEXT_PRIMARY : 0xFFE8D8B8, true);
+                    textX, textY + (index - 1) * lineSpacing, index == 1 ? TEXT_PRIMARY : 0xFFE8D8B8, true);
         }
     }
 
-    private void renderDialog(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
+    private void renderDialog(GuiGraphics graphics, int mouseX, int mouseY, float partialTick, BackpackState backpack) {
         if (dialogState == DialogState.NONE) {
             return;
         }
@@ -174,8 +185,8 @@ public final class VtuberStoreScreen extends Screen {
                     graphics.drawCenteredString(font,
                             Component.translatable("screen.sre.vtuber_store.confirm.price", product.price()),
                             width / 2, y + 60, TEXT_PRIMARY);
-                    if (isCardProduct(product)) {
-                        int current = cardCount(product, backpack());
+                    if (backpack != null && isCardProduct(product)) {
+                        int current = cardCount(product, backpack);
                         String countKey = "ROLE_CHOICE_CARD".equals(product.kind())
                                 ? "screen.sre.vtuber_store.confirm.role_choice_count"
                                 : "screen.sre.vtuber_store.confirm.card_count";
@@ -208,35 +219,32 @@ public final class VtuberStoreScreen extends Screen {
 
     private void renderProductGrid(GuiGraphics graphics, Layout l, List<VtuberStoreManager.CatalogEntry> products,
             int mouseX, int mouseY, BackpackState backpack) {
-        int start = scrollRow * GRID_COLUMNS;
-        int end = Math.min(products.size(), start + VISIBLE_ROWS * GRID_COLUMNS);
+        int start = scrollRow * l.columns;
+        int end = Math.min(products.size(), start + l.rows * l.columns);
         if (products.isEmpty()) {
             graphics.drawCenteredString(font, Component.translatable("screen.sre.vtuber_store.empty"),
                     l.leftX + l.leftWidth / 2, l.gridY + l.gridHeight / 2, TEXT_PRIMARY);
             return;
         }
-        int cardWidth = (l.leftWidth - GRID_GAP * (GRID_COLUMNS - 1)) / GRID_COLUMNS;
-        int cardHeight = (l.gridHeight - GRID_GAP) / 2;
         for (int i = start; i < end; i++) {
             int local = i - start;
-            int x = l.leftX + local % GRID_COLUMNS * (cardWidth + GRID_GAP);
-            int y = l.gridY + local / GRID_COLUMNS * (cardHeight + GRID_GAP);
-            renderProductCard(graphics, products.get(i), x, y, cardWidth, cardHeight, mouseX, mouseY, backpack);
+            renderProductCard(graphics, products.get(i), l.cardX(local), l.cardY(local),
+                    l.cardWidth(), l.cardHeight(), mouseX, mouseY, backpack);
         }
         renderScrollbar(graphics, l, products);
     }
 
     private void renderScrollbar(GuiGraphics graphics, Layout l,
             List<VtuberStoreManager.CatalogEntry> products) {
-        int totalRows = Math.max(1, (products.size() + GRID_COLUMNS - 1) / GRID_COLUMNS);
-        if (totalRows <= VISIBLE_ROWS) {
+        int maxScroll = l.maxScrollRow(products.size());
+        if (maxScroll == 0) {
             return;
         }
         int trackX = l.leftX + l.leftWidth - 3;
         graphics.fill(trackX, l.gridY, trackX + 2, l.gridY + l.gridHeight, 0xFF3B2A14);
-        int thumbHeight = Math.max(14, l.gridHeight * VISIBLE_ROWS / totalRows);
+        int thumbHeight = Math.max(14, l.gridHeight * l.rows / (maxScroll + l.rows));
         int travel = l.gridHeight - thumbHeight;
-        int thumbY = l.gridY + travel * scrollRow / Math.max(1, totalRows - VISIBLE_ROWS);
+        int thumbY = l.gridY + travel * scrollRow / maxScroll;
         graphics.fill(trackX, thumbY, trackX + 2, thumbY + thumbHeight, ACCENT);
     }
 
@@ -349,12 +357,12 @@ public final class VtuberStoreScreen extends Screen {
     }
 
     private Component productState(VtuberStoreManager.CatalogEntry product, BackpackState backpack) {
-        if (isCardProduct(product)) {
+        if (backpack != null && isCardProduct(product)) {
             int count = cardCount(product, backpack);
             return Component.translatable("screen.sre.vtuber_store.card_count", count)
                     .append(Component.literal("  ·  " + product.price() + " Vtuber Coin"));
         }
-        return isOwned(product, backpack)
+        return backpack != null && isOwned(product, backpack)
                 ? Component.translatable("screen.sre.vtuber_store.owned")
                 : Component.literal(product.price() + " Vtuber Coin");
     }
@@ -371,6 +379,9 @@ public final class VtuberStoreScreen extends Screen {
     }
 
     private int productStateColor(VtuberStoreManager.CatalogEntry product, BackpackState backpack) {
+        if (backpack == null) {
+            return TEXT_SECONDARY;
+        }
         if (isOwned(product, backpack)) {
             return TEXT_OWNED;
         }
@@ -392,18 +403,14 @@ public final class VtuberStoreScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (button == 0) {
+        if (dialogState == DialogState.NONE && button == 0) {
             Layout l = layout();
             List<VtuberStoreManager.CatalogEntry> products = filteredProducts();
-            int start = scrollRow * GRID_COLUMNS;
-            int end = Math.min(products.size(), start + VISIBLE_ROWS * GRID_COLUMNS);
-            int cardWidth = (l.leftWidth - GRID_GAP * (GRID_COLUMNS - 1)) / GRID_COLUMNS;
-            int cardHeight = (l.gridHeight - GRID_GAP) / 2;
+            int start = scrollRow * l.columns;
+            int end = Math.min(products.size(), start + l.rows * l.columns);
             for (int i = start; i < end; i++) {
                 int local = i - start;
-                int x = l.leftX + local % GRID_COLUMNS * (cardWidth + GRID_GAP);
-                int y = l.gridY + local / GRID_COLUMNS * (cardHeight + GRID_GAP);
-                if (inside(mouseX, mouseY, x, y, cardWidth, cardHeight)) {
+                if (inside(mouseX, mouseY, l.cardX(local), l.cardY(local), l.cardWidth(), l.cardHeight())) {
                     selectedProductId = products.get(i).id();
                     refreshButtons();
                     return true;
@@ -419,7 +426,7 @@ public final class VtuberStoreScreen extends Screen {
         if (dialogState == DialogState.NONE && scrollY != 0.0D
                 && inside(mouseX, mouseY, l.leftX, l.gridY, l.leftWidth, l.gridHeight)) {
             int direction = scrollY > 0.0D ? -1 : 1;
-            scrollRow = Mth.clamp(scrollRow + direction, 0, maxScrollRow(filteredProducts()));
+            scrollRow = Mth.clamp(scrollRow + direction, 0, l.maxScrollRow(filteredProducts().size()));
             return true;
         }
         return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
@@ -444,7 +451,7 @@ public final class VtuberStoreScreen extends Screen {
 
     private void purchaseSelected() {
         VtuberStoreManager.CatalogEntry product = selectedProduct();
-        if (product != null && canBuy(product, backpack())) {
+        if (product != null && canBuy(product, backpackSnapshot.get())) {
             dialogProductId = product.id();
             dialogState = DialogState.CONFIRM;
             dialogMessageKey = "";
@@ -454,7 +461,7 @@ public final class VtuberStoreScreen extends Screen {
     }
 
     private void confirmPurchase() {
-        if (dialogState != DialogState.CONFIRM || dialogProductId == null) {
+        if (dialogState != DialogState.CONFIRM || dialogProductId == null || backpackSnapshot.get() == null) {
             return;
         }
         dialogState = DialogState.WAITING;
@@ -489,17 +496,6 @@ public final class VtuberStoreScreen extends Screen {
         if (dialogState != DialogState.WAITING || !payload.productId().equals(dialogProductId)) {
             return;
         }
-        BackpackState state = backpack();
-        state.vtuberCoins = Math.max(0, payload.balance());
-        VtuberStoreManager.CatalogEntry product = dialogProduct();
-        if (payload.success() && product != null && "CARD".equals(product.kind()) && payload.cardCount() >= 0) {
-            state.cards.put(FactionCardType.fromString(product.value()), payload.cardCount());
-        } else if (payload.success() && product != null && "ROLE_CHOICE_CARD".equals(product.kind())
-                && payload.cardCount() >= 0) {
-            state.roleChoiceCards = payload.cardCount();
-        } else if (payload.success() && product != null && "SKIN".equals(product.kind())) {
-            state.purchasedSkins.add(BackpackManager.storeSkinKey(product.subtype(), product.value()));
-        }
         dialogState = payload.success() ? DialogState.SUCCESS : DialogState.FAILURE;
         dialogMessageKey = payload.messageKey();
         dialogCardCount = payload.cardCount();
@@ -515,25 +511,29 @@ public final class VtuberStoreScreen extends Screen {
     }
 
     private void refreshButtons() {
+        refreshButtons(backpackSnapshot.get());
+    }
+
+    private void refreshButtons(BackpackState backpack) {
         if (categoryButtons[0] == null) {
             return;
         }
         for (Category value : Category.values()) {
             categoryButtons[value.ordinal()].active = dialogState == DialogState.NONE && category != value;
         }
-        List<VtuberStoreManager.CatalogEntry> products = filteredProducts();
         VtuberStoreManager.CatalogEntry selected = selectedProduct();
-        buyButton.active = dialogState == DialogState.NONE && selected != null && canBuy(selected, backpack());
+        buyButton.active = dialogState == DialogState.NONE && selected != null && canBuy(selected, backpack);
         backButton.active = dialogState == DialogState.NONE;
         dialogConfirmButton.visible = dialogState == DialogState.CONFIRM
                 || dialogState == DialogState.SUCCESS || dialogState == DialogState.FAILURE;
+        dialogConfirmButton.active = dialogState != DialogState.CONFIRM || backpack != null;
         dialogCancelButton.visible = dialogState == DialogState.CONFIRM;
         dialogConfirmButton.setMessage(Component.translatable(dialogState == DialogState.CONFIRM ? "gui.yes" : "gui.ok"));
         dialogConfirmButton.setX(dialogState == DialogState.CONFIRM ? width / 2 - 104 : width / 2 - 50);
     }
 
     private boolean canBuy(VtuberStoreManager.CatalogEntry product, BackpackState backpack) {
-        return product.enabled() && !isOwned(product, backpack) && backpack.vtuberCoins >= product.price();
+        return backpack != null && product.enabled() && !isOwned(product, backpack) && backpack.vtuberCoins >= product.price();
     }
 
     private boolean isOwned(VtuberStoreManager.CatalogEntry product, BackpackState backpack) {
@@ -548,12 +548,6 @@ public final class VtuberStoreScreen extends Screen {
         boolean economyOwned = minecraft != null && minecraft.player != null
                 && PlayerSkinEconomyManager.isSkinUnlockedForItemType(minecraft.player, product.subtype(), product.value());
         return storeOwned || remoteOwned || economyOwned;
-    }
-
-    private BackpackState backpack() {
-        return minecraft == null || minecraft.player == null
-                ? BackpackState.createDefault()
-                : ClientPlayerDataCache.backpack(minecraft.player.getUUID()).normalized();
     }
 
     private VtuberStoreManager.CatalogEntry selectedProduct() {
@@ -573,8 +567,8 @@ public final class VtuberStoreScreen extends Screen {
     }
 
     private Layout layout() {
-        int panelWidth = Mth.clamp(width - 30, 380, 720);
-        int panelHeight = Mth.clamp(height - 24, 280, 346);
+        int panelWidth = Math.min(width - 30, 720);
+        int panelHeight = Math.min(height - 24, 346);
         int panelX = (width - panelWidth) / 2;
         int panelY = Math.max(8, (height - panelHeight) / 2);
         int leftX = panelX + 12;
@@ -584,13 +578,12 @@ public final class VtuberStoreScreen extends Screen {
         int tabsY = panelY + 46;
         int gridY = panelY + 72;
         int bottomY = panelY + panelHeight - 28;
+        int gridHeight = bottomY - gridY - 8;
+        // Leave room for each product's icon, name and price at larger GUI scales.
+        int columns = Mth.clamp((leftWidth + GRID_GAP) / (72 + GRID_GAP), 1, 3);
+        int rows = gridHeight >= 2 * 76 + GRID_GAP ? 2 : 1;
         return new Layout(panelX, panelY, panelWidth, panelHeight, leftX, leftWidth,
-                leftX + leftWidth + 10, rightWidth, tabsY, gridY, bottomY - gridY - 8, bottomY);
-    }
-
-    private static int maxScrollRow(List<?> products) {
-        int totalRows = (products.size() + GRID_COLUMNS - 1) / GRID_COLUMNS;
-        return Math.max(0, totalRows - VISIBLE_ROWS);
+                leftX + leftWidth + 10, rightWidth, tabsY, gridY, gridHeight, bottomY, columns, rows);
     }
 
     private static boolean inside(double mouseX, double mouseY, int x, int y, int width, int height) {
@@ -616,7 +609,26 @@ public final class VtuberStoreScreen extends Screen {
 
     private record Layout(int panelX, int panelY, int panelWidth, int panelHeight,
             int leftX, int leftWidth, int rightX, int rightWidth,
-            int tabsY, int gridY, int gridHeight, int bottomY) {
+            int tabsY, int gridY, int gridHeight, int bottomY, int columns, int rows) {
+        private int cardWidth() {
+            return (leftWidth - GRID_GAP * (columns - 1)) / columns;
+        }
+
+        private int cardHeight() {
+            return (gridHeight - GRID_GAP * (rows - 1)) / rows;
+        }
+
+        private int cardX(int index) {
+            return leftX + index % columns * (cardWidth() + GRID_GAP);
+        }
+
+        private int cardY(int index) {
+            return gridY + index / columns * (cardHeight() + GRID_GAP);
+        }
+
+        private int maxScrollRow(int productCount) {
+            return Math.max(0, (productCount + columns - 1) / columns - rows);
+        }
     }
 
     private enum Category {

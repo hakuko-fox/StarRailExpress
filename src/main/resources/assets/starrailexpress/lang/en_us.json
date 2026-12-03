@@ -5204,6 +5204,7 @@
   "screen.sre.vtuber_store.page": "Page %s/%s",
   "message.sre.vtuber_store.game_running": "The Vtuber Store cannot be used while a game is running.",
   "message.sre.vtuber_store.not_loaded": "Your persistent backpack is still loading.",
+  "message.sre.vtuber_store.not_saved": "Could not save your purchase. Please try again.",
   "message.sre.vtuber_store.unavailable": "This product is unavailable.",
   "message.sre.vtuber_store.already_owned": "You already own this skin.",
   "message.sre.vtuber_store.insufficient": "Not enough Vtuber Coin, or the purchase could not be completed.",

@@ -58,7 +58,7 @@ class MysqlPlayerDataStoreRevisionTest {
                         if (m.getName().equals("executeUpdate")) {
                             events.add("WRITE");
                             if ((long) bindings.get(7) != databaseRevision[0]) return 0;
-                            databaseRevision[0]++; return 1;
+                            databaseRevision[0]++; return 2;
                         }
                         if (m.getName().equals("executeQuery")) {
                             events.add("READ");
@@ -86,16 +86,15 @@ class MysqlPlayerDataStoreRevisionTest {
         HikariDataSource fake = new HikariDataSource() {
             @Override public Connection getConnection() { return connection; }
         };
-        Method save = MysqlPlayerDataStore.class.getDeclaredMethod("saveBatch", UUID.class, Map.class, long.class, boolean.class, Map.class);
-        save.setAccessible(true);
         try {
             sourceField.set(null, fake);
-            assertEquals(!failCommit, save.invoke(null, uuid, Map.of("backpack", "{\"cards\":{\"KILLER\":0}}"), 1L, false, null));
+            assertEquals(!failCommit, MysqlPlayerDataStore.saveBatchAsync(uuid,
+                    Map.of("backpack", "{\"cards\":{\"KILLER\":0}}"), 1L).join());
             assertTrue(events.indexOf("READ") < events.indexOf("COMMIT"), events.toString());
             assertEquals(failCommit ? 1L : 2L, revisions.get(key));
             if (!failCommit) {
                 assertEquals(12L, databaseRevision[0]);
-                assertEquals(false, save.invoke(null, uuid, Map.of("backpack", "stale"), 2L, false, null));
+                assertFalse(MysqlPlayerDataStore.saveBatchAsync(uuid, Map.of("backpack", "stale"), 2L).join());
                 assertEquals(12L, databaseRevision[0]);
             }
         } finally {

@@ -30,6 +30,8 @@ public final class BackpackState {
     public Map<FactionCardType, Integer> cards = new EnumMap<>(FactionCardType.class);
     /** 跨局 Vtuber Coin。與局內 {@code SREPlayerShopComponent} 金幣完全分離。 */
     public int vtuberCoins;
+    /** 多服离线消费超出余额时，保留差额供后续收入抵扣。 */
+    public long vtuberCoinDebt;
     /** 連續勝場，用於計算 VTuber Coin 連勝加成。 */
     public int vtuberWinStreak;
     /** 連續敗場，用於計算 VTuber Coin 連敗補償。 */
@@ -38,6 +40,8 @@ public final class BackpackState {
     public Set<String> purchasedSkins = new HashSet<>();
     /** 可指定下一局具體職業的自選卡數量。 */
     public int roleChoiceCards;
+    public long roleChoiceCardDebt;
+    public Map<FactionCardType, Long> factionCardDebts = new EnumMap<>(FactionCardType.class);
     /** 已扣除但尚未結算的自選職業 ID；空字串表示沒有預約。 */
     public String pendingRoleId = "";
     /** 已啟用但尚未結算的陣營卡；與 pendingRoleId 互斥。 */
@@ -76,9 +80,25 @@ public final class BackpackState {
         // 钳制负值
         cards.replaceAll((type, count) -> count == null ? 0 : Math.max(0, count));
         vtuberCoins = Math.max(0, vtuberCoins);
+        vtuberCoinDebt = Math.max(0L, vtuberCoinDebt);
+        int repayment = (int) Math.min(vtuberCoinDebt, vtuberCoins);
+        vtuberCoins -= repayment;
+        vtuberCoinDebt -= repayment;
         vtuberWinStreak = Math.max(0, vtuberWinStreak);
         vtuberLossStreak = Math.max(0, vtuberLossStreak);
         roleChoiceCards = Math.max(0, roleChoiceCards);
+        roleChoiceCardDebt = Math.max(0L, roleChoiceCardDebt);
+        int repaidChoiceCards = (int) Math.min(roleChoiceCardDebt, roleChoiceCards);
+        roleChoiceCards -= repaidChoiceCards;
+        roleChoiceCardDebt -= repaidChoiceCards;
+        factionCardDebts = positiveValuesByFaction(factionCardDebts);
+        factionCardDebts.replaceAll((type, debt) -> {
+            int count = cards.getOrDefault(type, 0);
+            int paid = (int) Math.min(debt, count);
+            cards.put(type, count - paid);
+            return debt - paid;
+        });
+        factionCardDebts.values().removeIf(debt -> debt == 0L);
         if (purchasedSkins == null) {
             purchasedSkins = new HashSet<>();
         }
@@ -100,7 +120,7 @@ public final class BackpackState {
         }
         pendingFactionCardPreviousUsedAt = pendingFactionCard == FactionCardType.NONE
                 ? 0L : Math.max(0L, pendingFactionCardPreviousUsedAt);
-        cardLastUsedAt = normalizeLastUsedAt(cardLastUsedAt);
+        cardLastUsedAt = positiveValuesByFaction(cardLastUsedAt);
         return this;
     }
 
@@ -171,9 +191,12 @@ public final class BackpackState {
         }
         this.migrated = other.migrated;
         this.vtuberCoins = other.vtuberCoins;
+        this.vtuberCoinDebt = other.vtuberCoinDebt;
         this.vtuberWinStreak = other.vtuberWinStreak;
         this.vtuberLossStreak = other.vtuberLossStreak;
         this.roleChoiceCards = other.roleChoiceCards;
+        this.roleChoiceCardDebt = other.roleChoiceCardDebt;
+        this.factionCardDebts = other.factionCardDebts;
         this.pendingRoleId = other.pendingRoleId;
         this.pendingFactionCard = other.pendingFactionCard;
         this.pendingFactionCardPreviousUsedAt = other.pendingFactionCardPreviousUsedAt;
@@ -189,7 +212,7 @@ public final class BackpackState {
         normalized();
     }
 
-    private static Map<FactionCardType, Long> normalizeLastUsedAt(Map<FactionCardType, Long> raw) {
+    private static Map<FactionCardType, Long> positiveValuesByFaction(Map<FactionCardType, Long> raw) {
         EnumMap<FactionCardType, Long> used = new EnumMap<>(FactionCardType.class);
         if (raw == null) {
             return used;
@@ -199,9 +222,8 @@ public final class BackpackState {
             if (type == FactionCardType.NONE) {
                 continue;
             }
-            long epoch = toEpoch(entry.getValue());
-            if (epoch > 0L) {
-                used.put(type, epoch);
+            if (entry.getValue() instanceof Number number && number.longValue() > 0L) {
+                used.put(type, number.longValue());
             }
         }
         return used;
@@ -217,10 +239,4 @@ public final class BackpackState {
         return FactionCardType.fromString(String.valueOf(key));
     }
 
-    private static long toEpoch(Object value) {
-        if (value instanceof Number number) {
-            return number.longValue();
-        }
-        return 0L;
-    }
 }

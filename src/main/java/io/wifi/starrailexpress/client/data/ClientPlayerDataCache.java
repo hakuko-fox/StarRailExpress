@@ -87,8 +87,14 @@ public final class ClientPlayerDataCache {
     }
 
     public static BackpackState backpack(UUID playerUuid) {
-        BackpackState state = read(playerUuid, "backpack", BackpackState.class, BackpackState.createDefault());
-        return state == null ? BackpackState.createDefault() : state.normalized();
+        BackpackState state = backpackIfLoaded(playerUuid);
+        return state == null ? BackpackState.createDefault() : state;
+    }
+
+    /** Returns a fresh snapshot, or null while the server has not supplied a valid backpack. */
+    public static BackpackState backpackIfLoaded(UUID playerUuid) {
+        BackpackState state = read(playerUuid, BackpackManager.PART, BackpackState.class, null);
+        return state == null ? null : state.normalized();
     }
 
     /**

@@ -30,6 +30,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
 
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -90,7 +91,6 @@ public final class VtuberStoreManager {
             return;
         }
 
-        boolean purchased;
         if (product.kind() == CatalogProduct.Kind.SKIN) {
             if (!ItemSkinManager.getSkins(product.subtype()).containsKey(product.value())) {
                 fail(player, productId, "message.sre.vtuber_store.unavailable");
@@ -100,11 +100,18 @@ public final class VtuberStoreManager {
                 fail(player, productId, "message.sre.vtuber_store.already_owned");
                 return;
             }
-            purchased = BackpackManager.tryBuyStoreSkin(player, product.subtype(), product.value(), setting.price);
-        } else if (product.kind() == CatalogProduct.Kind.CARD) {
-            purchased = BackpackManager.tryBuyFactionCard(player, product.cardType(), setting.price);
-        } else {
-            purchased = BackpackManager.tryBuyRoleChoiceCard(player, setting.price);
+        }
+        boolean purchased;
+        try {
+            purchased = switch (product.kind()) {
+                case SKIN -> BackpackManager.tryBuyStoreSkin(player, product.subtype(), product.value(), setting.price);
+                case CARD -> BackpackManager.tryBuyFactionCard(player, product.cardType(), setting.price);
+                case ROLE_CHOICE_CARD -> BackpackManager.tryBuyRoleChoiceCard(player, setting.price);
+            };
+        } catch (UncheckedIOException error) {
+            SRE.LOGGER.error("Could not save VTuber Store purchase {} for player {}", productId, player.getUUID(), error);
+            fail(player, productId, "message.sre.vtuber_store.not_saved");
+            return;
         }
 
         if (!purchased) {

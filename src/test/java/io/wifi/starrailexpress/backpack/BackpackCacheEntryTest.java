@@ -1,0 +1,186 @@
+package io.wifi.starrailexpress.backpack;
+
+import com.google.gson.Gson;
+import net.exmo.sre.sync.MysqlPlayerDataStore.SyncRecord;
+import net.minecraft.nbt.CompoundTag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Map;
+import java.util.UUID;
+
+import static io.wifi.starrailexpress.progression.ProgressionState.FactionCardType.KILLER;
+import static org.junit.jupiter.api.Assertions.*;
+
+class BackpackCacheEntryTest {
+    private static final String BACKPACK = "backpack";
+    private static final Gson GSON = new Gson();
+
+    @TempDir
+    Path journal;
+    private final UUID player = UUID.randomUUID();
+
+    @Test
+    void reconcilesTwoOfflinePurchasesAndAWebsiteGrantAfterLostCommitReplyAndRestart() {
+        BackpackSavedData store = open(new CompoundTag());
+        BackpackCacheEntry entry = restore(store);
+        String acknowledgement = store.acknowledgementKey();
+        entry.receive(store, player, Map.of(BACKPACK, record(backpack(40, 0), 7)));
+        assertEquals(Map.of(BACKPACK, 7L, acknowledgement, 0L), entry.expectedRevisions);
+
+        // The database is offline. The live inventory and journal reflect the first purchase immediately.
+        buyCard(entry, store, 8);
+        assertEquals(32, entry.state.vtuberCoins);
+        assertEquals(1, entry.state.cards.get(KILLER));
+        assertTrue(store.pendingPlayers().contains(player));
+
+        store = open(new CompoundTag());
+        entry = restore(store);
+        assertTrue(entry.loaded);
+        assertTrue(entry.dirty);
+        assertEquals(32, entry.state.vtuberCoins);
+        entry.receive(store, player, Map.of(BACKPACK, record(backpack(40, 0), 7)));
+        Map<String, String> submitted = entry.prepareWrite(store, player);
+        assertTrue(entry.dirty);
+        String tokenJson = submitted.get(acknowledgement);
+        assertNotNull(UUID.fromString(GSON.fromJson(tokenJson, String.class)));
+        BackpackState committed = GSON.fromJson(submitted.get(BACKPACK), BackpackState.class);
+        assertEquals(32, committed.vtuberCoins);
+        assertEquals(1, committed.cards.get(KILLER));
+
+        // MySQL committed both keys, but the reply was lost. Another purchase and a website grant follow.
+        buyCard(entry, store, 6);
+        committed.vtuberCoins += 10;
+        Map<String, SyncRecord> afterGrant = Map.of(
+                BACKPACK, record(committed, 9),
+                acknowledgement, new SyncRecord(tokenJson, 800L, 1, "game"));
+
+        store = open(new CompoundTag());
+        entry = restore(store);
+        assertTrue(entry.dirty);
+        assertEquals(26, entry.state.vtuberCoins);
+        entry.receive(store, player, afterGrant);
+        entry.receive(store, player, afterGrant);
+        assertEquals(36, entry.state.vtuberCoins);
+        assertEquals(2, entry.state.cards.get(KILLER));
+        assertEquals(Map.of(BACKPACK, 9L, acknowledgement, 1L), entry.expectedRevisions);
+
+        Map<String, String> second = entry.prepareWrite(store, player);
+        assertNotEquals(tokenJson, second.get(acknowledgement));
+        entry.written(store, player);
+        assertEquals(Map.of(BACKPACK, 10L, acknowledgement, 2L), entry.expectedRevisions);
+        assertFalse(entry.dirty);
+        assertFalse(store.pendingPlayers().contains(player));
+        BackpackCacheEntry clean = restore(open(new CompoundTag()));
+        assertTrue(clean.loaded);
+        assertFalse(clean.dirty);
+        assertEquals(36, clean.state.vtuberCoins);
+        assertEquals(2, clean.state.cards.get(KILLER));
+    }
+
+    @Test
+    void missingRemoteBackpackIsSeededFromLegacyWorldSave() {
+        BackpackSavedData store = open(legacy(20, 2));
+        BackpackCacheEntry entry = restore(store);
+
+        entry.receive(store, player, Map.of());
+        assertTrue(entry.loaded);
+        assertTrue(entry.dirty);
+        assertEquals(20, entry.state.vtuberCoins);
+        assertEquals(2, entry.state.cards.get(KILLER));
+        assertEquals(Map.of(BACKPACK, 0L, store.acknowledgementKey(), 0L), entry.expectedRevisions);
+        BackpackState seed = GSON.fromJson(entry.prepareWrite(store, player).get(BACKPACK), BackpackState.class);
+        assertEquals(20, seed.vtuberCoins);
+        assertEquals(2, seed.cards.get(KILLER));
+    }
+
+    @Test
+    void existingRemoteBackpackSupersedesLegacySnapshotAndPreservesNewLocalPurchase() {
+        BackpackSavedData store = open(legacy(20, 2));
+        BackpackCacheEntry entry = restore(store);
+        assertTrue(entry.loaded);
+        buyCard(entry, store, 5);
+
+        entry.receive(store, player, Map.of(BACKPACK, record(backpack(33, 6), 4)));
+        assertEquals(28, entry.state.vtuberCoins);
+        assertEquals(7, entry.state.cards.get(KILLER));
+        assertTrue(entry.dirty);
+    }
+
+    @Test
+    void firstLoginCanKeepAPendingGrantWithoutReportingAnInventedBalance() {
+        BackpackSavedData store = open(new CompoundTag());
+        BackpackCacheEntry entry = restore(store);
+        assertFalse(entry.loaded);
+        entry.state.cards.merge(KILLER, 1, Integer::sum);
+        entry.changed(store, player);
+
+        store = open(new CompoundTag());
+        entry = restore(store);
+        assertFalse(entry.loaded);
+        entry.receive(store, player, Map.of(BACKPACK, record(backpack(20, 4), 2)));
+        assertTrue(entry.loaded);
+        assertEquals(20, entry.state.vtuberCoins);
+        assertEquals(5, entry.state.cards.get(KILLER));
+        assertTrue(entry.dirty);
+    }
+
+    @Test
+    void failedLocalPurchaseRestoresPreviouslyCommittedInventoryAndDirtyFlag() throws IOException {
+        Path dir = journal.resolve("world");
+        BackpackSavedData store = new BackpackSavedData();
+        store.attach(dir);
+        BackpackCacheEntry entry = restore(store);
+        entry.receive(store, player, Map.of(BACKPACK, record(backpack(12, 1), 5)));
+        Path original = journal.resolve("saved-world");
+        Files.move(dir, original);
+        Files.writeString(dir, "prevent journal writes");
+
+        assertThrows(UncheckedIOException.class, () -> buyCard(entry, store, 5));
+        assertFalse(entry.dirty);
+        assertEquals(12, entry.state.vtuberCoins);
+        assertEquals(1, entry.state.cards.get(KILLER));
+        assertFalse(store.pendingPlayers().contains(player));
+    }
+
+    private void buyCard(BackpackCacheEntry entry, BackpackSavedData store, int price) {
+        entry.state.vtuberCoins -= price;
+        entry.state.cards.merge(KILLER, 1, Integer::sum);
+        entry.changed(store, player);
+    }
+
+    private BackpackSavedData open(CompoundTag world) {
+        BackpackSavedData store = BackpackSavedData.load(world, null);
+        store.attach(journal);
+        return store;
+    }
+
+    private BackpackCacheEntry restore(BackpackSavedData store) {
+        BackpackCacheEntry entry = new BackpackCacheEntry();
+        entry.restore(store, player);
+        return entry;
+    }
+
+    private CompoundTag legacy(int coins, int cards) {
+        CompoundTag players = new CompoundTag();
+        players.putString(player.toString(), "{\"vtuberCoins\":" + coins + ",\"cards\":{\"KILLER\":" + cards + "}}");
+        CompoundTag world = new CompoundTag();
+        world.put("Players", players);
+        return world;
+    }
+
+    private static SyncRecord record(BackpackState state, long revision) {
+        return new SyncRecord(GSON.toJson(state), revision * 100, revision, "website");
+    }
+
+    private static BackpackState backpack(int coins, int cards) {
+        BackpackState state = BackpackState.createDefault();
+        state.vtuberCoins = coins;
+        state.cards.put(KILLER, cards);
+        return state;
+    }
+}
