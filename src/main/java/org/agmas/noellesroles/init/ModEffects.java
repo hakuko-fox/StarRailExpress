@@ -139,6 +139,29 @@ public class ModEffects {
      */
     public static final Holder<MobEffect> TRIPWIRE_SLOW = register("tripwire_slow",
             new SimpleMobEffect(MobEffectCategory.HARMFUL, 0xB41E14));
+    public static final Holder<MobEffect> GABING_SLOW = register("gabing_slow",
+            new SimpleMobEffect(MobEffectCategory.HARMFUL, 0x8FD6FF).addAttributeModifier(
+                    Attributes.MOVEMENT_SPEED, Noellesroles.id("effect.gabing_slow"),
+                    -0.87D, Operation.ADD_MULTIPLIED_TOTAL));
+    public static final Holder<MobEffect> GABING_THAW = register("gabing_thaw",
+            new SimpleMobEffect(MobEffectCategory.HARMFUL, 0x8FD6FF) {
+                @Override
+                public boolean shouldApplyEffectTickThisTick(int duration, int amplifier) {
+                    return duration == 1;
+                }
+
+                @Override
+                public boolean applyEffectTick(LivingEntity entity, int amplifier) {
+                    if (entity instanceof ServerPlayer target
+                            && io.wifi.starrailexpress.cca.SREGameWorldComponent.KEY.get(target.level()).isRunning()
+                            && io.wifi.starrailexpress.game.GameUtils.isPlayerAliveAndSurvival(target)) {
+                        target.addEffect(new MobEffectInstance(GABING_SLOW, 5 * 20, 0));
+                    }
+                    return true;
+                }
+            });
+    public static final Holder<MobEffect> LAOZHANG_HOWL = register("laozhang_howl",
+            new SimpleMobEffect(MobEffectCategory.BENEFICIAL, 0xA94C43));
     public static final Holder<MobEffect> MOVE_BANED = register("move_baned",
             new SimpleMobEffect(MobEffectCategory.HARMFUL, 0xFFFFFF) {
                 @Override
@@ -1075,11 +1098,12 @@ public class ModEffects {
     public static float getVoiceRangeMultiplier(LivingEntity entity) {
         if (entity instanceof net.minecraft.world.entity.player.Player player
                 && io.wifi.starrailexpress.cca.SREGameWorldComponent.KEY.get(player.level()).isRole(player, org.agmas.noellesroles.role.ModRoles.ZIYUAN)) return 1.8F;
+        float howl = org.agmas.noellesroles.role.vtuber.LaozhangRole.voiceRangeMultiplier(entity);
         int amp = getAmplifier(entity, VOICE_RANGE_BOOST);
         if (amp < 0) {
-            return 1f;
+            return howl;
         }
-        return 1f + (amp + 1);
+        return Math.max(howl, 1f + (amp + 1));
     }
 
     public static int getVoiceEchoCount(LivingEntity entity) {

@@ -23,6 +23,8 @@ import org.agmas.noellesroles.role_data.vtuber.VtuberRoleData;
 import org.agmas.noellesroles.utils.RoleUtils;
 
 public class YuzuFenglingRole extends NormalRole {
+    public static final int SLEEP_DEADLINE_TICKS = 100 * 20;
+
     public YuzuFenglingRole(ResourceLocation id, int color, boolean innocent, boolean killer,
             MoodType mood, int sprint, boolean seeTime) {
         super(id, color, innocent, killer, mood, sprint, seeTime);
@@ -77,7 +79,7 @@ public class YuzuFenglingRole extends NormalRole {
             return;
         }
         if (player.isSleeping()) {
-            RoleData.getNullable(VtuberRoleData.class, player).yuzuSleepDeadline = now + 20L * 90L;
+            RoleData.getNullable(VtuberRoleData.class, player).yuzuSleepDeadline = now + SLEEP_DEADLINE_TICKS;
             RoleData.getNullable(VtuberRoleData.class, player).yuzuSleepWeaponBlocked = false;
         } else if (now >= RoleData.getNullable(VtuberRoleData.class, player).yuzuSleepDeadline) {
             player.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 10, 0, false, false, true));

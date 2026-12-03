@@ -63,6 +63,8 @@ public class ModItems {
     public static final Item GHOST_ART_PARASITE = register(new GhostArtItem(GhostArt.PARASITE), "ghost_art_parasite", TOOLS_GROUP);
     public static final Item GHOST_ART_SEIZE = register(new GhostArtItem(GhostArt.SEIZE), "ghost_art_seize", TOOLS_GROUP);
     public static final Item GHOST_WARD_RELIC = register(new GhostWardRelicItem(), "ghost_ward_relic", TOOLS_GROUP);
+    public static final Item YOUXI_CORNFLOWER = register(
+            new org.agmas.noellesroles.role.vtuber.YouxiRole.CornflowerItem(), "youxi_cornflower", TOOLS_GROUP);
 
     public static final Item ANTIDOTE = register(new AntidoteItem((new Item.Properties()).stacksTo(1)), "antidote",
             CONSUMABLES_GROUP);

@@ -269,8 +269,8 @@ public record SniperShootPayload(Action action, int targetOrShooterId, @Nullable
                                 org.agmas.noellesroles.role.ModRoles.HOSHIZORA)) {
                             int misses = ZORA_MISSES.merge(player.getUUID(), 1, Integer::sum);
                             player.displayClientMessage(net.minecraft.network.chat.Component.translatable(
-                                    "message.noellesroles.zora.miss_remaining", Math.max(0, 5 - misses)), true);
-                            if (misses >= 5) {
+                                    "message.noellesroles.zora.miss_remaining", Math.max(0, 10 - misses)), true);
+                            if (misses >= 10) {
                                 GameUtils.killPlayer(player, true, null,
                                         GameConstants.DeathReasons.SNIPER_RIFLE_BACKFIRE);
                             }

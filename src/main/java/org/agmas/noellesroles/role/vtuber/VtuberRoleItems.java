@@ -16,6 +16,10 @@ public final class VtuberRoleItems {
         if (role == ModRoles.YUZU_FENGLING) { YuzuFenglingRole.giveInitialItems(player); return true; }
         if (role == ModRoles.BAIYU) { BaiyuRole.giveInitialItems(player); return true; }
         if (role == ModRoles.AYERS) { AyersRole.giveInitialItems(player); return true; }
+        if (role == ModRoles.YOUXI && player instanceof net.minecraft.server.level.ServerPlayer owner) {
+            YouxiRole.giveInitialItems(owner);
+            return true;
+        }
         return false;
     }
 }

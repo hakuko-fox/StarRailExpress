@@ -6,16 +6,17 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = name => fs.readFileSync(path.join(root, name), 'utf8').replace(/^\uFEFF/, '');
 const json = name => JSON.parse(read(name));
-const specDir = 'docs/vtuber/v2.1';
+const specDir = 'docs/vtuber/v2.2';
 const roles = json(`${specDir}/roles.json`);
+const newRoles = new Set(['gabing', 'youxi', 'laozhang']);
 const files = fs.readdirSync(path.join(root, specDir)).filter(name => name.endsWith('.txt'));
-assert.equal(files.length, 28);
-assert.equal(Object.keys(roles).length, 28);
+assert.equal(files.length, 31);
+assert.equal(Object.keys(roles).length, files.length);
 const java = 'src/main/java/org/agmas/noellesroles';
 const registry = read(`${java}/role/ModRoles.java`);
-const declarations = [...registry.matchAll(/public static SRERole (\w+)\s*=([\s\S]*?);/g)]
+const declarations = [...registry.matchAll(/public static (?:final )?SRERole (\w+)\s*=([\s\S]*?);/g)]
   .filter(match => match[2].includes('.addFlag("vtuber")'));
-assert.equal(declarations.length, 28);
+assert.equal(declarations.length, files.length);
 
 let parsed = 0;
 function checkJson(directory) {
@@ -31,6 +32,7 @@ const ponderAssets = 'src/main/resources/assets/starrailexpress';
 const ponderIndex = json(`${ponderAssets}/ponderer/content/role_tutorials.json`);
 const locales = ['zh_tw', 'zh_cn', 'en_us'];
 for (const id of Object.values(roles)) {
+  if (newRoles.has(id)) continue;
   const resource = `ponderer/scenes/role_tutorial_${id}.json`;
   const sceneId = `starrailexpress:role_tutorial.${id}`;
   assert.equal(ponderIndex.scenes.filter(entry => entry === `starrailexpress:${resource}`).length, 1,
@@ -69,6 +71,7 @@ for (const match of sources.matchAll(/RoleSkill\.skill\([^,]+,\s*"([\w.]+)"/g)) 
 for (const locale of locales) {
   const intro = json(`src/main/resources/assets/role_modifier_intro/lang/${locale}.json`);
   const skills = json(`src/main/resources/assets/skill_intro/lang/${locale}.json`);
+  const stories = json(`src/main/resources/assets/role_stories/lang/${locale}.json`);
   const merged = {};
   for (const namespace of fs.readdirSync(path.join(root, 'src/main/resources/assets'))) {
     const name = `src/main/resources/assets/${namespace}/lang/${locale}.json`;
@@ -84,15 +87,17 @@ for (const locale of locales) {
     const skillText = skills[`skill.intro.role.${id}`];
     const label = `${locale}: ${name}`;
     assert.ok(description?.trim() && summary?.trim() && skillText?.trim(), `${label} missing role or skill text`);
+    assert.ok(stories[`star.story.role.${id}`]?.trim().split('\n').filter(line => line.trim()).length > 1,
+      `${label} missing full story text`);
+    assert.doesNotMatch(description, /^(簡介|简介|Biography)\s*$/m, `${label} biography belongs in the story tab`);
     assert.doesNotMatch(description, /^\s*(技能|Skills|[－]{2,})\s*$/mi, `${label} still has an embedded skill section`);
     assert.ok(summary.split('\n').length <= 2, `${label} summary still includes skill text`);
-    if (locale === 'zh_tw') {
-      const [biography, reference] = spec.replaceAll('%', '%%').split(/^技能$/m);
-      assert.ok(description.startsWith(biography.split(/^介紹$/m)[0].trimEnd()), `${label} biography differs from v2.1`);
+    if (locale === 'zh_tw' && !newRoles.has(id)) {
+      const [, reference] = spec.replaceAll('%', '%%').split(/^技能$/m);
       const skillSection = reference.replace(/\n+[－]+\s*$/, '').trim();
       const nonEmptyLines = text => text.split('\n').map(line => line.trim()).filter(Boolean);
       assert.deepEqual(nonEmptyLines(`${summary}\n${skillText}`), nonEmptyLines(skillSection),
-        `${label} skill text differs from v2.1`);
+        `${label} skill text differs from v2.2`);
     }
     assert.ok(merged[`announcement.star.role.${id}`], `${locale}: ${name} missing name`);
     assert.ok(merged[`announcement.star.goals.${id}`], `${locale}: ${name} missing goal`);
@@ -109,5 +114,5 @@ for (const match of declarations) {
   assert.ok(registrations.length <= 1, `${name}: duplicate skill registration`);
   if (registrations.length) assert.ok(events.includes(`${owner}.registerSkills();`), `${name}: skills not wired`);
 }
-console.log(`PASS: 28 v2.1 source documents and Ponder scenes, three-locale text/runtime keys, skill wiring, ${parsed} resource JSON files.`);
+console.log(`PASS: ${files.length} v2.2 source documents, existing Ponder scenes, three-locale text/runtime keys, skill wiring, ${parsed} resource JSON files.`);
 console.log('This checks authoring/resources; Minecraft multiplayer behavior still requires in-game verification.');

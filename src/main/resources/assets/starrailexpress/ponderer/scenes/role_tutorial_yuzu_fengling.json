@@ -258,9 +258,9 @@
           "duration": 86,
           "color": "white",
           "text": {
-            "en_us": "Lying down clears the penalties and sets the next timer to 90 seconds.",
-            "zh_cn": "躺床後解除限制，下一次倒数是 90 秒。",
-            "zh_tw": "躺床後解除限制，下一次倒數是 90 秒。"
+            "en_us": "Lying down clears the penalties and sets the next timer to 100 seconds.",
+            "zh_cn": "躺床後解除限制，下一次倒数是 100 秒。",
+            "zh_tw": "躺床後解除限制，下一次倒數是 100 秒。"
           }
         },
         {
@@ -270,9 +270,9 @@
         {
           "type": "text",
           "text": {
-            "en_us": "Going 100 s without lying in bed at the start slows you and disables weapons. Lying down removes the restriction and sets the next timer to 90 s. Weapon cooldowns are 30% shorter.",
-            "zh_cn": "开局 100 秒没躺床会缓速并不能用武器。躺床解除限制，之後改为 90 秒计时。武器冷却缩短 30%。",
-            "zh_tw": "開局 100 秒沒躺床會緩速並不能用武器。躺床解除限制，之後改為 90 秒計時。武器冷卻縮短 30%。"
+            "en_us": "Going 100 s without lying in bed slows you and disables weapons. Lying down removes the restriction and resets the timer to 100 s. Weapon cooldowns are 30% shorter.",
+            "zh_cn": "开局 100 秒没躺床会缓速并不能用武器。躺床解除限制，並重设为 100 秒计时。武器冷却缩短 30%。",
+            "zh_tw": "開局 100 秒沒躺床會緩速並不能用武器。躺床解除限制，並重設為 100 秒計時。武器冷卻縮短 30%。"
           },
           "duration": 235,
           "point": [

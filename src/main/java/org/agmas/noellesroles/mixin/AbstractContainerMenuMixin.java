@@ -34,6 +34,11 @@ public class AbstractContainerMenuMixin {
     @Inject(method = "doClick", at = @At("HEAD"), cancellable = true)
     public void doClick(int i, int j, ClickType clickType, Player player, CallbackInfo ci) {
         final var echoMenu = (AbstractContainerMenu) (Object) this;
+        if (org.agmas.noellesroles.role.vtuber.YouxiRole.blocksInventoryClick(player, echoMenu, i, j, clickType)) {
+            if (player instanceof net.minecraft.server.level.ServerPlayer) echoMenu.sendAllDataToRemote();
+            ci.cancel();
+            return;
+        }
         // 克隆职业初始物品仅能在自己的普通背包中整理，不能放入容器或扩展装备槽。
         var cloneSlot = i >= 0 && i < echoMenu.slots.size() ? echoMenu.slots.get(i) : null;
         boolean temporary = org.agmas.noellesroles.game.roles.killer.clone_doctor.CloneDoctorSessionManager

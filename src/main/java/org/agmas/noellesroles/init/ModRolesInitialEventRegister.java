@@ -1752,6 +1752,9 @@ public class ModRolesInitialEventRegister {
         org.agmas.noellesroles.role.vtuber.AyersRole.registerSkills();
         org.agmas.noellesroles.role.vtuber.KanaRole.registerSkills();
         org.agmas.noellesroles.role.vtuber.XianmiaoRole.registerSkills();
+        org.agmas.noellesroles.role.vtuber.GabingRole.registerSkills();
+        org.agmas.noellesroles.role.vtuber.LaozhangRole.registerSkills();
+        org.agmas.noellesroles.role.vtuber.YouxiRole.registerEvents();
         OnVendingMachinesBuyItems.EVENT.register((player, entry) ->
                 org.agmas.noellesroles.role.vtuber.VtuberRoleSupport.canBuy(player, entry));
         RoleSkill.register(ModRoles.SILVER_WING, RoleSkill.skill(

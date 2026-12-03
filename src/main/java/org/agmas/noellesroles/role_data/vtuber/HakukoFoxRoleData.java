@@ -41,6 +41,7 @@ public class HakukoFoxRoleData extends SimpleRoleData {
 
     @Override
     public void clear() {
+        boolean wasBeast = beastFormActive;
         beastFormActive = false;
         cultivating = false;
         cultivateEndTime = 0;
@@ -49,6 +50,8 @@ public class HakukoFoxRoleData extends SimpleRoleData {
             sp.removeEffect(org.agmas.noellesroles.init.ModEffects.SKILL_BANED);
             sp.refreshDimensions();
             sync();
+        } else if (wasBeast) {
+            player.refreshDimensions();
         }
 
     }
@@ -202,9 +205,13 @@ public class HakukoFoxRoleData extends SimpleRoleData {
 
     @Override
     public void readFromSyncNbt(CompoundTag tag, HolderLookup.Provider provider) {
+        boolean wasBeast = beastFormActive;
         beastFormActive = tag.getBoolean("beastFormActive");
         cultivating = tag.getBoolean("cultivating");
         cultivateEndTime = tag.getLong("cultivateEndTime");
+        if (player.level().isClientSide && wasBeast != beastFormActive) {
+            player.refreshDimensions();
+        }
     }
 
     private static boolean isBeastForm(Player player) {

@@ -297,9 +297,9 @@
           "parameters": {
             "lines": [
               {
-                "en_us": "Misses 4 → 5: Zora dies",
-                "zh_tw": "未命中 4 → 5：星空宙死亡",
-                "zh_cn": "未命中 4 → 5：星空宙死亡"
+                "en_us": "Misses 9 → 10: Zora dies",
+                "zh_tw": "未命中 9 → 10：星空宙死亡",
+                "zh_cn": "未命中 9 → 10：星空宙死亡"
               }
             ]
           }
@@ -334,9 +334,9 @@
         {
           "type": "text",
           "text": {
-            "en_us": "Five missed shots cause your death. Weapons are disabled when another player is within 7 blocks and unlock after everyone has been out of range for more than 1 s. You cannot buy weapons. Ammo costs 50 coins for 5 rounds. The role only spawns on eligible large maps.",
-            "zh_cn": "累计五次未命中玩家後死亡。其他玩家进入 7 格内就不能使用武器，所有人离开范围超过 1 秒才解除。不能买武器，子弹 50 金币 5 发，只在适用的大型地图随机出现。",
-            "zh_tw": "累計五次未命中玩家後死亡。其他玩家進入 7 格內就不能使用武器，所有人離開範圍超過 1 秒才解除。不能買武器，子彈 50 金幣 5 發，只在適用的大型地圖隨機出現。"
+            "en_us": "Ten missed shots cause your death. Weapons are disabled when another player is within 7 blocks and unlock after everyone has been out of range for more than 1 s. You cannot buy weapons. Ammo costs 50 coins for 5 rounds. The role only spawns on eligible large maps.",
+            "zh_cn": "累计十次未命中玩家後死亡。其他玩家进入 7 格内就不能使用武器，所有人离开范围超过 1 秒才解除。不能买武器，子弹 50 金币 5 发，只在适用的大型地图随机出现。",
+            "zh_tw": "累計十次未命中玩家後死亡。其他玩家進入 7 格內就不能使用武器，所有人離開範圍超過 1 秒才解除。不能買武器，子彈 50 金幣 5 發，只在適用的大型地圖隨機出現。"
           },
           "duration": 378,
           "point": [

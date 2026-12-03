@@ -19,7 +19,7 @@ public final class VtuberTraits {
     private static final Set<String> CATS = Set.of("xianmiao", "mochen", "meowlen", "yozora", "yoru", "ziyuan");
     private static final Set<String> FOXES = Set.of("amimi", "fu_tai", "yuyue", "blood_fox", "hakukofox");
     private static final Set<String> DEMONS = Set.of("xiaoye", "tinalis", "ayers");
-    private static final Set<String> ELVES = Set.of("youjin", "kamikiri_ice");
+    private static final Set<String> ELVES = Set.of("youjin", "kamikiri_ice", "youxi");
     private VtuberTraits() {}
     private static String role(Player player) {
         SRERole role = SREGameWorldComponent.KEY.get(player.level()).getRole(player);
@@ -33,7 +33,7 @@ public final class VtuberTraits {
         if (CATS.contains(id)) effect(player, ModEffects.FOOTSTEP_VANISH);
         if (ELVES.contains(id)) effect(player, ModEffects.FAIRYLAND_FILTER);
         if (id.equals("halic")) effect(player, ModEffects.VOICE_ROBOT);
-        if (id.equals("baiyu")) {
+        if (id.equals("baiyu") || id.equals("laozhang")) {
             effect(player, ModEffects.VOICE_CHORUS);
             effect(player, ModEffects.VOICE_ECHO);
         }

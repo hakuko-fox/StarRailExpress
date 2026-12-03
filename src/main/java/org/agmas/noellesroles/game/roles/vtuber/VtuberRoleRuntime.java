@@ -273,6 +273,16 @@ public final class VtuberRoleRuntime {
         }
     }
 
+    public static void rewindLivingPlayer(ServerPlayer player, int seconds) {
+        if (!GameUtils.isPlayerAliveAndSurvival(player)) {
+            return;
+        }
+        PlayerSnapshot snapshot = findSnapshot(player.getUUID(), player.level().getGameTime() - 20L * seconds);
+        if (snapshot != null && snapshot.alive()) {
+            restoreSnapshot(player, snapshot);
+        }
+    }
+
     private static PlayerSnapshot findSnapshot(UUID playerUuid, long targetTick) {
         Deque<PlayerSnapshot> snapshots = PLAYER_SNAPSHOTS.get(playerUuid);
         if (snapshots == null) {

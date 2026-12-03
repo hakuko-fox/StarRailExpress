@@ -139,7 +139,7 @@ public class VtuberRoleData extends SimpleRoleData {
         ziyuanDeathAt = 0;
         sleepDeadline = now + 60 * 20L;
         ayersEvil = false;
-        yuzuSleepDeadline = now + 20L * 100L;
+        yuzuSleepDeadline = now + org.agmas.noellesroles.role.vtuber.YuzuFenglingRole.SLEEP_DEADLINE_TICKS;
         bloodFoxLastConsume = now;
         ayersNextSwitch = 0;
         ayersFastMode = null;

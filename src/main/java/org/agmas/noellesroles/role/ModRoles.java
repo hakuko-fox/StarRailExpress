@@ -1893,7 +1893,7 @@ public class ModRoles {
 
     public static SRERole ALIN = TMMRoles.registerRole(new AlinRole(ALIN_ID, new Color(140, 180, 110).getRGB(),
             true, false, SRERole.MoodType.REAL, TMMRoles.CIVILIAN.getMaxSprintTime(), false))
-            .setCanSeeCoin(true).setCanPickUpRevolver(false).setDefaultMax(1)
+            .setCanSeeCoin(true).setCanPickUpRevolver(true).setDefaultMax(1)
             .addFlag("hkvtuber").addFlag("vtuber");
     public static SRERole LAFINA = TMMRoles.registerRole(new LafinaRole(LAFINA_ID, new Color(230, 190, 230).getRGB(),
             true, false, SRERole.MoodType.REAL, TMMRoles.CIVILIAN.getMaxSprintTime(), false))
@@ -1955,6 +1955,13 @@ public class ModRoles {
     public static SRERole YUSHANG = TMMRoles.registerRole(new YushangRole(YUSHANG_ID, 0x768AA3,
             true, false, SRERole.MoodType.REAL, TMMRoles.CIVILIAN.getMaxSprintTime(), false))
             .setCanSeeCoin(true).setDefaultMax(1).addFlag("twvtuber").addFlag("vtuber");
+
+    public static final SRERole GABING = TMMRoles.registerRole(new GabingRole(Noellesroles.id("gabing")))
+            .setDefaultMax(1).addFlag("vtuber").addFlag("twvtuber");
+    public static final SRERole YOUXI = TMMRoles.registerRole(new YouxiRole(Noellesroles.id("youxi")))
+            .setDefaultMax(1).addFlag("vtuber").addFlag("twvtuber");
+    public static final SRERole LAOZHANG = TMMRoles.registerRole(new LaozhangRole(Noellesroles.id("laozhang")))
+            .setDefaultMax(1).addFlag("vtuber").addFlag("myvtuber");
 
     static {
         LUNA.addOccupationRoleOnce(YORU);
