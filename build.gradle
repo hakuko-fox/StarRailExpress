@@ -30,6 +30,14 @@ fabricApi {
 }
 
 repositories {
+    exclusiveContent {
+        forRepository {
+            maven { url = uri("https://maven.gegy.dev/releases") }
+        }
+        filter {
+            includeModule("io.github.queerbric", "pridelib")
+        }
+    }
     maven { url = 'https://maven.aliyun.com/repository/public/' }
     mavenCentral()
     // Add repositories to retrieve artifacts from in here.
