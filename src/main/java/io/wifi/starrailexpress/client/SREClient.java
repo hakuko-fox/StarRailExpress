@@ -179,6 +179,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.BuiltinItemRendererRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.CameraType;
 import net.minecraft.client.KeyMapping;
@@ -279,6 +280,12 @@ public class SREClient implements ClientModInitializer {
         boolean result = isClassPresent(customSkinLoaderClassName);
         hasCustomSkinLoaderAndNeedToWarn = result;
         return result;
+    }
+
+    public static boolean isItemSkinPackLoaded() {
+        FabricLoader loader = FabricLoader.getInstance();
+        return loader.isModLoaded("starrail-express-item-skin-mod")
+                || loader.isModLoaded("starrail_express_item_skin_vtuber");
     }
 
     private static boolean isClassPresent(String className) {
@@ -1354,14 +1361,11 @@ public class SREClient implements ClientModInitializer {
 
             }
 
-            if (skinsKeybind.consumeClick()) {
-                if (net.fabricmc.loader.api.FabricLoader.getInstance()
-                        .isModLoaded("starrail-express-item-skin-mod")) {
-                    if (client.screen instanceof SkinManagementScreen) {
-                        client.setScreen(null);
-                    } else {
-                        client.setScreen(new SkinManagementScreen());
-                    }
+            if (skinsKeybind.consumeClick() && isItemSkinPackLoaded()) {
+                if (client.screen instanceof SkinManagementScreen) {
+                    client.setScreen(null);
+                } else {
+                    client.setScreen(new SkinManagementScreen());
                 }
             }
 
