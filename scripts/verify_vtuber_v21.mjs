@@ -32,7 +32,6 @@ const ponderAssets = 'src/main/resources/assets/starrailexpress';
 const ponderIndex = json(`${ponderAssets}/ponderer/content/role_tutorials.json`);
 const locales = ['zh_tw', 'zh_cn', 'en_us'];
 for (const id of Object.values(roles)) {
-  if (newRoles.has(id)) continue;
   const resource = `ponderer/scenes/role_tutorial_${id}.json`;
   const sceneId = `starrailexpress:role_tutorial.${id}`;
   assert.equal(ponderIndex.scenes.filter(entry => entry === `starrailexpress:${resource}`).length, 1,

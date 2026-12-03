@@ -1,6 +1,9 @@
 {
   "formatVersion": 1,
   "scenes": [
+    "starrailexpress:ponderer/scenes/role_tutorial_gabing.json",
+    "starrailexpress:ponderer/scenes/role_tutorial_youxi.json",
+    "starrailexpress:ponderer/scenes/role_tutorial_laozhang.json",
     "starrailexpress:ponderer/scenes/role_tutorial_9muimui.json",
     "starrailexpress:ponderer/scenes/role_tutorial_abnormal.json",
     "starrailexpress:ponderer/scenes/role_tutorial_accountant.json",

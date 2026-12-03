@@ -1,0 +1,245 @@
+{
+  "formatVersion": 1,
+  "id": "starrailexpress:role_tutorial.youxi",
+  "items": [
+    "noellesroles:youxi_cornflower"
+  ],
+  "title": {
+    "en_us": "Youxi · Civilian",
+    "zh_cn": "柚嘻・平民",
+    "zh_tw": "柚嘻・平民"
+  },
+  "structures": [
+    "starrailexpress:role_tutorial_carriage"
+  ],
+  "tags": [],
+  "customTags": {},
+  "scenes": [
+    {
+      "id": "handoff",
+      "title": {
+        "en_us": "Pass the Cornflower",
+        "zh_cn": "传递矢车菊",
+        "zh_tw": "傳遞矢車菊"
+      },
+      "steps": [
+        {
+          "type": "show_structure",
+          "structure": "starrailexpress:role_tutorial_carriage"
+        },
+        {
+          "type": "starrailexpress:role_player",
+          "parameters": {
+            "linkId": "youxi",
+            "pos": [
+              1.5,
+              1,
+              1.5
+            ]
+          }
+        },
+        {
+          "type": "starrailexpress:role_player",
+          "parameters": {
+            "linkId": "holder",
+            "pos": [
+              4.5,
+              1,
+              3.5
+            ]
+          }
+        },
+        {
+          "type": "starrailexpress:role_hold",
+          "parameters": {
+            "linkId": "youxi",
+            "item": "noellesroles:youxi_cornflower"
+          }
+        },
+        {
+          "type": "text",
+          "point": [
+            1.5,
+            2.3,
+            1.5
+          ],
+          "placeNearTarget": true,
+          "attachKeyFrame": true,
+          "duration": 100,
+          "color": "white",
+          "text": {
+            "en_us": "You start with one blessed cornflower. Press Q to drop it for someone else.",
+            "zh_cn": "开局有一朵祝福矢车菊。按 Q 丢出，让其他玩家捡起。",
+            "zh_tw": "開局有一朵祝福矢車菊。按 Q 丟出，讓其他玩家撿起。"
+          }
+        },
+        {
+          "type": "idle",
+          "duration": 108
+        },
+        {
+          "type": "starrailexpress:role_hold",
+          "parameters": {
+            "linkId": "youxi",
+            "item": "minecraft:air"
+          }
+        },
+        {
+          "type": "starrailexpress:role_walk",
+          "parameters": {
+            "linkId": "holder",
+            "from": [
+              4.5,
+              1,
+              3.5
+            ],
+            "to": [
+              2.5,
+              1,
+              1.5
+            ],
+            "duration": 35
+          }
+        },
+        {
+          "type": "idle",
+          "duration": 35
+        },
+        {
+          "type": "starrailexpress:role_hold",
+          "parameters": {
+            "linkId": "holder",
+            "item": "noellesroles:youxi_cornflower"
+          }
+        },
+        {
+          "type": "text",
+          "point": [
+            2.5,
+            2.3,
+            1.5
+          ],
+          "placeNearTarget": true,
+          "attachKeyFrame": true,
+          "duration": 100,
+          "color": "white",
+          "text": {
+            "en_us": "Only Youxi can drop the flower. Its protection applies to another player carrying it.",
+            "zh_cn": "只有柚嘻能丢出花。持花的其他玩家会受到保护。",
+            "zh_tw": "只有柚嘻能丟出花。持花的其他玩家會受到保護。"
+          }
+        },
+        {
+          "type": "idle",
+          "duration": 108
+        }
+      ]
+    },
+    {
+      "id": "protection",
+      "title": {
+        "en_us": "Block and Return",
+        "zh_cn": "抵挡与返还",
+        "zh_tw": "抵擋與返還"
+      },
+      "steps": [
+        {
+          "type": "show_structure",
+          "structure": "starrailexpress:role_tutorial_carriage"
+        },
+        {
+          "type": "starrailexpress:role_player",
+          "parameters": {
+            "linkId": "holder",
+            "pos": [
+              4.5,
+              1,
+              3.5
+            ]
+          }
+        },
+        {
+          "type": "starrailexpress:role_player",
+          "parameters": {
+            "linkId": "youxi",
+            "pos": [
+              1.5,
+              1,
+              1.5
+            ]
+          }
+        },
+        {
+          "type": "starrailexpress:role_hold",
+          "parameters": {
+            "linkId": "holder",
+            "item": "noellesroles:youxi_cornflower"
+          }
+        },
+        {
+          "type": "starrailexpress:role_outline",
+          "parameters": {
+            "linkId": "holder",
+            "color": -45106
+          }
+        },
+        {
+          "type": "text",
+          "point": [
+            4.5,
+            2.3,
+            3.5
+          ],
+          "placeNearTarget": true,
+          "attachKeyFrame": true,
+          "duration": 100,
+          "color": "white",
+          "text": {
+            "en_us": "The flower blocks one fatal hit for its holder.",
+            "zh_cn": "矢车菊会替持有者抵挡一次致命伤害。",
+            "zh_tw": "矢車菊會替持有者抵擋一次致命傷害。"
+          }
+        },
+        {
+          "type": "idle",
+          "duration": 108
+        },
+        {
+          "type": "starrailexpress:role_hold",
+          "parameters": {
+            "linkId": "holder",
+            "item": "minecraft:air"
+          }
+        },
+        {
+          "type": "starrailexpress:role_hold",
+          "parameters": {
+            "linkId": "youxi",
+            "item": "noellesroles:youxi_cornflower"
+          }
+        },
+        {
+          "type": "text",
+          "point": [
+            1.5,
+            2.3,
+            1.5
+          ],
+          "placeNearTarget": true,
+          "attachKeyFrame": true,
+          "duration": 130,
+          "color": "white",
+          "text": {
+            "en_us": "It returns to Youxi and disappears if Youxi dies. The Elf passive grants the Fairyland filter and blackout immunity.",
+            "zh_cn": "花会回到柚嘻手上，柚嘻死亡时消失。精灵被动提供仙境滤镜并免疫停电。",
+            "zh_tw": "花會回到柚嘻手上，柚嘻死亡時消失。精靈被動提供仙境濾鏡並免疫停電。"
+          }
+        },
+        {
+          "type": "idle",
+          "duration": 138
+        }
+      ]
+    }
+  ]
+}
