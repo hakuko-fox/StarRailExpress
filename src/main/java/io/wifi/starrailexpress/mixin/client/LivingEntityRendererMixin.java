@@ -20,6 +20,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.wifi.starrailexpress.client.SREClient;
+import io.wifi.starrailexpress.content.item.SleepingBagManager;
 import net.exmo.sre.planecrash.client.PlaneCrashClientEffects;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.EntityModel;
@@ -32,6 +33,7 @@ import net.minecraft.client.renderer.entity.layers.ItemInHandLayer;
 import net.minecraft.client.renderer.entity.layers.RenderLayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Player;
 import pro.fazeclan.river.stupid_express.constants.SEModifiers;
 
@@ -112,11 +114,33 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity, M extend
                 cir.setReturnValue(true);
                 return;
             }
-            if (RoleUtils.isPlayerTheModifier(player, SEModifiers.DINNERBONE)) {
+            if (sre$isDinnerboneFlipped(livingEntity)) {
                 cir.setReturnValue(true);
                 return;
             }
         }
+    }
+
+    private static boolean sre$isDinnerboneFlipped(LivingEntity livingEntity) {
+        return livingEntity instanceof Player player
+                && !org.agmas.noellesroles.content.effects.GravityFlipEffect.isFlipped(player)
+                && RoleUtils.isPlayerTheModifier(player, SEModifiers.DINNERBONE);
+    }
+
+    /**
+     * 原版倒立渲染用当前姿态的碰撞箱高度作为翻转支点：蹲下（1.8 → 1.5）会让整个模型下移，
+     * 从他人视角看就像遁入地底。反重力玩法依赖按姿态收缩的高度（碰撞箱顶端锚定），所以只修正
+     * dinnerbone 这类纯视觉倒立，统一用站立高度做支点。
+     */
+    @WrapOperation(
+            method = "setupRotations(Lnet/minecraft/world/entity/LivingEntity;Lcom/mojang/blaze3d/vertex/PoseStack;FFFF)V",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/LivingEntity;getBbHeight()F"))
+    private float sre$dinnerboneUpsideDownHeight(LivingEntity livingEntity, Operation<Float> original) {
+        float currentHeight = original.call(livingEntity);
+        if (!sre$isDinnerboneFlipped(livingEntity) || livingEntity.getPose() == Pose.STANDING) {
+            return currentHeight;
+        }
+        return Math.max(currentHeight, livingEntity.getDimensions(Pose.STANDING).height());
     }
 
     @Inject(method = "setupRotations(Lnet/minecraft/world/entity/LivingEntity;Lcom/mojang/blaze3d/vertex/PoseStack;FFFF)V",
@@ -125,6 +149,27 @@ public abstract class LivingEntityRendererMixin<T extends LivingEntity, M extend
             float partialTick, float scale, CallbackInfo ci) {
         if (entity instanceof Player) {
             PlaneCrashClientEffects.applyPlayerLean(poseStack, entity, partialTick);
+        }
+    }
+
+    /**
+     * 睡袋躺卧期间，在真正取 yBodyRot / yHeadRot 渲染之前再锁一次朝向。
+     *
+     * <p>网络包（转头包、位置包）可能在两次 tick 之间改写这些字段，只在 updatePlayerPose 里锁
+     * 仍然会看到身体跟着视角转；渲染前统一纠正，相机视角不受影响。</p>
+     */
+    @Inject(method = "render(Lnet/minecraft/world/entity/LivingEntity;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V",
+            at = @At("HEAD"))
+    private void sre$lockSleepingBagYaw(LivingEntity livingEntity, float yaw, float partialTick, PoseStack poseStack,
+            MultiBufferSource buffer, int packedLight, CallbackInfo ci) {
+        if (livingEntity instanceof Player player && SleepingBagManager.isLying(player)) {
+            Float lockedYaw = SleepingBagManager.getClientLyingYaw(player);
+            if (lockedYaw != null) {
+                player.setYBodyRot(lockedYaw);
+                player.yBodyRotO = lockedYaw;
+                player.setYHeadRot(lockedYaw);
+                player.yHeadRotO = lockedYaw;
+            }
         }
     }
 

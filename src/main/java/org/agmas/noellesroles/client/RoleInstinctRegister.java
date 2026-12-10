@@ -27,6 +27,7 @@ import org.agmas.noellesroles.content.entity.PuppeteerBodyEntity;
 import org.agmas.noellesroles.content.item.SignedPaperItem;
 import org.agmas.noellesroles.role_data.innocence.AgentRoleData;
 import org.agmas.noellesroles.role_data.innocence.LeatherPigRoleData;
+import org.agmas.noellesroles.role_data.innocence.StrikerRoleData;
 import org.agmas.noellesroles.role_data.innocence.TomatoHeadRoleData;
 import org.agmas.noellesroles.role_data.neutral.PhantomSpiritRoleData;
 import org.agmas.noellesroles.role_data.innocence.AwesomeRoleData;
@@ -301,6 +302,18 @@ public class RoleInstinctRegister {
                         return TrueFalseAndCustomResult.pass();
                     }
                 });
+        // 前锋：被「射门标记」的玩家在自己视野内发光 2 秒
+        RoleInstinctEvents.OBSERVER_HIGHLIGHT_EVENT.register(ModRoles.STRIKER_ID,
+                (client, self, target, hasInstinct) -> {
+                    if (target instanceof Player targetPlayer) {
+                        StrikerRoleData data = RoleData.getNullable(StrikerRoleData.class, self);
+                        if (data != null && data.isTargetGlowing(targetPlayer.getUUID(), self.level().getGameTime())) {
+                            return TrueFalseAndCustomResult.custom(0xFFFFAA00);
+                        }
+                    }
+                    return TrueFalseAndCustomResult.pass();
+                });
+
         // 雇佣兵合约目标已在下面保留
         RoleInstinctEvents.OBSERVER_HIGHLIGHT_EVENT.register(ModRoles.MERCENARY_ID,
                 (client, self, target, hasInstinct) -> {
@@ -519,7 +532,7 @@ public class RoleInstinctRegister {
                             return TrueFalseAndCustomResult.pass();
                         DreamHealthComponent health = DreamHealthComponent.KEY.get(targetPlayer);
                         if (health.getEffectiveHealth(targetPlayer.level().getGameTime())
-                                < DreamHealthComponent.maxHealth()) {
+                                < health.effectiveMaxHealth()) {
                             return TrueFalseAndCustomResult.custom(new Color(0xFF, 0x8A, 0xB3).getRGB());
                         }
                     }
@@ -581,15 +594,14 @@ public class RoleInstinctRegister {
                     return TrueFalseAndCustomResult.pass();
                 });
 
-        // 芙兰朵露
+        // 芙兰朵露：看帕秋莉的专属颜色框并入本能，开本能透视时优先显示
         RoleInstinctEvents.OBSERVER_HIGHLIGHT_EVENT.register(THRedHouseRoles.FURANDORU_ID,
                 (client, viewer, target, isInstinctEnabled) -> {
-                    if (target instanceof Player targetPlayer) {
+                    if (isInstinctEnabled && target instanceof Player targetPlayer) {
                         var targetRole = SREClient.gameComponent.getRole(targetPlayer);
                         if (RoleUtils.compareRole(targetRole, THRedHouseRoles.PACHURI))
                             return TrueFalseAndCustomResult.custom(THRedHouseRoles.PACHURI.color());
-                        if (isInstinctEnabled)
-                            return TrueFalseAndCustomResult.custom(new Color(2, 224, 2).getRGB());
+                        return TrueFalseAndCustomResult.custom(new Color(2, 224, 2).getRGB());
                     }
                     return TrueFalseAndCustomResult.pass();
                 });

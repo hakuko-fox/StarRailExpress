@@ -87,7 +87,8 @@ class FakeSteveControlAndInfectionTest {
         assertTrue(receiver.indexOf("FakeSteveDirector.handleAbilityInput(context.player())")
                 < receiver.indexOf("context.player().hasEffect(ModEffects.SAFE_TIME)"));
         assertTrue(receiver.contains("payload.phase() == RoleSkill.Phase.PRESS"));
-        assertTrue(receiver.contains("!org.agmas.noellesroles.game.fake_steve.FakeSteveDirector.isReplaced(context.player())"));
+        // 统一技能包：伪人被替换时先拦截（不再往下走原职业的技能逻辑）
+        assertTrue(receiver.contains("org.agmas.noellesroles.game.fake_steve.FakeSteveDirector.isReplaced(context.player())"));
         String director = read("game/fake_steve/FakeSteveDirector.java");
         String manual = between(director, "private static void applyManualControl(", "public static int pendingEvents(");
         for (String effect : new String[] {"MOVE_BANED", "TURN_BANED", "USED_BANED", "INVENTORY_BANED"}) {

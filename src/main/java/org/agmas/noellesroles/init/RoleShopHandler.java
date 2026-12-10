@@ -63,6 +63,7 @@ import org.agmas.noellesroles.commands.BroadcastCommand;
 import org.agmas.noellesroles.config.NoellesRolesConfig;
 import org.agmas.noellesroles.content.item.TimeStopClock;
 import org.agmas.noellesroles.content.item.ToxinShopEntry;
+import org.agmas.noellesroles.role_data.innocence.AccountantRoleData;
 import org.agmas.noellesroles.role_data.innocence.SingerRoleData;
 import org.agmas.noellesroles.role_data.innocence.FirefighterRoleData;
 import org.agmas.noellesroles.role_data.killer.ExecutionerRoleData;
@@ -104,8 +105,6 @@ public class RoleShopHandler {
 
     /** 破法者商店：破法药剂的价格（金币） */
     private static final int SPELLBREAKER_POTION_PRICE = 35;
-    /** 破法者商店：沉默图腾的价格（金币） */
-    private static final int SILENCE_TOTEM_PRICE = 80;
 
     private static boolean hasNetCopDreamWeapon(Player player) {
         return MCItemsUtils.hasItem(player, ModItems.DREAM_AXE)
@@ -1132,23 +1131,30 @@ public class RoleShopHandler {
             });
         }
 
-        // 会计商店
+        // 会计商店：与消防员一致，用职业数据记录本局购买状态
         {
-            // 存折 - 100金币（只能购买1次）
+            // 存折 - 100金币（一局仅能购买一次）
             ACCOUNTANT_SHOP.add(new ShopEntry(
                     ModItems.PASSBOOK.getDefaultInstance(),
                     100,
                     ShopEntry.Type.TOOL) {
                 @Override
+                public boolean canBuy(Player player) {
+                    AccountantRoleData data = RoleData.getNullable(AccountantRoleData.class, player);
+                    return data != null && !data.passbookPurchased && super.canBuy(player);
+                }
+
+                @Override
                 public boolean onBuy(Player player) {
-                    if (SREItemUtils.countItem(player, Items.COMMAND_BLOCK) > 0) {
+                    AccountantRoleData data = RoleData.getNullable(AccountantRoleData.class, player);
+                    if (data == null || data.passbookPurchased) {
                         return false;
                     }
-                    if (RoleUtils.insertStackInFreeSlot(player, this.stack().copy())) {
-                        player.getInventory().setItem(16, Items.COMMAND_BLOCK.getDefaultInstance());
-                        return true;
+                    if (!super.onBuy(player)) {
+                        return false;
                     }
-                    return false;
+                    data.passbookPurchased = true;
+                    return true;
                 }
             });
         }
@@ -2120,14 +2126,11 @@ public class RoleShopHandler {
             }
         }
 
-        // 正片开始 (Spellbreaker)
-        // 商店 = 原版杀手商店（刀 / 左轮 / 手雷）+ 破法药剂 / 沉默图腾
+        // 破法者商店：通用杀手物品和破法药剂，沉默图腾由技能发放。
         {
             List<ShopEntry> SHOP = ShopContent.getDefaultKnifeEntries();
             SHOP.add(new ShopEntry(ModItems.SPELLBREAKER_POTION.getDefaultInstance(),
                     SPELLBREAKER_POTION_PRICE, ShopEntry.Type.TOOL));
-            SHOP.add(new ShopEntry(ModItems.SILENCE_TOTEM.getDefaultInstance(),
-                    SILENCE_TOTEM_PRICE, ShopEntry.Type.TOOL));
             ShopContent.customEntries.put(ModRoles.SPELLBREAKER.getIdentifier(), SHOP);
         }
 
@@ -2469,6 +2472,34 @@ public class RoleShopHandler {
             var _SHOP = new ArrayList<ShopEntry>();
             _SHOP.add(new ShopEntry(TMMItems.LOCKPICK.getDefaultInstance(), 100, ShopEntry.Type.TOOL));
             ShopContent.customEntries.put(ModRoles.COMMANDER_ID, _SHOP);
+        }
+
+        // 前锋的商店：比赛用球 130 金币（每次购买后价格 +15，限带 2 个）
+        {
+            var shop = new ArrayList<ShopEntry>();
+            shop.add(new ShopEntry(ModItems.MATCH_BALL.getDefaultInstance(), 130, ShopEntry.Type.WEAPON) {
+                @Override
+                public boolean canBuy(@NotNull Player player) {
+                    if (SREItemUtils.countItem(player, ModItems.MATCH_BALL) >= 2) {
+                        setFailedMessage(Component.translatable("message.noellesroles.striker.ball_limit"));
+                        return false;
+                    }
+                    return super.canBuy(player);
+                }
+
+                @Override
+                public boolean onBuy(@NotNull Player player) {
+                    boolean inserted = RoleUtils.insertStackInFreeSlot(player, this.stack().copy());
+                    if (inserted && !player.level().isClientSide()) {
+                        DynamicShopComponent dynamicShop = DynamicShopComponent.KEY.get(player);
+                        String key = DynamicShopComponent.keyOf(this.stack());
+                        int bought = dynamicShop.recordPurchase(key);
+                        dynamicShop.setSteppedPrice(key, 130, 15, true, bought);
+                    }
+                    return inserted;
+                }
+            });
+            ShopContent.customEntries.put(ModRoles.STRIKER_ID, shop);
         }
 
         // 雇佣兵商店

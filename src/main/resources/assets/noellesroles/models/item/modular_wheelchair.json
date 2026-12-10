@@ -1,0 +1,43 @@
+{
+  "textures": {
+    "frame": "minecraft:block/polished_deepslate",
+    "steel": "minecraft:block/iron_block",
+    "joint": "minecraft:block/polished_andesite",
+    "particle": "#frame"
+  },
+  "elements": [
+    {
+      "name": "deck",
+      "from": [
+        3,
+        4,
+        1
+      ],
+      "to": [
+        13,
+        6,
+        14
+      ],
+      "faces": {
+        "up": {
+          "texture": "#frame"
+        },
+        "down": {
+          "texture": "#frame"
+        },
+        "west": {
+          "texture": "#frame"
+        },
+        "east": {
+          "texture": "#frame"
+        },
+        "north": {
+          "texture": "#frame"
+        },
+        "south": {
+          "texture": "#frame"
+        }
+      }
+    }
+  ]
+}

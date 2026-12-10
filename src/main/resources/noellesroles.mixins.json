@@ -17,6 +17,7 @@
     "roles.clone_doctor.CloneDoctorInventoryMixin",
     "roles.ma_chen_xu.GhostArtInventoryMixin",
     "roles.ma_chen_xu.GhostArtContainerMixin",
+    "roles.ma_chen_xu.GhostArtDropMixin",
     "halloween.HalloweenPlayerActionsMixin",
     "halloween.HalloweenLinkInventoryMixin",
     "halloween.HalloweenLinkPlayerMixin",
@@ -126,12 +127,16 @@
     "spear.LivingEntitySpearMixin",
     "roles.vtuber.ServerItemCooldownsAccessor",
     "roles.vtuber.VtuberWeaponCooldownMixin",
-    "network.ServerGamePacketListenerRivalBladeMixin"
+    "network.ServerGamePacketListenerRivalBladeMixin",
+    "rival_blades.ServerPlayerRivalBladeSwapMixin"
   ],
   "injectors": {
     "defaultRequire": 1
   },
   "client": [
+    "ChairHoveredSlotAccessor",
+    "ChairCreativeTabAccessor",
+    "ChairCreativeSlotMixin",
     "client.GravityFlipPuppetRenderMixin",
     "client.general.RouletteDevilVisibilityMixin",
     "client.general.RouletteDevilDispatchMixin",
@@ -267,6 +272,7 @@
     "client.roles.hakukofox.HakukoFoxPOVBodyRenderMixin",
     "client.sodium.HakukoFoxPOVSodiumSectionMixin",
     "client.spear.ItemInHandRendererSpearMixin",
+    "client.ChairAimMixin",
     "client.spear.MinecraftSpearAttackMixin",
     "client.spear.HumanoidModelSpearMixin",
     "client.roles.nature_spirit.HumanoidModelBambooSpearMixin",
@@ -287,7 +293,13 @@
     "client.rival_blades.MinecraftRivalBladeInputMixin",
     "client.rival_blades.ItemInHandRendererRivalBladeMixin",
     "client.rival_blades.HumanoidModelRivalBladeMixin",
-    "client.rival_blades.RivalBladeCameraShakeMixin"
+    "client.rival_blades.RivalBladeCameraShakeMixin",
+    "client.rival_blades.RivalBladeRollPlayerMixin",
+    "client.rival_blades.RivalBladeRollModelMixin",
+    "client.rival_blades.RivalBladeRollHandMixin",
+    "client.rival_blades.RivalBladeRollCameraMixin",
+    "client.rival_blades.RivalBladeRollInputMixin",
+    "client.rival_blades.CapeLayerRivalBladeMixin"
   ],
   "overwrites": {
     "requireAnnotations": true

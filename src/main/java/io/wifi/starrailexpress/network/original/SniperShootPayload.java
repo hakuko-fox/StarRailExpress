@@ -47,6 +47,7 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import org.agmas.noellesroles.content.block.scene.TrainTargetBlock;
+import org.agmas.noellesroles.content.entity.UndeadEntity;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -174,6 +175,10 @@ public record SniperShootPayload(Action action, int targetOrShooterId, @Nullable
                     if (org.agmas.noellesroles.game.command_block.CommandBlockCracks.isCrack(hitEntity)
                             && player.distanceTo(hitEntity) <= 200.0D) {
                         org.agmas.noellesroles.game.command_block.CommandBlockCracks.tryShatterWithWeapon(player, hitEntity);
+                    }
+                    // 狙击枪同样能摧毁亡灵（枪械全量支持，不再只认左轮）。
+                    if (hitEntity instanceof UndeadEntity undead && player.distanceTo(undead) <= 200.0D) {
+                        undead.shotByGun(player);
                     }
                     if (hitEntity instanceof io.wifi.starrailexpress.traindummy.TrainDummyEntity dummy
                             && dummy.canReceiveHits() && dummy.distanceTo(player) < 200.0) {

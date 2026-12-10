@@ -136,6 +136,7 @@ public class SRECommandRegister {
             io.wifi.starrailexpress.content.command.RoundSettingsCommand.register(dispatcher);
             StopCommand.register(dispatcher);
             GameUtilsCommand.register(dispatcher, registryAccess);
+            io.wifi.starrailexpress.station.StationCommand.register(dispatcher);
         }));
     }
 }

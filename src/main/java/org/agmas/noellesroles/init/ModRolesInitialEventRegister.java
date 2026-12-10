@@ -1191,16 +1191,15 @@ public class ModRolesInitialEventRegister {
                     return comp.useSkill();
                 }).announceToSelf(false).build());
 
-        // 破魔师技能注册：沉默50格外非杀手玩家，冷却130秒
-        RoleSkill.register(ModRoles.SPELLBREAKER, RoleSkill.skill(
-                SRE.id("spellbreaker_silence"),
-                "skill.noellesroles.spellbreaker.silence",
-                context -> {
-                    ServerPlayer player = context.player();
-                    RoleData.getOptional(SpellbreakerRoleData.class, player)
-                            .ifPresent(SpellbreakerRoleData::useAbility);
-                    return true;
-                }).cooldownSeconds(130).build());
+        RoleSkill.register(ModRoles.SPELLBREAKER,
+                RoleSkill.skill(SRE.id("spellbreaker_silence"), "skill.noellesroles.spellbreaker.silence",
+                        context -> RoleData.getOptional(SpellbreakerRoleData.class, context.player())
+                                .map(SpellbreakerRoleData::useAbility).orElse(false))
+                        .cooldownTicks(SpellbreakerRoleData.ABILITY_COOLDOWN).showOnHud(true).build(),
+                RoleSkill.skill(SRE.id("spellbreaker_totem"), "skill.noellesroles.spellbreaker.totem",
+                        context -> RoleData.getOptional(SpellbreakerRoleData.class, context.player())
+                                .map(SpellbreakerRoleData::giveTotem).orElse(false))
+                        .cooldownSeconds(90).showOnHud(true).build());
 
         // 更夫技能注册：敲钟，使附近玩家短暂透视游戏时间15秒，冷却90秒
         RoleSkill.register(ModRoles.WATCHMAN, RoleSkill.skill(
@@ -2266,9 +2265,9 @@ public class ModRolesInitialEventRegister {
                             if (!GameUtils.isPlayerAliveAndSurvival(player))
                                 return false;
                             if (!org.agmas.noellesroles.game.roles.innocence.veteran.VeteranKnifeHandler
-                                    .isHeldKnife(player.getMainHandItem())
+                                    .isVeteranKnife(player.getMainHandItem())
                                     && !org.agmas.noellesroles.game.roles.innocence.veteran.VeteranKnifeHandler
-                                            .isHeldKnife(player.getOffhandItem())) {
+                                            .isVeteranKnife(player.getOffhandItem())) {
                                 player.displayClientMessage(
                                         Component.translatable("message.noellesroles.veteran_dash.no_knife")
                                                 .withStyle(ChatFormatting.RED),

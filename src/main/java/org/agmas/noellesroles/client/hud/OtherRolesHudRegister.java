@@ -83,6 +83,7 @@ public class OtherRolesHudRegister {
         SwordsmanHud.register();
         MushroomScholarHud.register();
         RavenHud.register();
+        EagleHud.register();
         DaywalkerHud.register();
         DoomedSinnerHud.register();
         WraithAssassinHud.register();
@@ -108,6 +109,7 @@ public class OtherRolesHudRegister {
         PoolerHud.register();
         StarGathererHud.register();
         CentralControlHud.register();
+        StrikerHud.register();
         // 自定义职业HUD
         CustomRoleHud.register();
     }

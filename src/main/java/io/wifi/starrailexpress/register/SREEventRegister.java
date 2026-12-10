@@ -63,6 +63,7 @@ public class SREEventRegister {
     public static void registerEventHandlers() {
         PlayerInteractionHandler.register();
         EntityInteractionHandler.register();
+        io.wifi.starrailexpress.station.StationEvents.register();
         AFKEventHandler.register();
         PlayerMountainHandler.register();
         io.wifi.starrailexpress.game.modes.funny.mob.MobRiotRules.registerEvents();
@@ -162,6 +163,7 @@ public class SREEventRegister {
             io.wifi.starrailexpress.mapsystem.MapPackageLoader.clearAll();
         });
         ServerLifecycleEvents.SERVER_STOPPED.register((server) -> {
+            org.agmas.noellesroles.game.train.TrainRuntime.onServerStopped();
             SRE.SERVER = null;
         });
 
@@ -187,6 +189,10 @@ public class SREEventRegister {
             // 拉取赞助者名单（异步）
             io.wifi.starrailexpress.sponsor.SponsorManager.fetchAsync(server);
         });
+        // 列车调度：地图重置完成后扫描游玩区内的出发点并登记配置，
+        // 使远离玩家的出发点也能按点发车（倒计时由 TrainRuntime 全局 tick 推进）。
+        io.wifi.starrailexpress.event.OnTrainAreaHaveReseted.EVENT.register(
+                org.agmas.noellesroles.game.train.TrainRuntime::registerDepartures);
         ServerTickEvents.START_SERVER_TICK.register(serv -> {
             io.wifi.starrailexpress.game.voting.MapVotingManager.getInstance().tick();
         });
@@ -203,6 +209,8 @@ public class SREEventRegister {
             io.wifi.starrailexpress.content.item.SleepingBagManager.tick(serv);
             // 优惠大师：每 2 分钟发一张随机折扣券
             io.wifi.starrailexpress.game.modifier.ShopModifiers.tick(serv);
+            // 列车场景：全局推进已发车的投影，出发点方块只负责登记配置
+            org.agmas.noellesroles.game.train.TrainRuntime.tick(serv);
         });
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
             SRE.isLobby = SREConfig.instance().isLobby;

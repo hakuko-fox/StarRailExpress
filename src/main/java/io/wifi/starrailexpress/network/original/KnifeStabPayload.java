@@ -88,6 +88,7 @@ public record KnifeStabPayload(int target) implements CustomPacketPayload {
             if (role != null && !role.onUseKnife(player)) {
                 return;
             }
+            if (org.agmas.noellesroles.role_data.killer.SpellbreakerRoleData.blocksRoleItem(player, player.getMainHandItem())) return;
             Entity targetEntity = player.serverLevel().getEntity(targetId);
             if (targetEntity != null && !io.wifi.starrailexpress.training.TrainingRules.canInteract(player, targetEntity)) return;
             if (org.agmas.noellesroles.game.command_block.CommandBlockCracks.isCrack(targetEntity)) {

@@ -10,9 +10,11 @@ import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import io.wifi.starrailexpress.event.GameUtilityEvents;
 import io.wifi.starrailexpress.event.OnGameEnd;
 import io.wifi.starrailexpress.event.OnGameStarted;
+import io.wifi.starrailexpress.event.OnGameTrueStarted;
 import io.wifi.starrailexpress.event.OnPlayerDeath;
 import io.wifi.starrailexpress.game.GameConstants;
 import io.wifi.starrailexpress.game.GameUtils;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.ChatFormatting;
@@ -26,20 +28,35 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
 import org.agmas.harpymodloader.events.GameInitializeEvent;
 import org.agmas.noellesroles.packet.BroadcastMessageS2CPacket;
+import org.agmas.noellesroles.packet.ReturnVigilantePlayerListS2CPacket;
+import org.agmas.noellesroles.packet.ReturnVigilantePossessC2SPacket;
 import org.agmas.noellesroles.packet.ReturnVigilanteRebirthC2SPacket;
 import org.agmas.noellesroles.packet.ReturnVigilanteRoomListS2CPacket;
 import org.agmas.noellesroles.role.ModRoles;
 import org.agmas.noellesroles.utils.RoleUtils;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 /**
- * 返魂义警：开局旁观，限时内通过「反生」选择房间复生为义警，死亡后回到本职业。
+ * 返魂义警：开局旁观并随机跟随一名玩家，限时内通过「反生」选择房间复生为义警，死亡后回到本职业。
  */
 public class ReturnVigilanteRole extends NormalRole {
     /** 反生技能 ID。 */
     public static final ResourceLocation SKILL_ID = SRE.id("return_vigilante_rebirth");
+    /** 附魂技能 ID。 */
+    public static final ResourceLocation POSSESS_SKILL_ID = SRE.id("return_vigilante_possess");
+
+    /**
+     * 旁观等待复生期间断线的玩家。
+     *
+     * <p>玩家组件不跨重连保存，断线时先按 UUID 记账，重连时由账本判定真正死亡，
+     * 避免新玩家实体上的组件已经重置而漏判。
+     */
+    private static final Map<UUID, ServerLevel> REJOIN_DEATHS = new HashMap<>();
 
     public ReturnVigilanteRole(ResourceLocation id, int color) {
         super(id, color, true, false, MoodType.REAL, TMMRoles.CIVILIAN.getMaxSprintTime(), false);
@@ -52,21 +69,41 @@ public class ReturnVigilanteRole extends NormalRole {
                         context -> useSkill(context.player()))
                         .charges(ReturnVigilantePlayerComponent.MAX_USES)
                         .cooldownSeconds(ReturnVigilantePlayerComponent.COOLDOWN_SECONDS)
+                        .showOnHud(true).announceToSelf(false).build(),
+                RoleSkill.skill(POSSESS_SKILL_ID, "skill.noellesroles.return_vigilante.possess",
+                        context -> usePossessSkill(context.player()))
+                        .charges(ReturnVigilantePlayerComponent.MAX_POSSESS_USES)
+                        .cooldownSeconds(ReturnVigilantePlayerComponent.POSSESS_COOLDOWN_SECONDS)
                         .showOnHud(true).announceToSelf(false).build());
 
         // 新一局先清空所有玩家状态，再按实际职业初始化，避免跨局残留。
         GameInitializeEvent.EVENT.register((level, game, players) -> {
+            REJOIN_DEATHS.values().removeIf(saved -> saved == level);
             for (ServerPlayer player : level.players()) {
                 ReturnVigilantePlayerComponent.KEY.get(player).clear();
             }
         });
         OnGameStarted.EVENT.register(ReturnVigilanteRole::onGameStarted);
+        OnGameTrueStarted.EVENT.register(ReturnVigilanteRole::onGameTrueStarted);
         OnGameEnd.EVENT.register((level, game) -> {
+            REJOIN_DEATHS.values().removeIf(saved -> saved == level);
             for (ServerPlayer player : level.players()) {
-                ReturnVigilantePlayerComponent.KEY.get(player).clearRestrictions();
-                ReturnVigilantePlayerComponent.KEY.get(player).clear();
+                ReturnVigilantePlayerComponent component = ReturnVigilantePlayerComponent.KEY.get(player);
+                // 复生身份只在本局有效：局末仍是义警时先变回返魂义警，再做统一清理。
+                SRERole role = game.getRole(player);
+                if (component.isReborn() && role != null
+                        && role.identifier().equals(TMMRoles.VIGILANTE.identifier())) {
+                    component.setRebornTransition(true);
+                    RoleUtils.changeRole(player, ModRoles.RETURN_VIGILANTE, true, false, false, false, true);
+                    component.setRebornTransition(false);
+                }
+                // 游戏结束立即回到自己的视角，不等待下一 tick 的组件清理。
+                component.releasePossession(player);
+                component.clearRestrictions();
+                component.clear();
             }
         });
+        ServerLifecycleEvents.SERVER_STOPPED.register(server -> REJOIN_DEATHS.clear());
 
         // 超时 / 退出重进造成的真正死亡不可被任何复活入口救回。
         GameUtilityEvents.ALLOW_REVIVE.register((player, destination) ->
@@ -83,12 +120,14 @@ public class ReturnVigilanteRole extends NormalRole {
             component.setRebornTransition(true);
             RoleUtils.changeRole(sp, ModRoles.RETURN_VIGILANTE, true, false, false, false, true);
             component.setRebornTransition(false);
+            sp.setGameMode(GameType.SPECTATOR);
+            sp.setCamera(sp);
             component.onRebornDeath(sp);
             RoleUtils.sendWelcomeAnnouncement(sp, ModRoles.RETURN_VIGILANTE);
         });
 
-        // 旁观期间退出重进：按「掉出后室」判死一次并真正死亡。
-        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> server.execute(() -> {
+        // 旁观等待期间断线：按 UUID 记账；玩家组件不跨重连，不能把判定留在 JOIN 时读组件。
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
             ServerPlayer sp = handler.getPlayer();
             if (sp == null || sp.level().isClientSide()) return;
             SREGameWorldComponent game = SREGameWorldComponent.KEY.get(sp.level());
@@ -96,22 +135,67 @@ public class ReturnVigilanteRole extends NormalRole {
             if (!game.isRole(sp, ModRoles.RETURN_VIGILANTE)) return;
             ReturnVigilantePlayerComponent component = ReturnVigilantePlayerComponent.KEY.get(sp);
             if (!component.isWaitingRebirth() || component.isTrulyDead() || !sp.isSpectator()) return;
+            REJOIN_DEATHS.put(sp.getUUID(), sp.serverLevel());
+        });
+
+        // 旁观期间退出重进：由账本命中后判真正死亡，并清零全部技能次数。
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> server.execute(() -> {
+            ServerPlayer sp = handler.getPlayer();
+            if (sp == null || sp.level().isClientSide()) return;
+            ServerLevel pending = REJOIN_DEATHS.remove(sp.getUUID());
+            if (pending == null) return;
+            SREGameWorldComponent game = SREGameWorldComponent.KEY.get(sp.level());
+            if (game.getGameStatus() != SREGameWorldComponent.GameStatus.ACTIVE) return;
+            if (!game.isRole(sp, ModRoles.RETURN_VIGILANTE)) return;
+            ReturnVigilantePlayerComponent component = ReturnVigilantePlayerComponent.KEY.get(sp);
             component.trueDeath(sp);
             GameUtils.forceKillPlayer(sp, false, null, GameConstants.DeathReasons.FELL_OUT_OF_TRAIN);
         }));
     }
 
+    /**
+     * 注册复活时的附身守卫。
+     *
+     * <p>必须放在其它复活否决监听之后：数组事件遇到首个否决就会短路，
+     * 这样只有复活确实放行时才会解除附身，不会误清掉被否决后的旁观视角。
+     * 返魂义警的职业数据跨复活保留，因此需要在这里主动断开。</p>
+     */
+    public static void registerRevivePossessionGuard() {
+        GameUtilityEvents.ALLOW_REVIVE.register((player, destination) -> {
+            if (player instanceof ServerPlayer sp) {
+                ReturnVigilantePlayerComponent.KEY.maybeGet(sp)
+                        .ifPresent(component -> component.releasePossession(sp));
+            }
+            return true;
+        });
+    }
+
     private static void onGameStarted(ServerLevel level) {
+        initializeWaitingPlayers(level);
+    }
+
+    /**
+     * 职业轮选、志愿海选等模式在开局时仍是「职业待定」，真正职业到选完才写入。
+     * 因此在正式开局时再检查一次，保证返魂义警无论何时拿到职业都会进入旁观等待复生。
+     */
+    private static void onGameTrueStarted(ServerLevel level) {
+        initializeWaitingPlayers(level);
+    }
+
+    /** 按实际职业初始化旁观状态；已初始化过的玩家不再重复处理。 */
+    private static void initializeWaitingPlayers(ServerLevel level) {
         SREGameWorldComponent game = SREGameWorldComponent.KEY.get(level);
         for (ServerPlayer sp : level.players()) {
             if (!game.isRole(sp, ModRoles.RETURN_VIGILANTE)) continue;
+            ReturnVigilantePlayerComponent component = ReturnVigilantePlayerComponent.KEY.get(sp);
+            if (component.isRoundInitialized()) continue;
             sp.setGameMode(GameType.SPECTATOR);
             sp.setCamera(sp);
-            ReturnVigilantePlayerComponent.KEY.get(sp).startRound(sp);
+            component.startRound(sp);
         }
     }
 
-    /** 技能入口：仅能在返魂义警的旁观状态下释放。 */
+    /** 一技能「反生」入口：仅能在返魂义警的旁观状态下释放。 */
     public static boolean useSkill(ServerPlayer sp) {
         if (sp == null || sp.level().isClientSide()) return false;
         SREGameWorldComponent game = SREGameWorldComponent.KEY.get(sp.level());
@@ -123,13 +207,17 @@ public class ReturnVigilanteRole extends NormalRole {
                             .withStyle(ChatFormatting.RED), true);
             return false;
         }
-        component.consumeSkill(sp);
-        openPicker(sp);
-        return true;
+        // 页面可被取消：此时只打开选择器，不扣次数、不进入冷却。
+        component.setAwaitingPick(true);
+        if (!openPicker(sp)) {
+            component.setAwaitingPick(false);
+            return false;
+        }
+        return false;
     }
 
     /** 下发可选房间列表，页面由客户端绘制。 */
-    private static void openPicker(ServerPlayer sp) {
+    private static boolean openPicker(ServerPlayer sp) {
         AreasWorldComponent areas = AreasWorldComponent.KEY.get(sp.level());
         List<Integer> rooms = new ArrayList<>();
         for (int room = 1; room <= areas.getRoomCount(); room++) {
@@ -141,9 +229,50 @@ public class ReturnVigilanteRole extends NormalRole {
             sp.displayClientMessage(
                     Component.translatable("message.noellesroles.return_vigilante.no_room")
                             .withStyle(ChatFormatting.RED), true);
-            return;
+            return false;
         }
         ServerPlayNetworking.send(sp, new ReturnVigilanteRoomListS2CPacket(rooms));
+        return true;
+    }
+
+    /** 二技能「附魂」入口：仅能在返魂义警的旁观状态下释放。 */
+    public static boolean usePossessSkill(ServerPlayer sp) {
+        if (sp == null || sp.level().isClientSide()) return false;
+        SREGameWorldComponent game = SREGameWorldComponent.KEY.get(sp.level());
+        if (!game.isRunning() || !game.isRole(sp, ModRoles.RETURN_VIGILANTE)) return false;
+        ReturnVigilantePlayerComponent component = ReturnVigilantePlayerComponent.KEY.get(sp);
+        if (!component.canUsePossessSkill(sp)) {
+            sp.displayClientMessage(
+                    Component.translatable("message.noellesroles.return_vigilante.cannot_possess")
+                            .withStyle(ChatFormatting.RED), true);
+            return false;
+        }
+        // 取消或没有可用目标都不扣次数、不进入冷却。
+        component.setAwaitingPossessPick(true);
+        if (!openPlayerPicker(sp)) {
+            component.setAwaitingPossessPick(false);
+            return false;
+        }
+        return false;
+    }
+
+    /** 下发可选玩家列表，头像页面由客户端绘制。 */
+    private static boolean openPlayerPicker(ServerPlayer sp) {
+        List<UUID> candidates = new ArrayList<>();
+        for (ServerPlayer candidate : sp.serverLevel().players()) {
+            if (candidate.getUUID().equals(sp.getUUID())) continue;
+            if (GameUtils.isPlayerAliveAndSurvival(candidate)) {
+                candidates.add(candidate.getUUID());
+            }
+        }
+        if (candidates.isEmpty()) {
+            sp.displayClientMessage(
+                    Component.translatable("message.noellesroles.return_vigilante.no_player")
+                            .withStyle(ChatFormatting.RED), true);
+            return false;
+        }
+        ServerPlayNetworking.send(sp, new ReturnVigilantePlayerListS2CPacket(candidates));
+        return true;
     }
 
     /** 服务端处理页面回传；所有选择都重新校验，防止伪造包。 */
@@ -155,7 +284,10 @@ public class ReturnVigilanteRole extends NormalRole {
             component.setAwaitingPick(false);
             return;
         }
-        if (!component.isWaitingRebirth() || component.isTrulyDead()) return;
+        if (!component.isWaitingRebirth() || component.isTrulyDead()) {
+            component.setAwaitingPick(false);
+            return;
+        }
 
         AreasWorldComponent areas = AreasWorldComponent.KEY.get(sp.level());
         Vec3 spawn = payload.room() >= 1 && payload.room() <= areas.getRoomCount()
@@ -164,15 +296,37 @@ public class ReturnVigilanteRole extends NormalRole {
             sp.displayClientMessage(
                     Component.translatable("message.noellesroles.return_vigilante.spawn_failed")
                             .withStyle(ChatFormatting.RED), true);
+            component.setAwaitingPick(false);
             return;
         }
 
-        component.setAwaitingPick(false);
+        // 确认选择后才真正消耗次数与冷却；取消或无效房间都不会消耗。
+        component.consumeSkill(sp, SKILL_ID);
         GameUtils.revivePlayer(sp, spawn.x, spawn.y + 1.0D, spawn.z);
         RoleUtils.changeRole(sp, TMMRoles.VIGILANTE, true, false, false, false, true);
         RoleUtils.sendWelcomeAnnouncement(sp, TMMRoles.VIGILANTE);
         component.markReborn(sp);
         broadcastRebirth(sp);
+    }
+
+    /** 附魂页面回传：只有点击了仍可附身的玩家才会扣次数与冷却。 */
+    public static void handlePossessChoice(ServerPlayer sp, ReturnVigilantePossessC2SPacket payload) {
+        if (sp == null || sp.level().isClientSide()) return;
+        ReturnVigilantePlayerComponent component = ReturnVigilantePlayerComponent.KEY.get(sp);
+        if (!component.isAwaitingPossessPick()) return;
+        component.setAwaitingPossessPick(false);
+        if (payload.cancel()) return;
+
+        SREGameWorldComponent game = SREGameWorldComponent.KEY.get(sp.level());
+        if (!game.isRunning() || !game.isRole(sp, ModRoles.RETURN_VIGILANTE)) return;
+        if (!component.canUsePossessSkill(sp)) return;
+
+        UUID targetUuid = payload.target();
+        if (targetUuid == null || targetUuid.equals(sp.getUUID())) return;
+        if (!(sp.serverLevel().getPlayerByUUID(targetUuid) instanceof ServerPlayer target)
+                || !GameUtils.isPlayerAliveAndSurvival(target)) return;
+        if (!component.possess(sp, targetUuid)) return;
+        component.consumeSkill(sp, POSSESS_SKILL_ID);
     }
 
     /** 全场播报与音效：播报写法参考起义军修饰符，不套用广播员前缀。 */

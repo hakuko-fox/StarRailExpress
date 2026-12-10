@@ -1,6 +1,8 @@
 package org.agmas.noellesroles.game.roles.neutral.rival_blades;
 
 import io.wifi.starrailexpress.game.GameUtils;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.entity.player.Player;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -35,6 +37,13 @@ public final class RivalBladesRules {
     public static final int ITEM_GUN_TICKS = 2100;        // 105s 枪
     /** 四样全部发齐后，每隔 45s 补给一件当前缺失的战术道具。 */
     public static final int ITEM_REPLENISH_INTERVAL_TICKS = 900;
+    /** 切换左轮手枪到主手时强制施加的冷却（0.3s = 6 ticks），防止切枪瞬狙。 */
+    public static final int SWAP_GUN_COOLDOWN_TICKS = 6;
+    /**
+     * 当左轮剩余冷却不超过此值时，切枪同样会把冷却重设为 {@link #SWAP_GUN_COOLDOWN_TICKS}，
+     * 避免「卡着冷却尾巴切枪」白嫖一次开火。
+     */
+    public static final int SWAP_GUN_RESET_THRESHOLD_TICKS = 6;
 
     /** 拼刀 AB 角力参数。 */
     public static final int CLASH_DURATION_TICKS = 50;
@@ -48,6 +57,12 @@ public final class RivalBladesRules {
 
     /** 选择杀手阵营的初始金币。 */
     public static final int KILLER_INITIAL_COINS = 150;
+
+    /** 抉择杀手阵营后，每击杀一名玩家获得的击杀赏金。 */
+    public static final int KILLER_KILL_REWARD_COINS = 100;
+
+    /** 白板长刀每击杀一名玩家后进入的原版物品冷却（30 秒 = 600 ticks）。 */
+    public static final int BLANK_LONGBLADE_KILL_COOLDOWN_TICKS = 30 * 20;
 
     /** 开局仅有 1 名对立双刀时，等待 5s 视为宿敌不存在。 */
     public static final int SOLO_GRACE_TICKS = 100;
@@ -121,6 +136,50 @@ public final class RivalBladesRules {
         return (outOfCombatTicks - OUT_OF_COMBAT_TRIGGER_TICKS) % OUT_OF_COMBAT_INTERVAL_TICKS == 0;
     }
 
+    /** 该玩家当前是否正处于对立双刃对决中（角色与阶段判断，便于服务端复用）。 */
+    public static boolean isDueling(@Nullable Player player) {
+        return RivalBladesRole.isDueling(player);
+    }
+
+    /**
+     * 对决期间不会因为击杀平民而被没收武器：此时枪械目标只可能是宿敌，
+     * 枪械冷却完全由切枪规则接管。
+     */
+    public static boolean keepsGunAfterShooting(@Nullable Player player) {
+        return isDueling(player);
+    }
+
+    /**
+     * 交接棒式随机抽取：粘液弹与燃烧弹轮流占据奖励序列的前两个槽位。
+     *
+     * @param incumbent 本局此前已经出现过的那一种；{@code null} 表示两种都还没出现，此时由随机决定
+     * @param random    世界随机源
+     * @return {@code true} 表示粘液弹占据首槽，{@code false} 表示燃烧弹占据首槽
+     */
+    public static boolean rollSlimeFirst(@Nullable Boolean incumbent, RandomSource random) {
+        if (incumbent == null) {
+            return random.nextBoolean();
+        }
+        return !incumbent;
+    }
+    /** 累计战斗时长达到任意道具门槛后，即可开始循环补给（含粘液弹 / 燃烧弹）。 */
+    public static boolean tacticalCycleUnlocked(int combatActiveTicks) {
+        return combatActiveTicks >= Math.min(ITEM_SLIME_TICKS, ITEM_INCENDIARY_TICKS);
+    }
+
+    /**
+     * 切换左轮手枪到主手时需要强制重设的冷却；返回 {@code 0} 表示无需干预。
+     *
+     * @param remainingCooldownTicks 当前左轮剩余冷却（0 表示不在冷却中）
+     */
+    public static int swapGunCooldownToApply(int remainingCooldownTicks) {
+        if (remainingCooldownTicks > SWAP_GUN_RESET_THRESHOLD_TICKS) {
+            return 0;
+        }
+        return SWAP_GUN_COOLDOWN_TICKS;
+    }
+
+
     /**
      * 对立双刃初始护盾数量曲线：
      * 少人局给予更高倍率（约 2.4x），多人局平滑回落至约 1.6x+，始终高于 1.5x 倍率。
@@ -130,6 +189,32 @@ public final class RivalBladesRules {
         double multiplier = 1.60D + 0.80D * Math.exp(-Math.max(0, n - 4) / 10.0D);
         int shields = (int) Math.round(n * multiplier);
         return Math.max(shields, (int) Math.floor(n * 1.5D) + 1);
+    }
+
+    /** 每层护盾折算的虚拟血量。护盾已改为「增加虚拟血量上限」，不再作为独立吸收层。 */
+    public static final int VIRTUAL_HP_PER_SHIELD = 20;
+
+    /** 额外虚拟血量能够兑现的最大护盾层数：超过这一层数不再叠加，血上限的增长到此为止。 */
+    public static final int MAX_VIRTUAL_HP_SHIELDS = 10;
+
+    /**
+     * 把护盾层数折算成「额外虚拟血量上限」，并做上限保护。
+     *
+     * <p>按 {@link #VIRTUAL_HP_PER_SHIELD} 每层折算，最多认
+     * {@link #MAX_VIRTUAL_HP_SHIELDS} 层，因此额外上限的封顶值为
+     * {@code MAX_VIRTUAL_HP_SHIELDS * VIRTUAL_HP_PER_SHIELD} 点。</p>
+     *
+     * @param shields 当前护盾层数（负值视为 0）
+     * @return 额外虚拟血量上限（0 ~ 封顶值）
+     */
+    public static int bonusVirtualHealthForShields(int shields) {
+        int layers = Math.max(0, Math.min(shields, MAX_VIRTUAL_HP_SHIELDS));
+        return layers * VIRTUAL_HP_PER_SHIELD;
+    }
+
+    /** 额外虚拟血量上限的封顶值（当前配置下为 10 × 20 = 200 点）。 */
+    public static int maxBonusVirtualHealth() {
+        return MAX_VIRTUAL_HP_SHIELDS * VIRTUAL_HP_PER_SHIELD;
     }
 
     /** 根据对决经过时间计算解锁阶位（0 ~ 5）。 */

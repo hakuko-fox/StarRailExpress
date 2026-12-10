@@ -88,5 +88,8 @@
   "commands.listroles.type.role": "§6[Role]",
   "commands.listroles.type.modifier": "§3[Modifier]",
   "commands.changemodifier.player.notification.failed.norole": "Modifier modification failed: player %s has no role!",
-  "commands.managerolesui.synced": "Role / modifier toggle state synced"
+  "commands.managerolesui.synced": "Role / modifier toggle state synced",
+  "commands.changerole.rival_blades.success": "Set %s and %s as rival blades against each other (%s)",
+  "commands.changerole.rival_blades.side.crimson": "Crimson blade",
+  "commands.changerole.rival_blades.side.azure": "Azure blade"
 }

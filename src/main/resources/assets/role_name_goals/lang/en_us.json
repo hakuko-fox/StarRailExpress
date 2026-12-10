@@ -856,5 +856,22 @@
   "announcement.star.role.rival_blades": "Rival Blades",
   "announcement.star.goals.rival_blades": "Our war is the melody that reshapes the world — slay your rival and choose your final faction",
   "announcement.star.modifier.starrailexpress.discount_master": "Discount Master",
-  "announcement.star.modifier.starrailexpress.veteran_sleeper": "Veteran Sleeper"
+  "announcement.star.modifier.starrailexpress.veteran_sleeper": "Veteran Sleeper",
+  "announcement.star.role.auto_mechanic": "Auto Mechanic",
+  "announcement.star.role.noellesroles.auto_mechanic": "Auto Mechanic",
+  "announcement.star.goals.auto_mechanic": "Keep passengers moving safely.",
+  "announcement.star.role.eagle": "Eagle",
+  "announcement.star.goals.eagle": "Charge your wings with laser strikes and burn every rival.",
+  "announcement.star.win.eagle": "The Eagle wins independently!",
+  "game.win.star.eagle": "The Eagle has burned everything to ashes.",
+  "announcement.star.role.investor": "Investor",
+  "announcement.star.goals.investor": "Buy low, sell high, and win with whoever survives.",
+  "announcement.star.role.striker": "Striker",
+  "announcement.star.role.noellesroles.striker": "Striker",
+  "announcement.star.goals.striker": "The ball is at your feet, and victory is just ahead!",
+  "announcement.star.win.generic": "%s wins!",
+  "game.win.star.generic": "%s claimed the victory this round.",
+  "announcement.star.win.chair_wheel_race": "Wheelchair race champion!",
+  "announcement.star.win.echo_freight": "Echo Freight finished",
+  "game.win.star.echo_freight": "Echo Freight has concluded for this round."
 }

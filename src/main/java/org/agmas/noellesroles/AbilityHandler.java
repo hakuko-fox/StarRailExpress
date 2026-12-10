@@ -444,15 +444,12 @@ public class AbilityHandler {
             return;
         }
         if (gameWorldComponent.isRole(player, ModRoles.OLDMAN)) {
-            if (player.getVehicle() != null && player.getVehicle() instanceof WheelchairEntity we) {
-                if (player.getCooldowns().isOnCooldown(ModItems.WHEELCHAIR)) {
+            if (player.getVehicle() instanceof WheelchairEntity we && we.getType() == org.agmas.noellesroles.init.ModEntities.WHEELCHAIR) {
+                if (player.getCooldowns().isOnCooldown(ModItems.WHEELCHAIR) || !we.requireLockAccess(player)) {
                     return;
                 }
-                var chairDurability = we.durability;
+                if (!RoleUtils.insertStackInFreeSlot(player, we.packStandardWheelchair())) return;
                 we.discard();
-                var it = ModItems.WHEELCHAIR.getDefaultInstance();
-                it.setDamageValue(it.getMaxDamage() - chairDurability / 20);
-                RoleUtils.insertStackInFreeSlot(player, it);
                 player.stopRiding();
                 player.getCooldowns().addCooldown(ModItems.WHEELCHAIR, 40);
                 player.displayClientMessage(

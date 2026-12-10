@@ -140,3 +140,72 @@
 - 下降由 26 tick 开始、持续 30 tick、最多错峰 6 tick，最迟 62 tick（约 3.1 秒）落地。镜头与渲染共用动画高度，揭页、庆祝和吊线收起同步加快；1/2/8/24/32 人 × 5 种窗口 × 8 个入场时点的角点投影和纸景内界检查通过。
 - 同步远端最新 master 后执行 `./gradlew :test --tests 'io.wifi.starrailexpress.settlement.*' :remapJar --console=plain`：BUILD SUCCESSFUL。10 个结算套件、76 项通过，0 失败/错误/跳过；JAR ZIP 完整性、新身份逻辑入包与定向 `git diff --check` 通过。
 - 未运行本轮 Minecraft 实机截图或 Iris 视觉验收；上述构图计算与纯逻辑回归不代表实机观感已经验收。
+
+### 结算收尾不再闪回 MVP 海报，也不再黑屏
+
+- `SettlementOverlay` 的海报段（`time < POSTER_TICKS`）改成独占画面：页眉、章节字、字幕、跳过签和幕布都等海报收完（`POSTER_TICKS`）再画，章节标题的淡入也从这一刻才开始。旧版在这段窗口里仍然先画页头并保留字幕/跳过签，海报淡出的那几帧会把下面的漫画页头一起闪出来，看起来就是「巨大的 MVP 又闪了一下」。
+- 叠层不再各用一套时钟：`SettlementClient.clock(partial)`（`playTick + clamp(partial,0,1)`）同时给叠层、舞台渲染、镜头与后处理使用，帧间插值不会把时间推过海报/回放的切换点。
+- 结算结束后不再把叠层切回纯黑遮罩：STOP 只把会话冻结为 `DONE`，`DONE` 期间本叠层完全不画（既不压黑也不重画海报/标题），真正清理交给下一局开始（`clear`）、新会话（`PREPARE`）或 `DONE_LIMIT`（200 tick）兜底。`isBlack()` 只覆盖 `LOADING/READY`。
+- 原版 HUD 不再一直被隐藏：`DONE` 第 2 个 tick 就把 `options.hideGui` 还原成会话前的值。旧版在 `DONE` 段一直保持 `hideGui = true`，而服务端此时已恢复视角、玩家可以自由移动，画面既没有世界也没有胜负 HUD，看起来就是「结算画面结束后黑屏」。
+- 镜头只在 `PLAYING` 接管。`FINISHING`/`DONE` 不再写入舞台机位，也不再推进演出时钟（不会重放动作/事件/皮肤音效）；位置与朝向交回客户端始终保留的玩家自定义相机实体，`clear()` 只清除客户端设置的自定义相机实体，不把机位还原到会话开始前的落点（那会把玩家拉回舞台上方）。
+- 舞台人物与后处理只在 `PLAYING` 绘制，收尾阶段不会再残留一帧角色或整屏滤镜。
+- `RoundTextRenderer` 在结算激活时让 `OptimizedTextRenderer` 标记脏帧，舞台退出后胜负 HUD 能完整重建一次。
+- 验证：`./gradlew :compileJava` 与 `./gradlew :test --tests 'io.wifi.starrailexpress.settlement.*'` 成功，结算 10 个套件共 78 项通过，0 失败/错误/跳过（含新增的海报结束边界回归）。未进行游戏内实机截图或 Iris/光影验收。
+
+### 结束/跳过时短暂「虚空」（只有地平线、没有地形）修复
+
+现象：按 Enter 跳过或自然结束后，画面先变成只有地平线/天空、地形全黑，过一段时间才恢复。
+
+根因（三处叠加）：
+
+1. `SettlementCameraMixin` 在 `Camera#setup` 的 `HEAD` 直接填几个字段并取消整个 setup。收尾/结束分支只 `return` 不再写位置，`Camera` 因此既没有 `level` 也可能停在旧的舞台机位上——`LevelRenderer` 拿到的是过期/空的相机状态，只能画出天空和虚空，要等服务端传送或别处重建相机才恢复。
+2. 客户端上报 `FINISHED` 后立刻把会话冻结成 `DONE` 并交还画面，但服务端要先恢复位姿、送回大厅、再撤销相机绑定才会发 `STOP`。这段窗口里镜头还压在舞台座位上（黑箱内部：有地平线、没有地形），叠层却已经让开了。
+3. 演出刚进入 `PLAYING` 前（`LOADING`/`READY`）不接管机位，直接用玩家脚下的原始坐标取景；`LevelRenderer` 的「相机周围有已编译区块」判定此时可能为假，整个世界被跳过。
+
+修复：
+
+- 相机改为**不取消原版 setup**：`SettlementCameraMixin` 让原版完整计算，再用 `@Inject(method = "setRotation", at = RETURN)` 在每次写入朝向后叠加结算机位（本帧只应用一次）。收尾/离场阶段不再写任何舞台机位，`Camera` 的 `level/entity` 由 `SettlementCameraAccess#surrenderTo` 补齐，镜头自然回到玩家/旁观实体。
+- 新增 `SettlementWorldRenderMixin`：结算激活期间让 `LevelRenderer#isSectionCompiled` 的判定为真，避免「相机周围没有已编译区块 → 跳过整个世界 → 只剩天空 + 虚空」。
+- `FINISHING` 改为「继续压黑等 STOP」：`isBlack()` 覆盖该窗口，只给 `FINISH_GRACE = 1` 帧补画，超过则 `vacate()`（停止接管镜头与画面）。收到 `STOP` 后进入 `DONE`，此时才逐 tick 判定 `worldReady`（玩家位置未跳变、脚下 3×3 区块全 `FULL`、光照更新跑空、连续 3 帧稳定），满足后才撤下黑场；`VACATE_LIMIT = 400` tick 兜底。
+- `LOADING/READY` 阶段就开始用舞台中心接管机位，`smoothPosition` 从上一帧机位（而非玩家脚下旧坐标）平滑推进，避免开场镜头飞越一段空世界。
+- `clear()` 不再把会话开始前的舞台落点写回相机，改为交还原版，避免下一局首帧同样闪空世界。
+
+验证：`./gradlew :compileJava`、`./gradlew :test --tests 'io.wifi.starrailexpress.settlement.*'`（10 个套件 78 项全部通过，0 失败/错误/跳过）、`./gradlew :remapJar -x test` 均成功。已核对 `Camera#setup` 中存在 `Entity#getViewYRot(F)F` 与 `setRotation(FF)`、`LevelRenderer#renderLevel` 中存在 `isSectionCompiled(BlockPos)Z`，注入点存在。**未在实机验证**本次修复的视觉效果。
+
+### 结束后视野被放大／锁定（FOV 未交还）修复
+
+现象：结算结束后视野明显比平时更广，像被固定在结算镜头的缩放值上。
+
+根因：`SettlementGameRendererMixin` 的 `getFov` 与 `resetProjectionMatrix` 只判断 `SettlementClient.isActive()`。收尾/离场（`FINISHING`/`DONE`）阶段镜头虽然已经交回玩家，这两个注入仍然把世界视场锁在结算的 `smoothFov`（约 46°），并继续叠结算的 roll；玩家自己的视野设置、开镜、运镜、药水等 FOV 修改全部失效。
+
+修复：两个注入改用 `SettlementClient.ownsCamera()`（`active && phase != FINISHING && phase != DONE`），与相机接管保持同一口径。镜头一交还，`getFov` 与投影矩阵立刻回到原版链路（设置值 + 用户缩放 + 各玩法 FOV 效果）。
+
+验证：`./gradlew :compileJava` 与 `./gradlew :test --tests 'io.wifi.starrailexpress.settlement.*'`（78 项通过，0 失败/错误/跳过）成功。**未在实机验证**视野恢复效果。
+
+### 长按跳过演出后仍被定身、界面全无修复
+
+现象：长按 Enter 跳过结尾演出后，玩家站在大厅落点上约十秒不能移动、不能攻击也不能用道具；同一段时间屏幕上看不到任何界面（快捷栏、聊天、胜负 HUD 全部没有），像是卡住了。
+
+根因：客户端把「演出是否还在接管画面」和「结算会话是否已经清理」混成同一个标志。`SettlementClient.active` 在收到服务端 `STOP` 后不会立刻清掉，而是继续保持 `true` 直到 `DONE_LIMIT = 200` tick 兜底；而下面这些锁全部挂在 `isActive()` 上：
+
+- `SettlementInputMixin` 取消 `KeyboardInput.tick`，清空全部移动/跳跃/潜行输入；
+- `SettlementGuiMixin` 取消 `Gui.render`，原版 HUD 与挂在 `Gui.render` RETURN 上的全部自定义 HUD 一起消失；
+- `SettlementLevelMixin` / `SettlementEntityMixin` / `SettlementParticleMixin` / `SettlementBlockEntityMixin` / `SettlementWorldRenderMixin` 让天空、云、实体、粒子、方块实体不渲染；
+- `SettlementInteractionMixin` 禁掉攻击与用物，`SettlementGameRendererMixin` 藏掉手持物、走路晃动与方块轮廓；
+- `SettlementSoundMixin` 与 SVC 语音特效过滤按会话状态继续静音现场音；
+- `RoundTextRenderer.tick()` 提前 return，胜负倒计时与结算音整段停住。
+
+服务端其实早已放开玩家（清掉结局施加的禁移动/隔离效果、恢复游戏模式、传送回大厅落点，见 `SettlementManager#finish`），剩下的十秒完全是客户端自己锁人。
+
+修复：新增 `SettlementClient.isPerforming()`（volatile，语音线程要读），只在演出真正接管时为真：
+
+- `PREPARE` 时置真；收到 `STOP`（自然结束或长按跳过）进入 `finish()` 时立刻置假；`clear()` 兜底置假。
+- 移动锁、攻击/用物锁、手持物与晃动、方块轮廓、天空/云/实体/粒子/方块实体遮挡、区块渲染兜底、音效过滤、SVC 语音特效过滤、HUD 取消，全部改用 `isPerforming()`。
+- `RoundTextRenderer.tick()` 只在演出期间冻结胜负倒计时与结算音；演出结束当帧继续推进，胜负 HUD 按原有时长正常消失（不再多挂十秒）。
+- `SettlementGameRendererMixin` 的同帧重申镜头改用 `ownsCamera()`，与已有的 FOV/投影口径一致。
+- `tickVacate` 里「玩家没有跳到别处」的容差从 32 格放宽到 256 格：演出结束后玩家已经能自由走动，
+  走开几十格不应再被当成传送没生效，否则会一直压黑到 `VACATE_LIMIT` 兜底。
+
+演出结束后仍保留两处刻意延迟，避免露出半成品世界：叠层在区块重建并稳定前继续压黑（`isWorldReady`），`options.hideGui` 在 `DONE` 第 2 个 tick 还原。
+
+验证：`./gradlew :compileJava` 成功（仅剩既有的 DynamicLights 弃用警告）；`./gradlew :test --tests 'io.wifi.starrailexpress.settlement.*'` 结算 10 个套件 78 项全部通过，0 失败/错误/跳过。**未在实机验证**跳过后立刻可移动、HUD 立刻回归的观感。

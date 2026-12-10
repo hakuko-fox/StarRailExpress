@@ -43,7 +43,11 @@ import java.util.UUID;
 import java.util.function.Predicate;
 
 public class ClientAbilityHandler {
-    private static final long WHEEL_HOLD_THRESHOLD_MS = 180L;
+    /**
+     * 长按技能键 / 切换技能键呼出轮盘所需的按住时长。
+     * 原 180ms，提速 20% 后为 144ms（= 180 / 1.2），轮盘弹出更快。
+     */
+    private static final long WHEEL_HOLD_THRESHOLD_MS = 144L;
 
     private static boolean unifiedSkillHeld;
     private static int heldSlot = -1;
@@ -101,7 +105,8 @@ public class ClientAbilityHandler {
 
         if (abilityKeyTracking && abilityDown && !abilityWheelOpened) {
             if (hasUnified && Util.getMillis() - abilityHoldStartMs >= WHEEL_HOLD_THRESHOLD_MS) {
-                List<Definition> defs = RoleSkill.getDefinitions(role);
+                // 只列出当前可见（已解锁）的技能，避免露出尚未解锁的技能槽位
+                List<Definition> defs = RoleSkill.getVisibleDefinitions(role, client.player);
                 if (!defs.isEmpty()) {
                     abilityWheelOpened = true;
                     client.execute(() -> client.setScreen(
@@ -128,7 +133,7 @@ public class ClientAbilityHandler {
 
         if (nextKeyTracking && nextDown && !nextWheelOpened) {
             if (hasUnified && Util.getMillis() - nextHoldStartMs >= WHEEL_HOLD_THRESHOLD_MS) {
-                List<Definition> selectable = RoleSkill.getSelectableDefinitions(role);
+                List<Definition> selectable = RoleSkill.getSelectableDefinitions(role, client.player);
                 if (!selectable.isEmpty()) {
                     nextWheelOpened = true;
                     client.execute(() -> client.setScreen(
@@ -149,7 +154,7 @@ public class ClientAbilityHandler {
         if (client.player == null || role == null || def == null) {
             return;
         }
-        List<Definition> defs = RoleSkill.getDefinitions(role);
+        List<Definition> defs = RoleSkill.getVisibleDefinitions(role, client.player);
         List<Definition> subList = defs.stream().filter(d -> d.shifted() == def.shifted()).toList();
         int slot = Math.max(0, subList.indexOf(def));
         var ability = SREAbilityPlayerComponent.KEY.get(client.player);
@@ -167,7 +172,7 @@ public class ClientAbilityHandler {
             return;
         }
         if (def.modeSwitch()) {
-            List<Definition> defs = RoleSkill.getDefinitions(role);
+            List<Definition> defs = RoleSkill.getVisibleDefinitions(role, client.player);
             List<Definition> subList = defs.stream().filter(d -> d.shifted() == def.shifted()).toList();
             int slot = Math.max(0, subList.indexOf(def));
             ClientPlayNetworking.send(new UnifiedSkillInputC2SPacket(
@@ -270,8 +275,12 @@ public class ClientAbilityHandler {
         }
 
         if (RoleSkill.hasUnifiedSkills(currentRole)) {
-            var defs = RoleSkill.getDefinitions(currentRole);
+            // 当前可见（已解锁）技能的槽位表，与服务端 useUnified 的过滤保持一致
+            var defs = RoleSkill.getVisibleDefinitions(currentRole, client.player);
             var ability = SREAbilityPlayerComponent.KEY.get(client.player);
+            if (defs.isEmpty()) {
+                return;
+            }
             heldSlot = ability.getSelectedSkill();
             unifiedSkillHeld = true;
             boolean sneaking = client.player.isShiftKeyDown();
@@ -327,7 +336,7 @@ public class ClientAbilityHandler {
 
         var ability = SREAbilityPlayerComponent.KEY.get(client.player);
         heldSlot = ability.getSelectedSkill();
-        var defs = RoleSkill.getDefinitions(role);
+        var defs = RoleSkill.getVisibleDefinitions(role, client.player);
         if (defs.isEmpty()) {
             return;
         }
@@ -387,7 +396,7 @@ public class ClientAbilityHandler {
             // 切换键只负责触发这个模式技能，不要求玩家真的蹲下。
             var definition = modeSwitch.get();
             boolean shifted = definition.shifted();
-            var definitions = RoleSkill.getDefinitions(role);
+            var definitions = RoleSkill.getVisibleDefinitions(role, client.player);
             var subList = definitions.stream().filter(d -> d.shifted() == shifted).toList();
             ClientPlayNetworking.send(new UnifiedSkillInputC2SPacket(
                     Math.max(0, subList.indexOf(definition)),

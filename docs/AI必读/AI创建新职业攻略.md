@@ -45,7 +45,7 @@
 
 > 特殊刷新池 / 自定义胜利：继承 `EggRole` / `TouhouRole` / `CustomWinnerRole`，或直接 `implements EggRoleInterface` / `TouhouRoleInterface` / `CustomWinnerRoleInterface`（**接口说明见 §12**）。
 
-> 职业注册**不需要**改任何中央清单：`TMMRoles` 全局 map 会自动收录（`registerRole` 里按 `identifier` 注册）。但职业名/描述等翻译键是**必须**补的，否则游戏里显示错误文本。
+> 职业注册**不需要**改任何中央清单：`TMMRoles` 全局 map 会自动收录（`registerRole` 里按 `identifier` 注册）。但职业名/描述等翻译键是**必须**补的，否则游戏里显示错误文本。新出的职业还必须同步加入 `src/main/resources/data/starrailexpress/role_pools.json`；除非明确属于常驻池或东方系列池，否则应补进 `blast_carnival`（爆破狂欢）与 `dark_hours`（黑暗之时）这类投票池，不要只放进常驻池，否则投票选不到、不会自然刷新。
 
 ---
 
@@ -134,7 +134,7 @@ public static SRERole PROGRAMMER = TMMRoles.registerRole(new ProgrammerRole(
 | `setCanSeeCoin(boolean)` | 是否看得见金币（**默认就是 true**，杀手/买东西的职业一般不用写；非杀手要发钱才写） |
 | `setCanUseInstinctAndNightVision(boolean)` / `setInstinctType(...)` / `setBeSeenInstinctType(...)` | 直觉/夜视 |
 | `setVigilanteTeam(true)` / `setSpecialVigilante(true)` / `setSpecialPolice(true)` | 警长阵营相关 |
-| `setNeutrals(true)` / `setNeutralForKiller(...)` / `setNeutralForInnocent(...)` | 中立阵营 |
+| `setNeutrals(true)` / `setNeutralForKiller(...)` / `setNeutralForInnocent(...)` | 中立阵营（中立还分四种细分：杀手方中立 / 偏好中立 / 特殊中立 / 独立胜利中立，依附对象不同，文案也不同，选错会让文案与实际胜负不符，见 §2.6） |
 | `setCanPickUpRevolver(boolean)` | 能否捡起地上的枪 |
 | `setTaskReward(int, int, ItemStack...)` / `setKillExtraCoinAwards(int)` | 任务奖励 / 击杀额外金币 |
 | `setPassiveIncome(int)` / `setCanAutoAddMoney(boolean)` / `setInitialCoinCount(int)` | 收入相关 |
@@ -160,6 +160,44 @@ public static SRERole PROGRAMMER = TMMRoles.registerRole(new ProgrammerRole(
 @Override public ResourceLocation getPsychoSkin(Player player, boolean isSlim) // 疯狂状态皮肤
 @Override public void onPsychoOver(Player player, SREPlayerPsychoComponent c) // 疯狂状态结束
 ```
+
+### 2.6 中立阵营的四种细分：依附对象写对，文案才不错
+
+中立阵营在 U 键页都显示「中立阵营」，但**依附对象与胜负权限完全不同**；写错文案会让玩家以为自己能独立赢下这局。
+
+| | 杀手方中立 | 偏好中立（好人方中立） | 特殊中立 | 独立胜利中立 |
+| --- | --- | --- | --- | --- |
+| 构造 | `RoleTeam.NEUTRAL_KILLER`（`setNeutralForKiller(true)`） | `RoleTeam.NEUTRAL_INNOCENT`（`setNeutralForInnocent(true)`） | `RoleTeam.NEUTRAL_SPECIAL`（`setSpecialNeutral(true)`） | `RoleTeam.NEUTRAL_INDEPENDENT_WIN` / `RoleType.INDEPENDENT_WIN_NEUTRAL` |
+| 依附对象 | **只**依附杀手一方 | **只**依附平民一方 | **不绑定具体阵营**，依附任意一方（本局谁赢就跟谁） | 不依附任何人，靠自己的条件 |
+| 是否影响对局结果 | 不会 | 不会 | **不会**（`checkWin` 不返回 `CUSTOM`，`CustomWinnerClass` 里也没有它的分支） | **会**：`checkWin` 达成条件返回 `WinStatus.CUSTOM`，或直接 `RoleUtils.customWinnerWin(...)` |
+| 判定入口 | `isNeutralForKiller()` | `isNeutralForInnocent()` | `isSpecialNeutral()`；`isIndependentWinNeutral()` 为 **false** | `isIndependentWinNeutral()` 为 **true**（`SRERole.java:1337-1343`） |
+| 介绍文案第 2 行 | `与杀手一同获胜` | `与平民一同获胜` | `依附任意一方获胜` | `拥有独立胜利条件` |
+| 心情旗帜 | 通用 `mood_jester` | 通用 `mood_good_neu` | 通用 `mood_neu_special` | 可做专属旗帜，见 `docs/独立胜利中立心情旗帜.md` |
+
+参考实现：
+
+- **杀手方中立**：巫女 `WitchMaidenRole`（`RoleType.NEUTRALS_FOR_KILLERS`），文案「随杀手一同获胜」。
+- **偏好中立**：幻影幽魂 `PHANTOM_SPIRIT`（`RoleType.NEUTRALS_FOR_INNOCENT`）。
+- **特殊中立**：投资人 `InvestorRole`（有胜者时只要活着就算赢 → 依附任意一方）；
+  圣诞节的圣诞爷爷 `SantaRole` 也是特殊中立：`checkWin` 恒返回 `NOT_MODIFY`，
+  靠 `didPlayerWin` 在「本局已有胜者」时按投递完成度搭伙获胜 —— 文案必须写「依附任意一方获胜」，
+  写「拥有独立胜利条件」是错的（`docs/christmas.md` 有完整说明）。
+- **独立胜利中立**：南瓜精 `PumpkinSpiritRole`（`RoleType.INDEPENDENT_WIN_NEUTRAL` + `checkWin` 返回 `CUSTOM` + `PumpkinSpiritHandler` 里 `RoleUtils.customWinnerWin`）。
+
+坑：
+
+1. `checkWin` 只对**存活玩家**调用（`CustomWinnerClass.checkWinnerBuiltin`），死了就再也触发不了独立胜利。
+2. `didPlayerWin` 的返回值会**整体覆盖**阵营默认判定
+   （`SREMurderGameMode.isPlayerTheWinner`：`isWinner = cwr.didPlayerWin(player, isWinner, winStatus)`），
+   想「追加胜利」不要写成替换。
+3. U 键分类只按 `RoleTeam.NEUTRAL_INDEPENDENT_WIN.matches(role)` 判定，**与文案无关**：
+   领袖、蜜蜂家族的文案写的是「与追随者一同获胜」「和蜜蜂家族一同存活到最后胜利」，
+   但它们没有标记偏好 / 杀手方 / 事件 / 特殊中立，代码上属于独立胜利中立；
+   反过来文案写了「拥有独立胜利条件」也不代表代码就是独立胜利中立 —— **一切以构造器里的 `RoleTeam` 为准**。
+4. 「依附任意一方」≠「依附某一阵营」：只跟杀手走要写 `RoleTeam.NEUTRAL_KILLER`，
+   只跟平民走要写 `RoleTeam.NEUTRAL_INNOCENT`，两者都写「依附任意一方获胜」属于阵营选错。
+5. `setCustomMoodFlag` 只是「任意职业都能挂旗帜」的兜底手段，别拿它替代阵营选择：
+   依附型中立应当使用阵营通用旗帜。
 
 ---
 
@@ -549,6 +587,10 @@ ServerPlayNetworking.registerGlobalReceiver(XxxC2SPacket.ID,
 | `screen.<命名空间>.<屏幕>.*` | `assets/noellesroles/lang/zh_cn.json` | 界面标题/提示（本项目界面统一放 noellesroles 语言文件） |
 | `message.noellesroles.<职业>.*` | 同上 | 运行时提示 |
 | `skill.noellesroles.<职业>.<技能>` | 同上 | 技能名 |
+
+分区规范：`role_modifier_intro/lang/*.json` 中，**新职业介绍键（`info.screen.roleid.*`）统一写在 `"==================== 修饰符 ====================": "",` 这一行上方，新修饰符介绍键（`info.screen.modifier.*`）统一写在下方**；介绍文案按 `AGENT.md` 的「职业 / 物品介绍文案规则」写。
+
+目标文案：`announcement.star.goals.<路径>` 只写一句面向玩家的追求或氛围文案，参考已有 goals，**不要在 goals 里描述技能**（技能名、按键、具体效果都不要写）。
 
 细节坑：
 - 文案里出现**字面百分号**要写 `%%`（例：`"只有2%%的概率刷新"`）；`%s` 占位符照常写。请不要使用%d，而是使用%s + 代码端`String.format("%d", 数值)`。

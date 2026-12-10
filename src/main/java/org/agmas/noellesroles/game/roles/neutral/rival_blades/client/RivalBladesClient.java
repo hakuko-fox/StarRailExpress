@@ -4,8 +4,11 @@ import io.wifi.starrailexpress.api.SRERole;
 import io.wifi.starrailexpress.api.TMMRoles;
 import io.wifi.starrailexpress.api.data.RoleData;
 import io.wifi.starrailexpress.client.SREClient;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import io.wifi.starrailexpress.event.client.ClientGameplayEvents;
 import io.wifi.starrailexpress.event.client.CommonInstinctEvents;
+import io.wifi.starrailexpress.event.client.OnGameFinishedClient;
 import io.wifi.starrailexpress.event.client.OnGameStartedClient;
 import io.wifi.starrailexpress.event.client.RoleInstinctEvents;
 import io.wifi.starrailexpress.game.GameUtils;
@@ -18,6 +21,7 @@ import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import org.agmas.noellesroles.client.utils.InstinctManager;
+import org.agmas.noellesroles.game.modes.rival_blades_tournament.RivalBladesTournamentGameMode;
 import org.agmas.noellesroles.game.roles.neutral.rival_blades.RivalBladesRules;
 import org.agmas.noellesroles.packet.RivalBladeClashStateS2CPacket;
 import org.agmas.noellesroles.packet.RivalBladeCombatFxS2CPacket;
@@ -25,6 +29,8 @@ import org.agmas.noellesroles.packet.RivalBladesOpenFactionS2CPacket;
 import org.agmas.noellesroles.packet.RivalBladesSyncS2CPacket;
 import org.agmas.noellesroles.role.ModRoles;
 import org.agmas.noellesroles.role_data.neutral.RivalBladesRoleData;
+import org.agmas.noellesroles.packet.RivalBladeCombatFxS2CPacket;
+import org.agmas.noellesroles.packet.RivalBladeFxS2CPacket;
 import org.joml.Vector3f;
 
 /**
@@ -43,8 +49,30 @@ public final class RivalBladesClient {
         registered = true;
 
         RivalBladesHud.register();
+        RivalBladesMusic.register();
+        RivalBladesFxClient.register();
 
-        OnGameStartedClient.EVENT.register(RivalBladesClientState::clear);
+        ClientPlayNetworking.registerGlobalReceiver(RivalBladeFxS2CPacket.ID,
+                (payload, context) -> context.client().execute(() -> RivalBladesFxClient.apply(payload)));
+
+        ClientTickEvents.END_CLIENT_TICK.register(RivalBladesFxClient::tick);
+
+        // 演出层：黑幕、四字红字、屏幕边缘染色与决胜判词统一画在 HUD 之上
+        HudRenderCallback.EVENT.register((graphics, deltaTick) ->
+                RivalBladesFxClient.render(graphics, deltaTick.getGameTimeDeltaPartialTick(false)));
+
+        // 开局 / 换局复位：清空缓存状态与残留的黑幕、胜负演出
+        OnGameStartedClient.EVENT.register(() -> {
+            RivalBladesClientState.clear();
+            RivalBladesFxClient.reset();
+        });
+
+        // 对局结束复位：服务端会主动广播空同步包，这里再兜一层——
+        // 万一同步包丢失或结算界面遮挡，也不会把战袍披风/拼刀 HUD 留在画面上。
+        OnGameFinishedClient.EVENT.register(() -> {
+            RivalBladesClientState.clear();
+            RivalBladesFxClient.reset();
+        });
 
         ClientPlayNetworking.registerGlobalReceiver(RivalBladesSyncS2CPacket.ID,
                 (payload, context) -> context.client().execute(() -> RivalBladesClientState.applySync(payload)));
@@ -58,23 +86,52 @@ public final class RivalBladesClient {
         ClientPlayNetworking.registerGlobalReceiver(RivalBladesOpenFactionS2CPacket.ID,
                 (payload, context) -> context.client().execute(() -> handleOpenFaction(payload)));
 
-        // 杀手本能覆盖：击败宿敌前完全无法透视任何人；击败宿敌后恢复透视开关
+        // 本能覆盖：存活对决期间无法透视任何人；胜出后只有跟随杀手阵营才解锁本能。
+        // 阵亡后本地 RoleData 仍停留在 DUELING，必须放行才能走通用的旁观者本能逻辑。
         ClientGameplayEvents.INSTINCT_OVERRIDE.register(player -> {
             if (SREClient.gameComponent == null || !SREClient.gameComponent.isRole(player, ModRoles.RIVAL_BLADES)) {
+                return TrueFalseResult.PASS;
+            }
+            if (!GameUtils.isPlayerAliveAndSurvival(player)) {
                 return TrueFalseResult.PASS;
             }
             if (RivalBladesClientState.isDueling(player.getUUID())) {
                 return TrueFalseResult.FALSE;
             }
             RivalBladesRoleData data = RoleData.getNullable(RivalBladesRoleData.class, player);
-            if (data != null && data.phase == RivalBladesRoleData.Phase.DUELING) {
+            if (data != null) {
+                if (data.phase == RivalBladesRoleData.Phase.DUELING
+                        || data.chosenFaction != RivalBladesRoleData.ChosenFaction.KILLER) {
+                    return TrueFalseResult.FALSE;
+                }
+                return TrueFalseResult.PASS;
+            }
+            // 本地 RoleData 尚未同步时退回同步包里的阵营字段，避免短暂误开本能
+            var entry = RivalBladesClientState.getEntry(player.getUUID());
+            if (entry != null && (entry.phaseOrdinal() == RivalBladesRoleData.Phase.DUELING.ordinal()
+                    || entry.chosenFactionOrdinal() != RivalBladesRoleData.ChosenFaction.KILLER.ordinal())) {
                 return TrueFalseResult.FALSE;
             }
             return TrueFalseResult.PASS;
         });
 
-        // 双方在对决期间全程以赤红/苍蓝边框向所有存活玩家与旁观者高亮发光
+        // 双方在对决期间全程以赤红/苍蓝边框向所有存活玩家与旁观者高亮发光；
+        // 锦标赛模式下：存活玩家仅能透视/高亮自己当前的目标（未同步完或候选时一律不高亮任何人）
         CommonInstinctEvents.ALIVE_COMMON_BEFORE_EVENT.register((self, target, instinctEnabled) -> {
+            RivalBladesRoleData selfData = RoleData.getNullable(RivalBladesRoleData.class, self);
+            boolean isTournamentMode = (selfData != null && selfData.tournament)
+                    || (SREClient.gameComponent != null
+                            && SREClient.gameComponent.getGameMode() instanceof RivalBladesTournamentGameMode);
+            if (isTournamentMode) {
+                if (target instanceof Player tp) {
+                    if (selfData != null && !selfData.tournamentCandidate
+                            && selfData.rivalUuid != null && tp.getUUID().equals(selfData.rivalUuid)) {
+                        return TrueFalseAndCustomResult.custom(RivalBladesRules.COLOR_CRIMSON);
+                    }
+                    return TrueFalseAndCustomResult.disallow();
+                }
+                return TrueFalseAndCustomResult.pass();
+            }
             if (target instanceof Player tp && RivalBladesClientState.isDueling(tp.getUUID())) {
                 var e = RivalBladesClientState.getEntry(tp.getUUID());
                 if (e != null) {
@@ -96,7 +153,7 @@ public final class RivalBladesClient {
             return TrueFalseAndCustomResult.pass();
         });
 
-        // 击败宿敌后的观察者透视：选择杀手则拥有杀手直觉，否则拥有全场透视
+        // 击败宿敌后的观察者透视：只有选择杀手阵营才拥有杀手直觉
         RoleInstinctEvents.OBSERVER_HIGHLIGHT_EVENT.register(ModRoles.RIVAL_BLADES_ID,
                 (client, self, target, hasInstinct) -> {
                     if (!hasInstinct || SREClient.gameComponent == null) {
@@ -112,11 +169,7 @@ public final class RivalBladesClient {
                                 ? SREClient.gameComponent.getRole(tp) : null;
                         return InstinctManager.getDefaultKillerAliveInstinct(self, target, selfRole, targetRole);
                     }
-                    if (target instanceof Player tp && !tp.isSpectator()
-                            && GameUtils.isPlayerAliveAndSurvival(tp)) {
-                        return TrueFalseAndCustomResult.custom(TMMRoles.CIVILIAN.color());
-                    }
-                    return TrueFalseAndCustomResult.pass();
+                    return TrueFalseAndCustomResult.disallow();
                 });
 
         // 若胜者选择了杀手阵营，杀手方本能也能像队友一样透视到该玩家
@@ -223,6 +276,8 @@ public final class RivalBladesClient {
                 }
             }
             case RivalBladeCombatFxS2CPacket.FX_DODGE -> {
+                // 服务端批准的翻滚：记录方向与时长，供模型整周前滚与镜头表现使用。
+                RivalBladesClientState.startRoll(pkt.actorId(), (float) dir.x, (float) dir.z);
                 for (int i = 0; i < 20; i++) {
                     double ox = (mc.level.random.nextDouble() - 0.5D) * 0.75D;
                     double oy = mc.level.random.nextDouble() * 1.45D;
