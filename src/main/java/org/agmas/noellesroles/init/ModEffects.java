@@ -160,6 +160,8 @@ public class ModEffects {
             new SimpleMobEffect(MobEffectCategory.HARMFUL, 0xFFFFFF));
     public static final Holder<MobEffect> USED_BANED = register("used_baned",
             new SimpleMobEffect(MobEffectCategory.HARMFUL, 0xFFFFFF));
+    public static final Holder<MobEffect> ROLE_ITEM_BANED = register("role_item_baned",
+            new SimpleMobEffect(MobEffectCategory.HARMFUL, 0x842EAA));
     public static final Holder<MobEffect> MOVEMENT_KEY_BLOCK = register("movement_key_block",
             new SimpleMobEffect(MobEffectCategory.HARMFUL, 0xFF8C00));
 
@@ -515,10 +517,38 @@ public class ModEffects {
             new SimpleMobEffect(MobEffectCategory.NEUTRAL, 0xD9C86B));
 
     /**
+     * 风格化滤镜效果：卡通世界（灵动彩色手绘描边 + 柔萌色阶 + 星光点缀，覆盖世界与物品）
+     */
+    public static final Holder<MobEffect> CARTOON_FILTER = register("cartoon_filter",
+            new SimpleMobEffect(MobEffectCategory.NEUTRAL, 0xFF9DE6));
+
+    /**
+     * 风格化滤镜效果：古风山水画（青绿矿彩 + 宣纸肌理 + 松烟墨线与流岚）
+     */
+    public static final Holder<MobEffect> GUOFENG_FILTER = register("guofeng_filter",
+            new SimpleMobEffect(MobEffectCategory.NEUTRAL, 0x5EB8A2));
+
+    /**
+     * 风格化滤镜效果：黑白水墨画（墨分五色 + 宣纸飞白与湿墨晕染）
+     */
+    public static final Holder<MobEffect> INK_WASH_FILTER = register("ink_wash_filter",
+            new SimpleMobEffect(MobEffectCategory.NEUTRAL, 0xD4D1C8));
+
+    /**
      * 玩家隔离：看不见/听不见其他玩家
      */
     public static final Holder<MobEffect> PLAYER_ISOLATION = register("player_isolation",
             new SimpleMobEffect(MobEffectCategory.HARMFUL, 0x6A5ACD));
+
+    /**
+     * 玩家语音隔离：拥有者听不到其他玩家的语音，但游戏音效、音乐与环境声不受影响。
+     *
+     * <p>只拦截接收端语音，不阻止拥有者说话，也不隐藏玩家模型或名字。
+     * 拦截见 {@code org.agmas.noellesroles.voice.NoellesrolesVoiceChatPlugin#shouldBanVoice}。
+     */
+    public static final Holder<MobEffect> PLAYER_VOICE_ISOLATION = register("player_voice_isolation",
+            new SimpleMobEffect(MobEffectCategory.HARMFUL, 0x4FA8D8));
+
     /**
      * 重金属语音：让 simple voice chat 的说话音色变低沉
      */

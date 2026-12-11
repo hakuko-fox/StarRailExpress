@@ -33,15 +33,17 @@ public final class SettlementOverlay {
 
     public static void render(float partialTick) {
         if (!SettlementClient.isActive()) return;
+        // 世界已重建完成：彻底放下叠层，画面交还原版（HUD 也已在 STOP 后交还）。
+        if (SettlementClient.isFinished() && SettlementClient.isWorldReady()) return;
         Minecraft mc = Minecraft.getInstance();
         // 后处理及 HUD 共用状态保护，防止污染 Iris、原版后处理或下帧的 GUI。
         try (SettlementRenderState ignored = new SettlementRenderState()) {
             mc.getMainRenderTarget().bindWrite(true);
-            RenderSystem.disableScissor(); RenderSystem.colorMask(true, true, true, true);
             RenderSystem.depthMask(false);
             if (!SettlementClient.isBlack() && screenAllowed(mc) && mc.getOverlay() == null)
                 SettlementPostEffect.render(partialTick);
             mc.getMainRenderTarget().bindWrite(true);
+            RenderSystem.disableScissor(); RenderSystem.colorMask(true, true, true, true);
             int w = mc.getWindow().getGuiScaledWidth(), h = mc.getWindow().getGuiScaledHeight();
             RenderSystem.backupProjectionMatrix();
             RenderSystem.setProjectionMatrix(new Matrix4f().setOrtho(0, w, h, 0, 1000, 21000),
@@ -54,9 +56,12 @@ public final class SettlementOverlay {
                 RenderSystem.disableScissor(); RenderSystem.enableBlend(); RenderSystem.defaultBlendFunc();
                 RenderSystem.setShaderColor(1, 1, 1, 1);
                 GuiGraphics g = new GuiGraphics(mc, mc.renderBuffers().bufferSource());
-                if (SettlementClient.isBlack() || !screenAllowed(mc) || mc.getOverlay() != null)
+                if (!screenAllowed(mc) || mc.getOverlay() != null || SettlementClient.isBlack()) {
+                    // 加载黑场、或演出期间打开背包/暂停菜单时压黑，避免里面的世界画面漏出舞台。
                     g.fill(0, 0, w, h, 0xFF000000);
-                else draw(g, w, h, partialTick);
+                } else {
+                    draw(g, w, h, partialTick);
+                }
                 g.flush();
             } finally {
                 RenderSystem.getModelViewStack().popMatrix(); RenderSystem.applyModelViewMatrix();
@@ -66,37 +71,45 @@ public final class SettlementOverlay {
     }
 
     private static void draw(GuiGraphics g, int w, int h, float partial) {
+        // 离场/结束后只保留黑场：此时镜头已交还原版，画舞台等于把「不存在的演出」叠在真实世界上。
+        if (SettlementClient.isFinished() || SettlementClient.isVacated()) { g.fill(0,0,w,h,0xFF000000); return; }
         var snapshot=SettlementClient.snapshot();
         if(snapshot==null) { g.fill(0,0,w,h,0xFF000000);return; }
         var frame=SettlementClient.presentation(partial);
         var layout=SettlementClient.layout(partial);
         double time=frame.time(); float ui=layout.ui();
         int edge=Math.max(3,Math.round(4*ui)),margin=Math.round(22*ui);
-        g.fill(0,0,w,edge,SURFACE);g.fill(0,h-edge,w,h,SURFACE);
-        g.fill(0,edge,edge,h-edge,SURFACE);g.fill(w-edge,edge,w,h-edge,SURFACE);
-        g.renderOutline(edge,edge,w-edge*2,h-edge*2,INK);
-        // 深纸色信息带与浅色文字分开定义，压暗大面积底色而不连带压暗字幕。
-        g.fill(edge+1,edge+1,w-edge-1,Math.round(25*ui),SURFACE);
-        text(g,Component.translatable("settlement.starrailexpress.comic.running"),margin,Math.round(11*ui),
-                w-margin*2,.72f*ui,MUTED,false);
-        Component chapter=Component.translatable(frame.closing()?"settlement.starrailexpress.comic.next":"settlement.starrailexpress.comic.issue");
-        text(g,chapter,w-Math.round(150*ui)-margin,Math.round(11*ui),Math.round(150*ui),.72f*ui,INK,true);
-        g.fill(margin,Math.round(25*ui),w-margin,Math.round(25*ui)+1,0x332F3432);
+        // 海报段由 drawMvp 独占整幅画面：页眉、章节字、字幕、跳过签和幕布都等海报收完再出现，
+        // 否则海报淡出的那几帧会把下面的漫画页头一起闪出来。
+        boolean poster=time<SettlementPresentation.POSTER_TICKS;
+        if(!poster) {
+            g.fill(0,0,w,edge,SURFACE);g.fill(0,h-edge,w,h,SURFACE);
+            g.fill(0,edge,edge,h-edge,SURFACE);g.fill(w-edge,edge,w,h-edge,SURFACE);
+            g.renderOutline(edge,edge,w-edge*2,h-edge*2,INK);
+            // 深纸色信息带与浅色文字分开定义，压暗大面积底色而不连带压暗字幕。
+            g.fill(edge+1,edge+1,w-edge-1,Math.round(25*ui),SURFACE);
+            text(g,Component.translatable("settlement.starrailexpress.comic.running"),margin,Math.round(11*ui),
+                    w-margin*2,.72f*ui,MUTED,false);
+            Component chapter=Component.translatable(frame.closing()?"settlement.starrailexpress.comic.next":"settlement.starrailexpress.comic.issue");
+            text(g,chapter,w-Math.round(150*ui)-margin,Math.round(11*ui),Math.round(150*ui),.72f*ui,INK,true);
+            g.fill(margin,Math.round(25*ui),w-margin,Math.round(25*ui)+1,0x332F3432);
+        }
 
         speedLines(g,w,h,(float)frame.impact(),ui);
-        if(time>=SettlementPresentation.POSTER_TICKS+32 && time<320) {
-            float fade=envelope(time-SettlementPresentation.POSTER_TICKS,32,12,179,23);
+        if(!poster && time<320) {
+            // 章节标题等海报完全收完后才淡入，不能在淡出途中抢一帧。
+            float fade=envelope(time-SettlementPresentation.POSTER_TICKS-14,0,14,179,23);
             int pw=Math.min(w-margin*2,Math.round(370*ui)),x=(w-pw)/2;
             text(g,Component.translatable("settlement.starrailexpress.comic.chapter"),x,Math.round(30*ui),
                     pw,.65f*ui,tint(PAPER,fade*.75f),true);
             text(g,Component.literal(SettlementClient.title().getString()).withStyle(ChatFormatting.BOLD),x,
                     Math.round(43*ui),pw,1.55f*ui,tint(PAPER,fade),true);
         }
-        if(time<SettlementPresentation.POSTER_TICKS) g.fill(0,0,w,h,INK);
+        if(poster) g.fill(0,0,w,h,INK);
         if(!frame.closing() && time>=320 && SettlementClient.eventIndex()>=0) drawCaption(g,layout,time);
         if(time>=SettlementPresentation.ENTRANCE_END+8 && !frame.closing() && frame.hero()<.02) drawIdentities(g,layout,frame);
 
-        if(time>=100 && !frame.closing()) {
+        if(!poster && time>=100 && !frame.closing()) {
             int pw=Math.round(155*ui),x=w-margin-pw,y=h-Math.round(16*ui);
             // 跳过签沿用深纸色，避免画面下沿保留一整条刺眼的米白。
             g.fill(x-4,y-3,w-margin+4,y+Math.round(10*ui),tint(SURFACE,.87f));
@@ -104,8 +117,8 @@ public final class SettlementOverlay {
             float held=Math.min(1,SettlementClient.holdTicks()/30f);
             if(held>0) g.fill(x,y+Math.round(10*ui),x+Math.round(pw*held),y+Math.round(12*ui),RED);
         }
-        shutters(g,w,h,time,snapshot.durationTicks());
-        if(time<SettlementPresentation.POSTER_TICKS) drawMvp(g,layout,(float)frame.hero(),time+202);
+        if(!poster) shutters(g,w,h,time,snapshot.durationTicks());
+        if(poster) drawMvp(g,layout,(float)frame.hero(),time+202);
         if(frame.closing()) {
             float fade=envelope(time,snapshot.durationTicks()-58,18,snapshot.durationTicks()-22,22);
             int pw=Math.min(w-margin*2,Math.round(264*ui)),ph=Math.round(72*ui),x=(w-pw)/2,y=(h-ph)/2;
@@ -128,12 +141,6 @@ public final class SettlementOverlay {
         int top=(int)(h*.145),bottom=(int)(h*.91);
         g.fill(edge,top,w-edge,bottom,tint(0xFFB92140,fade));
         g.fillGradient(edge,top,w-edge,bottom,tint(0x006B1930,0),tint(0xFF6B1930,fade*.45f));
-        // 巨幅字是背景版式，不是再给场上每个人套一块浮动面板。
-        var font=Minecraft.getInstance().font;
-        g.pose().pushPose();g.pose().translate(w*.16-(1-SettlementPresentation.easeOut((time-204)/14))*w*.12,h*.19,0);
-        g.pose().scale(w*.78f/Math.max(1,font.width("MVP")),h*.57f/font.lineHeight,1);
-        g.drawString(font,Component.literal("MVP").withStyle(ChatFormatting.BOLD),0,0,tint(PAPER,fade*.13f),false);
-        g.pose().popPose();
         text(g,Component.translatable("settlement.starrailexpress.hero.banner"),Math.round(w*.055f),Math.round(h*.175f),
                 Math.round(w*.72f),.82f*ui,tint(PAPER,fade*.8f),false);
         // 确定性的印刷网点，避免随机闪烁和高频动画噪点。

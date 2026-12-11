@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 
+import io.wifi.starrailexpress.SRE;
 import org.agmas.noellesroles.Noellesroles;
 import org.agmas.noellesroles.component.DefibrillatorComponent;
 import org.agmas.noellesroles.component.FoodDrinkGlowComponent;
@@ -27,11 +28,13 @@ import org.agmas.noellesroles.component.ModComponents;
 import org.agmas.noellesroles.content.item.StalkerKnifeItem;
 import org.agmas.noellesroles.game.roles.innocence.adventurer.AdventurerRole;
 import org.agmas.noellesroles.game.roles.innocence.assault.AssaultTrooperRole;
+import org.agmas.noellesroles.game.roles.innocence.auto_mechanic.AutoMechanicRole;
 import org.agmas.noellesroles.game.roles.innocence.central_control.CentralControlRole;
 import org.agmas.noellesroles.game.roles.innocence.cake_maker.CakeMakerRole;
 import org.agmas.noellesroles.game.roles.innocence.great_detective.GreatDetectiveRole;
 import org.agmas.noellesroles.game.roles.innocence.mortician.MorticianRole;
 import org.agmas.noellesroles.game.roles.innocence.nurse.NurseRole;
+import org.agmas.noellesroles.game.roles.innocence.striker.StrikerRole;
 import org.agmas.noellesroles.game.roles.killer.boom_maniac.BoomManiacRole;
 import org.agmas.noellesroles.game.roles.innocence.watchman.WatchmanRole;
 import org.agmas.noellesroles.game.roles.innocence.magician.MagicianRole;
@@ -226,6 +229,7 @@ public class ModRoles {
     public static final ResourceLocation AVENGER_ID = Noellesroles.id("avenger");
     public static final ResourceLocation PRANKSTER_ID = Noellesroles.id("prankster");
     public static final ResourceLocation ENGINEER_ID = Noellesroles.id("engineer");
+    public static final ResourceLocation AUTO_MECHANIC_ID = SRE.xiaoheihandId("auto_mechanic");
     public static final ResourceLocation FIGHTER_ID = Noellesroles.id("fighter");
     public static final ResourceLocation AGENT_ID = Noellesroles.id("agent");
     public static final ResourceLocation ATHLETE_ID = Noellesroles.id("athlete");
@@ -262,6 +266,8 @@ public class ModRoles {
     public static final ResourceLocation SHADOW_FALCON_ID = Noellesroles.id("shadow_falcon");
     // 肉汁角色 ID
     public static final ResourceLocation MEATBALL_ID = Noellesroles.id("meatball");
+    // 前锋角色 ID
+    public static final ResourceLocation STRIKER_ID = Noellesroles.id("striker");
     // 殡仪员角色 ID
     public static final ResourceLocation MORTICIAN_ID = Noellesroles.id("mortician");
     // 大侦探角色 ID
@@ -583,6 +589,15 @@ public class ModRoles {
             .setCanSeeCoin(true).setRoleData(MeatballRoleData::new).setDefaultMax(1)
             .setCanBeRandomedByOtherRoles(false)
             .setDefaultEnableChance(2500).setDefaultEnableNeededPlayerCount(12);
+
+    /**
+     * 前锋角色 - 平民阵营
+     */
+    public static SRERole STRIKER = TMMRoles.registerRole(
+            new StrikerRole(STRIKER_ID, new Color(245, 158, 11).getRGB()))
+            .setCanSeeCoin(true)
+            .setRoleData(org.agmas.noellesroles.role_data.innocence.StrikerRoleData::new)
+            .setDefaultMax(1);
 
     /**
      * 殡仪员角色 - 平民阵营
@@ -1342,7 +1357,7 @@ public class ModRoles {
      * 是「任意状态条」（口渴 / 饥饿 / 污染都算），不能用来限定保暖值地图；</li>
      * <li>{@code addUnrefreshableTasks(LIGHT_STOVE)}：不刷新「取暖」任务——
      * 这是任务生成时的黑名单（{@code SRERole.canRefreshTask}），比老人那种「刷出来再跳过」更彻底；</li>
-     * <li>概率 3000/10000，最多 1 个。</li>
+     * <li>概率 8500/10000，最多 1 个。</li>
      * </ul>
      */
     public static SRERole SNOW_GOLEM = TMMRoles.registerRole(
@@ -1359,7 +1374,7 @@ public class ModRoles {
             .addUnrefreshableTasks(SREPlayerTaskComponent.Task.LIGHT_STOVE)
             .setCanSeeCoin(true)
             .setDefaultMax(1)
-            .setDefaultEnableChance(3000)
+            .setDefaultEnableChance(8500)
             .setAddedVersion("4.5");
 
     /**
@@ -1861,7 +1876,8 @@ public class ModRoles {
                         LeaderRoleData data = RoleData.getNullable(LeaderRoleData.class, self);
                         boolean isFollower = data != null && data.isFollower(target.getUUID());
                         boolean isNonKillerNeutral = targetRole.isNeutrals()
-                                && !targetRole.isNeutralForKiller();
+                                && !targetRole.isNeutralForKiller()
+                                && !targetRole.isInnocent();
                         // 好人方中立（isNeutralForInnocent）：除失忆患者(amnesiac)与初学者(initiate)外，领袖无法透视到
                         boolean isGoodSideNeutral = targetRole.isNeutralForInnocent();
                         boolean seeableGoodNeutral = isGoodSideNeutral
@@ -1974,6 +1990,27 @@ public class ModRoles {
             .setCanBeRandomedByOtherRoles(true)
             .setRoleData(org.agmas.noellesroles.role_data.vigilante.SwordsmanRoleData::new)
             .setAddedVersion("4.4");
+
+    /**
+     * 返魂义警角色（警长阵营特殊警）
+     * - 开局以旁观状态等待复生，150 秒内可两次释放「反生」选择房间复生为义警
+     * - 复生期间携带反生次数与冷却，义警死亡后回到本职业
+     * - 最大生成 1 人，刷新概率 25%，不可被其他职业随机到
+     */
+    public static final ResourceLocation RETURN_VIGILANTE_ID = Noellesroles.id("return_vigilante");
+    public static SRERole RETURN_VIGILANTE = TMMRoles.registerRole(
+            new org.agmas.noellesroles.game.roles.vigilante.returnvigilante.ReturnVigilanteRole(
+                    RETURN_VIGILANTE_ID, new Color(236, 208, 110).getRGB()))
+            .setVigilanteTeam(true)
+            .setSpecialVigilante(true)
+            .setCanUseSkillWhileSpectator(true)
+            .setCanPickUpRevolver(false)
+            .setDefaultMax(1)
+            .setDefaultEnableChance(2500)
+            .setCanBeRandomedByOtherRoles(false)
+            .setComponentKey(org.agmas.noellesroles.game.roles.vigilante.returnvigilante.ReturnVigilantePlayerComponent.KEY)
+            .setAutoReset(false)
+            .setAddedVersion("4.5");
 
     /**
      * 独裁者角色（警长阵营特殊警卫）
@@ -2675,6 +2712,10 @@ public class ModRoles {
             TMMRoles.CIVILIAN.getMaxSprintTime(), // 标准冲刺时间
             false // 不显示计分板
     ));;
+
+    public static final SRERole AUTO_MECHANIC = TMMRoles.registerRole(new AutoMechanicRole(AUTO_MECHANIC_ID))
+            .setDefaultMax(1)
+            .setAddedVersion("4.5");
 
     /**
      * 斗士角色
@@ -3947,6 +3988,30 @@ public class ModRoles {
             .setDefaultMax(1)
             .setToggledOnInstinctType(InstinctType.OBSERVER_ROLE_COLOR);
 
+    /** 老鹰：仅在带激光轰击装置的地图刷新，85%概率，最多1人，商店100金币出售开锁器，4.5版本新增。 */
+    public static final ResourceLocation EAGLE_ID = Noellesroles.id("eagle");
+    public static final SRERole EAGLE = TMMRoles.registerRole(
+            new org.agmas.noellesroles.game.roles.neutral.eagle.EagleRole(EAGLE_ID))
+            .setDefaultEnableChance(8500)
+            .setCanBeRandomedByOtherRoles(false)
+            .setDefaultMax(1)
+            .setSpecialMapRole(MapSpecialFeatures.LASER)
+            .setAddedVersion("4.5");
+
+    /** 投资人：特殊中立，初始300金币，35%概率，最多1人，与放贷人互斥，4.5版本新增。 */
+    public static final ResourceLocation INVESTOR_ID = Noellesroles.id("investor");
+    public static final SRERole INVESTOR = TMMRoles.registerRole(
+            new org.agmas.noellesroles.game.roles.neutral.investor.InvestorRole(
+                    INVESTOR_ID, new Color(70, 130, 180).getRGB(), RoleType.NEUTRALS,
+                    SRERole.MoodType.FAKE, Integer.MAX_VALUE, true))
+            .setCanSeeCoin(true)
+            .setCanUseInstinctAndNightVision(false)
+            .setInitialCoinCount(300)
+            .setDefaultMax(1)
+            .setDefaultEnableChance(3500)
+            .setSpecialNeutral(true)
+            .setAddedVersion("4.5");
+
     /**
      * 初始化并注册所有角色
      * 在模组初始化时调用
@@ -3957,9 +4022,35 @@ public class ModRoles {
             .setDefaultEnableChance(3000)
             .setAddedVersion("4.5");
 
+    /** 对立双刀：固定成对生成的特殊中立宿敌职业 */
+    public static final ResourceLocation RIVAL_BLADES_ID = Noellesroles.id("rival_blades");
+    /**
+     * 对立双刀：固定成对生成的特殊中立宿敌职业。
+     *
+     * <p>{@code setMaxSprintTime(Integer.MAX_VALUE)} 即「体力无限」——项目内所有体力判定
+     * （体力条上限、滑索消耗、冲刺消耗）都以 {@code role.getMaxSprintTime(player)}
+     * 是否等于 {@code Integer.MAX_VALUE} 作为无限标志，因此这里不需要额外拦截消耗逻辑。</p>
+     */
+    public static final SRERole RIVAL_BLADES = TMMRoles.registerRole(
+                    new org.agmas.noellesroles.game.roles.neutral.rival_blades.RivalBladesRole(RIVAL_BLADES_ID))
+            .setMaxSprintTime(Integer.MAX_VALUE);
+
     public static void init() {
         BounsRoles.init();
+        org.agmas.noellesroles.game.christmas.role.SantaRole.register();
+        org.agmas.noellesroles.game.christmas.role.GoblinRole.register();
+        org.agmas.noellesroles.game.christmas.role.ReindeerRole.register();
+        org.agmas.noellesroles.game.roles.neutral.eagle.EagleRole.register();
+        org.agmas.noellesroles.game.roles.neutral.investor.InvestorRole.register();
+        INVESTOR.addTwoWayOpposingRole(LENDER);
         org.agmas.noellesroles.game.roles.neutral.roulette_devil.RouletteDevilRole.register();
+        org.agmas.noellesroles.game.roles.vigilante.returnvigilante.ReturnVigilanteRole.register();
+        StrikerRole.register();
+        org.agmas.noellesroles.game.roles.neutral.rival_blades.RivalBladesRole.register();
+        // 「对立双刃锦标赛」模式注册（SREGameModes 自身标注禁止修改，故在此处登记）
+        io.wifi.starrailexpress.api.SREGameModes.registerGameMode(
+                new org.agmas.noellesroles.game.modes.rival_blades_tournament.RivalBladesTournamentGameMode());
+        ModRoles.RIVAL_BLADES.addOccupationRole(ModRoles.RIVAL_BLADES);
         SREPlayerPoisonComponent.canSyncedRolePaths.add(ModRoles.POISONER_ID.getPath());
         SREPlayerPoisonComponent.canSyncedRolePaths.add(ModRoles.BARTENDER_ID.getPath());
         // 酒保透视护盾：不区分阵营，是否可见由护盾层自身的「可被酒保透视」标记决定
@@ -4018,6 +4109,11 @@ public class ModRoles {
         ModRoles.POOLER.addTwoWayOpposingRole(ModRoles.WATER_GHOST);
         ModRoles.POOLER.addTwoWayOpposingRole(ModRoles.THE_FOOL);
 
+        // 对立双刃与鹈鹕、教父、阿蒙互斥生成
+        ModRoles.RIVAL_BLADES.addTwoWayOpposingRole(ModRoles.PELICAN);
+        ModRoles.RIVAL_BLADES.addTwoWayOpposingRole(ModRoles.GODFATHER);
+        ModRoles.RIVAL_BLADES.addTwoWayOpposingRole(ModRoles.AMON);
+
         RoleSkill.register(ModRoles.THE_FOOL, FoolRoleData::useSkill);
 
         // 初始化叛徒职业和新修饰符
@@ -4033,6 +4129,7 @@ public class ModRoles {
         PILOT.setAddedVersion("4.2");
         SHADOW_FALCON.setAddedVersion("4.2");
         MEATBALL.setAddedVersion("4.2");
+        STRIKER.setAddedVersion("4.5");
         MORTICIAN.setAddedVersion("4.2");
         GREAT_DETECTIVE.setAddedVersion("4.3");
         MEDIUM.setAddedVersion("4.4");

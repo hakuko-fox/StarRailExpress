@@ -35,6 +35,8 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Random;
+import java.util.concurrent.ThreadLocalRandom;
 
 public class ServerMapConfig {
     private static final Gson gson = new Gson();
@@ -67,6 +69,15 @@ public class ServerMapConfig {
         return getRandomMaps(SREConfig.instance().mapRandomCount);
     }
 
+    /**
+     * 列出当前可用（可被投票/随机选中）的地图，按人数与游戏模式过滤，不随机抽取。
+     *
+     * @param gameMode 游戏模式 path，null 表示不按模式过滤
+     */
+    public List<MapEntry> getSelectableMaps(String gameMode) {
+        return filterMaps(new ArrayList<>(this.maps), gameMode);
+    }
+
     public static List<MapEntry> cache_maps = new ArrayList<>();
 
     public List<MapEntry> getRandomMaps(int count) {
@@ -78,8 +89,60 @@ public class ServerMapConfig {
     }
 
     public List<MapEntry> getRandomMaps(int count, String gameMode) {
+        final int countLimit = count;
+        ArrayList<MapEntry> a = filterMaps(new ArrayList<>(this.maps), gameMode);
+        if (countLimit < 0) {
+            cache_maps = a;
+            return a;
+        }
+        List<MapEntry> mapEntries = selectWeightedMaps(a, countLimit, ThreadLocalRandom.current());
+        cache_maps = mapEntries;
+        return mapEntries;
+    }
 
-        ArrayList<MapEntry> a = new ArrayList<>(this.maps);
+    /**
+     * 按每张地图的 {@code probability} 权重不放回抽取投票候选，权重越高越容易被选入图池。
+     * 所有权重均为 0（或非法）时退化为等概率抽取，避免候选为空。
+     */
+    static List<MapEntry> selectWeightedMaps(List<MapEntry> candidates, int count, Random random) {
+        ArrayList<MapEntry> pool = new ArrayList<>(candidates);
+        int take = Math.min(count, pool.size());
+        if (take <= 0) {
+            return new ArrayList<>();
+        }
+
+        // 概率最多保留一位小数，换算成整数后累加可避免浮点误差。
+        ArrayList<Long> weights = new ArrayList<>(pool.size());
+        long total = 0L;
+        for (MapEntry entry : pool) {
+            long weight = Math.round(Math.min(entry.getProbability(), 1_000_000.0D) * 10.0D);
+            weights.add(weight);
+            total += weight;
+        }
+        if (total <= 0L) {
+            Collections.shuffle(pool, random);
+            return new ArrayList<>(pool.subList(0, take));
+        }
+
+        ArrayList<MapEntry> picked = new ArrayList<>(take);
+        for (int i = 0; i < take; i++) {
+            long roll = (long) (random.nextDouble() * total);
+            int index = weights.size() - 1;
+            for (int j = 0; j < weights.size(); j++) {
+                roll -= weights.get(j);
+                if (roll < 0L) {
+                    index = j;
+                    break;
+                }
+            }
+            picked.add(pool.remove(index));
+            total -= weights.remove(index);
+        }
+        return picked;
+    }
+
+    /** 按可选中状态、人数区间、游戏模式支持情况过滤地图列表。 */
+    private static ArrayList<MapEntry> filterMaps(ArrayList<MapEntry> a, String gameMode) {
         int pCount = -1;
         if (SRE.SERVER != null) {
             pCount = SRE.SERVER.getPlayerCount();
@@ -97,15 +160,7 @@ public class ServerMapConfig {
             a.removeIf(mapEntry -> !io.wifi.starrailexpress.game.modes.funny.mob.MobRiotRules
                     .isVoteMapEligible(SRE.SERVER, mapEntry.id));
         }
-        if (count < 0) {
-            cache_maps = a;
-            return a;
-        }
-        Collections.shuffle(a);
-        int take = Math.min(count, a.size());
-        List<MapEntry> mapEntries = take <= 0 ? new ArrayList<>() : a.subList(0, take);
-        cache_maps = mapEntries;
-        return mapEntries;
+        return a;
     }
 
     private static ServerMapConfig loadOrCreateConfig(MinecraftServer sl) {

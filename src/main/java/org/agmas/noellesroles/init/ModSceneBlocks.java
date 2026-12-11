@@ -222,8 +222,43 @@ public interface ModSceneBlocks {
     Block WEIGHTLIFTING_BENCH = registerQuestBlock("weightlifting_bench",
             new WeightliftingBenchBlock(Properties.ofFullCopy(Blocks.IRON_BLOCK).noOcclusion()));
 
+    // ───────────────────────── 批次F：激光轰击中心（任务点方块） ─────────────────────────
+
+    // 定时从天而降一道激光柱：命中范围内的玩家因「激光穿透」死亡，可选破坏周边墙面。
+    // 配置由创造模式右键界面写入方块实体；开局后由 LaserStrikeDirector 按序列调度。
+    Block LASER_STRIKE_CENTER = registerQuestBlock("laser_strike_center",
+            new LaserStrikeCenterBlock(Properties.ofFullCopy(Blocks.IRON_BLOCK)
+                    .noOcclusion()
+                    .lightLevel(state -> 7)));
+    BlockEntityType<LaserStrikeCenterBlockEntity> LASER_STRIKE_CENTER_ENTITY = blockEntityRegistrar.create(
+            "laser_strike_center",
+            BlockEntityType.Builder.of(LaserStrikeCenterBlockEntity::new, LASER_STRIKE_CENTER));
+
     BlockEntityType<CropBlockEntity> CROP_ENTITY = blockEntityRegistrar.create("scene_crop",
             BlockEntityType.Builder.of(CropBlockEntity::new, CROP));
+
+    // ───────────────────────── 批次G：列车场景 ─────────────────────────
+
+    /** 列车出发点：右键配置模型与间隔，用绑定工具连到终点。 */
+    Block TRAIN_DEPARTURE = registerBlock("train_departure",
+            new TrainDepartureBlock(Properties.ofFullCopy(Blocks.IRON_BLOCK).noOcclusion()));
+    /** 列车终点：列车沿直线行驶到这里后消失。 */
+    Block TRAIN_DESTINATION = registerBlock("train_destination",
+            new TrainDestinationBlock(Properties.ofFullCopy(Blocks.IRON_BLOCK).noOcclusion()));
+    /** 列车时刻表：3 格长 × 2 格高的板状装饰方块。 */
+    Block TRAIN_TIMETABLE = registerBlock("train_timetable",
+            new TrainTimetableBlock(Properties.ofFullCopy(Blocks.IRON_BLOCK).noOcclusion()));
+    /** 乌木风格列车时刻表：排版与功能同上，仅材质为乌木 + 黄铜。 */
+    Block EBONY_TRAIN_TIMETABLE = registerBlock("ebony_train_timetable",
+            new EbonyTrainTimetableBlock(Properties.ofFullCopy(Blocks.IRON_BLOCK).noOcclusion()));
+
+    BlockEntityType<TrainDepartureBlockEntity> TRAIN_DEPARTURE_ENTITY = blockEntityRegistrar.create(
+            "train_departure", BlockEntityType.Builder.of(TrainDepartureBlockEntity::new, TRAIN_DEPARTURE));
+    BlockEntityType<TrainDestinationBlockEntity> TRAIN_DESTINATION_ENTITY = blockEntityRegistrar.create(
+            "train_destination", BlockEntityType.Builder.of(TrainDestinationBlockEntity::new, TRAIN_DESTINATION));
+    BlockEntityType<TrainTimetableBlockEntity> TRAIN_TIMETABLE_ENTITY = blockEntityRegistrar.create(
+            "train_timetable", BlockEntityType.Builder.of(TrainTimetableBlockEntity::new,
+                    TRAIN_TIMETABLE, EBONY_TRAIN_TIMETABLE));
 
     // ───────────────────────── 注册 ─────────────────────────
 

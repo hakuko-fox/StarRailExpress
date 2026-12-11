@@ -47,8 +47,10 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import org.agmas.noellesroles.game.roles.neutral.rival_blades.RivalBladesRules;
 
 import org.agmas.noellesroles.content.entity.PuppeteerBodyEntity;
+import org.agmas.noellesroles.content.entity.UndeadEntity;
 import org.agmas.noellesroles.content.item.SheriffRevolverItem;
 import org.agmas.noellesroles.init.ModEffects;
 import org.agmas.noellesroles.init.ModItems;
@@ -77,6 +79,7 @@ public record GunShootPayload(int target) implements CustomPacketPayload {
                 return;
             }
             ItemStack mainHandStack = player.getMainHandItem();
+            if (org.agmas.noellesroles.role_data.killer.SpellbreakerRoleData.blocksRoleItem(player, mainHandStack)) return;
             if (player.isSpectator()) {
                 return;
             }
@@ -84,8 +87,9 @@ public record GunShootPayload(int target) implements CustomPacketPayload {
                     || org.agmas.noellesroles.content.effects.StatusAilmentHandler.isIntellectLocked(player)) {
                 return;
             }
-            if (player.getCooldowns().isOnCooldown(mainHandStack.getItem()))
+            if (isItemOnCooldown(player, mainHandStack.getItem()))
                 return;
+
             if (mainHandStack.is(ModItems.SHERIFF_REVOLVER)) {
                 if (!SheriffRevolverItem.isLoaded(mainHandStack)) {
                     return;
@@ -116,6 +120,13 @@ public record GunShootPayload(int target) implements CustomPacketPayload {
             }
             SREGameWorldComponent game = SREGameWorldComponent.KEY.get(player.level());
             Entity hitEntity = player.serverLevel().getEntity(targetId);
+            // 亡灵（亡灵之主召唤的亡灵、活动亡灵等）被枪械命中即消散，不属于「打中人」：
+            // 这一枪不消耗枪械冷却，枪声与弹道照常。
+            boolean killedUndead = UndeadEntity.destroyByGun(hitEntity, player, 30.0D);
+            if (killedUndead) {
+                // 亡灵已消散，后续按「没打中任何实体」处理。
+                hitEntity = null;
+            }
             if (hitEntity != null && !io.wifi.starrailexpress.training.TrainingRules.canInteract(player, hitEntity)) return;
             if (mainHandStack.is(TMMItemTags.GUNS)
                     && hitEntity instanceof io.wifi.starrailexpress.traindummy.TrainDummyEntity dummy
@@ -149,7 +160,8 @@ public record GunShootPayload(int target) implements CustomPacketPayload {
                 }
                 backfire = IsShootBackFire.EVENT.invoker().isShootBackFire(player, target);
                 boolean shouldDropRevolver = game.isInnocent(target) && !player.isCreative()
-                        && mainHandStack.is(TMMItemTags.GUNS) && !isDerringerWeapon;
+                        && mainHandStack.is(TMMItemTags.GUNS) && !isDerringerWeapon
+                        && !RivalBladesRules.keepsGunAfterShooting(player);
                 var dropresult = AllowShootRevolverDrop.EVENT.invoker().allowDrop(player, target);
                 if (dropresult.equals(TrueFalseResult.FALSE)) {
                     shouldDropRevolver = false;
@@ -227,7 +239,8 @@ public record GunShootPayload(int target) implements CustomPacketPayload {
                 }
                 backfire = IsShootBackFire.EVENT.invoker().isShootBackFire(player, target);
                 boolean shouldDropRevolver = game.isInnocent(target) && !player.isCreative()
-                        && mainHandStack.is(TMMItemTags.GUNS) && !isDerringerWeapon;
+                        && mainHandStack.is(TMMItemTags.GUNS) && !isDerringerWeapon
+                        && !RivalBladesRules.keepsGunAfterShooting(player);
                 var dropresult = AllowShootRevolverDrop.EVENT.invoker().allowDrop(player, target);
                 if (dropresult.equals(TrueFalseResult.FALSE)) {
                     shouldDropRevolver = false;
@@ -297,14 +310,34 @@ public record GunShootPayload(int target) implements CustomPacketPayload {
             for (ServerPlayer tracking : PlayerLookup.tracking(player))
                 PacketTracker.sendToClient(tracking, new ShootMuzzleS2CPayload(player.getId()));
             PacketTracker.sendToClient(player, new ShootMuzzleS2CPayload(player.getId()));
-            if (!player.isCreative() && mainHandStack.is(TMMItemTags.COOLDOWN_GUNS)) {
-                var cooldowns = player.getCooldowns();
-                if (!cooldowns.isOnCooldown(mainHandStack.getItem())) {
-                    cooldowns.addCooldown(mainHandStack.getItem(),
-                            GameConstants.ITEM_COOLDOWNS.getOrDefault(mainHandStack.getItem(),
-                                    GameConstants.ITEM_COOLDOWNS.getOrDefault(TMMItems.REVOLVER, 0)));
+            if (!killedUndead && !player.isCreative() && mainHandStack.is(TMMItemTags.COOLDOWN_GUNS)) {
+                // 冷却被外部接管（例如对立双刃的切枪规则）时，这里不再写入原版长冷却。
+                if (!isItemOnCooldown(player, mainHandStack.getItem())) {
+                    int ticks = GameConstants.ITEM_COOLDOWNS.getOrDefault(mainHandStack.getItem(),
+                            GameConstants.ITEM_COOLDOWNS.getOrDefault(TMMItems.REVOLVER, 0));
+                    if (ticks > 0) {
+                        player.getCooldowns().addCooldown(mainHandStack.getItem(), ticks);
+                    }
                 }
             }
+            io.wifi.starrailexpress.event.ItemGameplayEvents.AFTER_WEAPON_FIRE
+                    .invoker().afterFire(player, mainHandStack);
+        }
+
+        /**
+         * 统一的「物品当前是否正在冷却」判定，先给事件监听器一次覆盖机会，
+         * 没有任何监听器明确表态时才回落到原版的冷却表。
+         */
+        private static boolean isItemOnCooldown(ServerPlayer player, Item item) {
+            var override = io.wifi.starrailexpress.event.ItemGameplayEvents.OVERRIDE_ITEM_COOLDOWN
+                    .invoker().query(player, item);
+            if (override == io.wifi.starrailexpress.util.TrueFalseResult.TRUE) {
+                return true;
+            }
+            if (override == io.wifi.starrailexpress.util.TrueFalseResult.FALSE) {
+                return false;
+            }
+            return player.getCooldowns().isOnCooldown(item);
         }
     }
 }

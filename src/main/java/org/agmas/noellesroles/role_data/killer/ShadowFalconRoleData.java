@@ -30,6 +30,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import org.agmas.noellesroles.init.ModItems;
 import org.agmas.noellesroles.role.ModRoles;
+import org.agmas.noellesroles.utils.ReplayEventLog;
 import org.jetbrains.annotations.NotNull;
 import java.util.ArrayList;
 import java.util.List;
@@ -54,8 +55,8 @@ public class ShadowFalconRoleData extends SimpleRoleData {
 
     // ==================== 状态变量 ====================
 
-    /** 技能冷却时间（tick） */
-    public int cooldown = INITIAL_COOLDOWN;
+    /** 技能冷却时间（tick）—— 已由 RoleSkill 统一管理，保留字段仅作兼容 */
+    public int cooldown = 0;
 
     /** 技能持续时间（tick），用于HUD显示 */
     public int skillTicks = 0;
@@ -81,7 +82,7 @@ public class ShadowFalconRoleData extends SimpleRoleData {
      */
     @Override
     public void init() {
-        this.cooldown = INITIAL_COOLDOWN;
+        this.cooldown = 0;
         this.skillTicks = 0;
         this.isPredationActive = false;
         this.temporaryShield = 0;
@@ -146,7 +147,7 @@ public class ShadowFalconRoleData extends SimpleRoleData {
         this.shieldBroken = false;
 
         // 设置冷却
-        this.cooldown = SKILL_COOLDOWN;
+        // 冷却由 RoleSkill 统一管理
 
         // 发送消息
         if (player instanceof ServerPlayer serverPlayer) {
@@ -449,7 +450,9 @@ public class ShadowFalconRoleData extends SimpleRoleData {
         for (ServerPlayer killer : killerPlayers) {
             // 给予喷气背包
             var jetpackStack = ModItems.JETPACK.getDefaultInstance();
+            Component itemName = jetpackStack.getHoverName();
             killer.addItem(jetpackStack);
+            ReplayEventLog.recordDeathItemPass(deadPlayer, itemName, killer);
 
             killer.displayClientMessage(
                     Component.translatable("message.noellesroles.shadow_falcon.jetpack_gifted", deadPlayer.getName())

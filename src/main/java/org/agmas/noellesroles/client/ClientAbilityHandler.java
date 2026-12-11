@@ -16,6 +16,7 @@
 package org.agmas.noellesroles.client;
 
 import io.wifi.starrailexpress.api.RoleSkill;
+import io.wifi.starrailexpress.api.SRERole;
 import io.wifi.starrailexpress.api.SREGameModes;
 import io.wifi.starrailexpress.api.RoleSkill.Definition;
 import io.wifi.starrailexpress.api.data.RoleData;
@@ -26,21 +27,155 @@ import io.wifi.starrailexpress.client.gui.screen.gamemode.custom_role.CustomRole
 import io.wifi.starrailexpress.game.GameUtils;
 import io.wifi.starrailexpress.game.roles.SpecialGameModeRoles;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.Entity;
 
+import org.agmas.noellesroles.client.screen.SkillWheelScreen;
 import org.agmas.noellesroles.role_data.killer.ImitatorRoleData;
 import org.agmas.noellesroles.game.roles.neutral.puppeteer.PuppeteerPlayerComponent;
 import org.agmas.noellesroles.role_data.killer.ManipulatorRoleData;
 import org.agmas.noellesroles.packet.*;
 import org.agmas.noellesroles.role.ModRoles;
 
+import java.util.List;
 import java.util.UUID;
 import java.util.function.Predicate;
 
 public class ClientAbilityHandler {
+    /**
+     * 长按技能键 / 切换技能键呼出轮盘所需的按住时长。
+     * 0.5 秒（500ms）。
+     */
+    private static final long WHEEL_HOLD_THRESHOLD_MS = 500L;
+
     private static boolean unifiedSkillHeld;
     private static int heldSlot = -1;
+
+    private static boolean abilityKeyTracking = false;
+    private static long abilityHoldStartMs = 0L;
+    private static boolean abilityWheelOpened = false;
+
+    private static boolean nextKeyTracking = false;
+    private static long nextHoldStartMs = 0L;
+    private static boolean nextWheelOpened = false;
+
+    public static void onWheelClosed() {
+        abilityKeyTracking = false;
+        abilityWheelOpened = false;
+        nextKeyTracking = false;
+        nextWheelOpened = false;
+    }
+
+    public static void tickSkillKeys(Minecraft client, boolean abilityPressed, boolean nextPressed) {
+        if (client.player == null || client.level == null || client.screen != null) {
+            if (client.screen == null) {
+                abilityKeyTracking = false;
+                abilityWheelOpened = false;
+                nextKeyTracking = false;
+                nextWheelOpened = false;
+            }
+            return;
+        }
+
+        SREGameWorldComponent gameWorld = SREGameWorldComponent.KEY.get(client.level);
+        SRERole role = gameWorld.getRole(client.player);
+        boolean hasUnified = RoleSkill.hasUnifiedSkills(role);
+
+        // ── 技能键：短按直接释放，长按呼出释放轮盘 ─────────────────────────
+        boolean abilityDown = NoellesrolesClient.abilityBind.isDown();
+        if (abilityPressed && !abilityKeyTracking) {
+            if (org.agmas.noellesroles.game.modes.echo.client.EchoRollClient.handleAbility(client)) {
+                abilityDown = false;
+            } else {
+                abilityKeyTracking = true;
+                abilityHoldStartMs = Util.getMillis();
+                abilityWheelOpened = false;
+            }
+        } else if (abilityDown && !abilityKeyTracking) {
+            abilityKeyTracking = true;
+            abilityHoldStartMs = Util.getMillis();
+            abilityWheelOpened = false;
+        }
+
+        if (abilityKeyTracking && abilityDown && !abilityWheelOpened) {
+            if (hasUnified && Util.getMillis() - abilityHoldStartMs >= WHEEL_HOLD_THRESHOLD_MS) {
+                // 只列出当前可见（已解锁）的技能，避免露出尚未解锁的技能槽位
+                List<Definition> defs = RoleSkill.getVisibleDefinitions(role, client.player);
+                if (!defs.isEmpty()) {
+                    abilityWheelOpened = true;
+                    client.execute(() -> client.setScreen(
+                            new SkillWheelScreen(SkillWheelScreen.Mode.CAST, NoellesrolesClient.abilityBind, role, defs)));
+                    return;
+                }
+            }
+        } else if (abilityKeyTracking && !abilityDown) {
+            boolean opened = abilityWheelOpened;
+            abilityKeyTracking = false;
+            abilityWheelOpened = false;
+            if (!opened && !org.agmas.noellesroles.game.modes.echo.client.EchoRollClient.handleAbility(client)) {
+                handler(client);
+            }
+        }
+
+        // ── 切换技能键：短按顺次切换，长按呼出选择轮盘 ──────────────────────
+        boolean nextDown = NoellesrolesClient.nextAbilityBind.isDown();
+        if ((nextPressed || nextDown) && !nextKeyTracking) {
+            nextKeyTracking = true;
+            nextHoldStartMs = Util.getMillis();
+            nextWheelOpened = false;
+        }
+
+        if (nextKeyTracking && nextDown && !nextWheelOpened) {
+            if (hasUnified && Util.getMillis() - nextHoldStartMs >= WHEEL_HOLD_THRESHOLD_MS) {
+                List<Definition> selectable = RoleSkill.getSelectableDefinitions(role, client.player);
+                if (!selectable.isEmpty()) {
+                    nextWheelOpened = true;
+                    client.execute(() -> client.setScreen(
+                            new SkillWheelScreen(SkillWheelScreen.Mode.SELECT, NoellesrolesClient.nextAbilityBind, role, selectable)));
+                }
+            }
+        } else if (nextKeyTracking && !nextDown) {
+            boolean opened = nextWheelOpened;
+            nextKeyTracking = false;
+            nextWheelOpened = false;
+            if (!opened) {
+                selectNextSkill(client);
+            }
+        }
+    }
+
+    public static void castWheelSkill(Minecraft client, SRERole role, Definition def) {
+        if (client.player == null || role == null || def == null) {
+            return;
+        }
+        List<Definition> defs = RoleSkill.getVisibleDefinitions(role, client.player);
+        List<Definition> subList = defs.stream().filter(d -> d.shifted() == def.shifted()).toList();
+        int slot = Math.max(0, subList.indexOf(def));
+        var ability = SREAbilityPlayerComponent.KEY.get(client.player);
+        if (role.identifier().equals(ModRoles.JADE_GENERAL_ID) && ability.canUseSkill(def.id())) {
+            if (client.player instanceof io.wifi.starrailexpress.util.PlayerStaminaGetter stamina) {
+                stamina.starrailexpress$setStamina(0f);
+            }
+        }
+        ClientPlayNetworking.send(new UnifiedSkillInputC2SPacket(
+                slot, RoleSkill.Phase.PRESS, findTarget(client, def.targetType()), def.shifted()));
+    }
+
+    public static void selectWheelSkill(Minecraft client, SRERole role, Definition def, int index) {
+        if (client.player == null || role == null || def == null) {
+            return;
+        }
+        if (def.modeSwitch()) {
+            List<Definition> defs = RoleSkill.getVisibleDefinitions(role, client.player);
+            List<Definition> subList = defs.stream().filter(d -> d.shifted() == def.shifted()).toList();
+            int slot = Math.max(0, subList.indexOf(def));
+            ClientPlayNetworking.send(new UnifiedSkillInputC2SPacket(
+                    slot, RoleSkill.Phase.PRESS, findTarget(client, def.targetType()), def.shifted()));
+            return;
+        }
+        ClientPlayNetworking.send(new UnifiedSkillSelectC2SPacket(index));
+    }
 
     public static void handler(Minecraft client) {
         if (FakeSteveClient.handleAbilityKey(client, true)) return;
@@ -135,8 +270,12 @@ public class ClientAbilityHandler {
         }
 
         if (RoleSkill.hasUnifiedSkills(currentRole)) {
-            var defs = RoleSkill.getDefinitions(currentRole);
+            // 当前可见（已解锁）技能的槽位表，与服务端 useUnified 的过滤保持一致
+            var defs = RoleSkill.getVisibleDefinitions(currentRole, client.player);
             var ability = SREAbilityPlayerComponent.KEY.get(client.player);
+            if (defs.isEmpty()) {
+                return;
+            }
             heldSlot = ability.getSelectedSkill();
             unifiedSkillHeld = true;
             boolean sneaking = client.player.isShiftKeyDown();
@@ -144,6 +283,11 @@ public class ClientAbilityHandler {
                 heldSlot = heldSlot % defs.size();
             }
             Definition def = defs.get(heldSlot);
+            if (currentRole != null && currentRole.identifier().equals(ModRoles.JADE_GENERAL_ID)
+                    && ability.canUseSkill(def.id())
+                    && client.player instanceof io.wifi.starrailexpress.util.PlayerStaminaGetter stamina) {
+                stamina.starrailexpress$setStamina(0f);
+            }
             ClientPlayNetworking.send(new UnifiedSkillInputC2SPacket(
                     heldSlot, RoleSkill.Phase.PRESS, findTarget(client, def.targetType()), sneaking));
             return;
@@ -187,7 +331,7 @@ public class ClientAbilityHandler {
 
         var ability = SREAbilityPlayerComponent.KEY.get(client.player);
         heldSlot = ability.getSelectedSkill();
-        var defs = RoleSkill.getDefinitions(role);
+        var defs = RoleSkill.getVisibleDefinitions(role, client.player);
         if (defs.isEmpty()) {
             return;
         }
@@ -247,7 +391,7 @@ public class ClientAbilityHandler {
             // 切换键只负责触发这个模式技能，不要求玩家真的蹲下。
             var definition = modeSwitch.get();
             boolean shifted = definition.shifted();
-            var definitions = RoleSkill.getDefinitions(role);
+            var definitions = RoleSkill.getVisibleDefinitions(role, client.player);
             var subList = definitions.stream().filter(d -> d.shifted() == shifted).toList();
             ClientPlayNetworking.send(new UnifiedSkillInputC2SPacket(
                     Math.max(0, subList.indexOf(definition)),

@@ -59,11 +59,13 @@
     "cardinal-components": [
       "noellesroles:defibrillator",
       "noellesroles:volume",
+      "noellesroles:stock",
       "noellesroles:ability",
       "noellesroles:config",
       "noellesroles:in_control",
       "noellesroles:puppeteer",
       "noellesroles:death_penalty",
+      "noellesroles:return_vigilante",
       "noellesroles:expedition",
       "noellesroles:temporary_effect",
       "noellesroles:ghost_state",

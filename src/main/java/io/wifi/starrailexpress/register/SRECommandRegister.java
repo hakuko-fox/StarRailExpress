@@ -98,6 +98,8 @@ public class SRECommandRegister {
             RoleRosterCommand.register(dispatcher);
             ScheduleCommand.register(dispatcher);
             PlushCommand.register(dispatcher);
+            // 折扣券发放：/sre:coupon give [支付百分比 1~100] [玩家]
+            DiscountCouponCommand.register(dispatcher);
             BreakingAndFakeBlockCommand.register(dispatcher, registryAccess, environment);
             PlayerInventoryCommand.register(dispatcher);
             StreamingSpectatorCommand.register(dispatcher);
@@ -131,6 +133,7 @@ public class SRECommandRegister {
             io.wifi.starrailexpress.content.command.RoundSettingsCommand.register(dispatcher);
             StopCommand.register(dispatcher);
             GameUtilsCommand.register(dispatcher, registryAccess);
+            io.wifi.starrailexpress.station.StationCommand.register(dispatcher);
         }));
     }
 }

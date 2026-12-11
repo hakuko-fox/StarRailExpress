@@ -35,7 +35,8 @@ import pro.fazeclan.river.stupid_express.modifier.twin_children.TwinChildrenHand
  *     <li>{@code GravityFlipPhysicsMixin}：重力取反 + 撞天花板视为落地</li>
  *     <li>{@code GravityFlipJumpMixin}：跳跃方向反转</li>
  *     <li>{@code GravityFlipCameraMixin}：世界投影矩阵旋转 180°，视野整体倒转（手部不受影响）</li>
- *     <li>{@code GravityFlipEyeMixin}：眼位改从碰撞箱顶部量，相机下沉到倒立模型的头部</li>
+ *     <li>{@code GravityFlipEyeMixin}：眼位改从碰撞箱顶部量（恒定锚在脚 / 天花板下方），
+ *     相机下沉到倒立模型的头部，蹲下时视角不跳</li>
  *     <li>{@code GravityFlipInputMixin} / {@code GravityFlipMouseMixin}：
  *     取反左右移动与鼠标两轴，抵消滚转，使操作相对画面恢复正常（世界依旧上下颠倒）</li>
  *     <li>{@code GravityFlipPoseMixin}：倒立时禁止蹲下把碰撞箱压进天花板并退化成趴下</li>
@@ -78,6 +79,11 @@ public class GravityFlipEffect extends SimpleMobEffect {
      * 变旁观者、被移除）就会立刻全部失效，且不会残留任何状态。
      */
     public static boolean isFlipped(Entity entity) {
+        if (!hasClientSession(entity)) {
+            // 断线后客户端连接已置空，世界卸载前残留的实体仍会触发眼位 / 重力查询。
+            // 此时反重力必须直接失效，否则 AbstractClientPlayer#getPlayerInfo() 会空指针。
+            return false;
+        }
         if (!(entity instanceof Player player)) {
             // 玩家傀儡 / 替身实体：使用 GravityFlipEntityHandler 在生成时记录的反重力快照。
             return GravityFlipEntityHandler.isFlipped(entity);
@@ -101,7 +107,7 @@ public class GravityFlipEffect extends SimpleMobEffect {
      * 只看玩家自己（不含叠体同伴）的反重力状态。用于配对解析，避免互相递归。
      */
     public static boolean isFlippedRaw(Entity entity) {
-        if (!(entity instanceof Player player)) {
+        if (!hasClientSession(entity) || !(entity instanceof Player player)) {
             return false;
         }
         // 死亡 / 实体已移除：立即失效，不等效果自然到时
@@ -120,6 +126,23 @@ public class GravityFlipEffect extends SimpleMobEffect {
         }
         // 反重力方块路径：由管理器在双端维护（冒险/创造均生效，含清理规则）
         return GravityFlipManager.isFlipped(player);
+    }
+
+    /**
+     * 客户端会话是否还有效。
+     *
+     * <p>断线后 {@code Minecraft#getConnection()} 被清空，而 {@code AbstractClientPlayer}
+     * 的 {@code isSpectator()} / {@code isCreative()} 会经 {@code getPlayerInfo()} 解引用它
+     * （崩溃栈：{@code class_742.method_3123 -> method_7325}）。服务端实体不受影响。
+     */
+    private static boolean hasClientSession(Entity entity) {
+        if (entity == null || entity.level() == null) {
+            return false;
+        }
+        if (!entity.level().isClientSide()) {
+            return true;
+        }
+        return net.minecraft.client.Minecraft.getInstance().getConnection() != null;
     }
 
     /** 玩家当前是否处于领域标记保护中（领域内反重力暂停）。 */

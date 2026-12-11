@@ -28,6 +28,7 @@ import io.wifi.starrailexpress.customblock.CustomBlock;
 import io.wifi.starrailexpress.customblock.CustomBlockLoader;
 import io.wifi.starrailexpress.content.block_entity.*;
 import io.wifi.starrailexpress.game.GameUtils.BlockEntityInfo;
+import io.wifi.starrailexpress.network.traffic.TrafficOptimization;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
@@ -78,6 +79,8 @@ public class ServerTaskInfoClasses {
         int progress = 0;
         private AreasWorldComponent area;
         int count = 0;
+        /** 上次已广播的进度百分比；数值未变化时不重复推送 ActionBar。 */
+        private int lastReportedPercent = -1;
         private ServerLevel serverWorld;
         public boolean shouldStartGame = true;
         private GameMode gameMode;
@@ -225,18 +228,24 @@ public class ServerTaskInfoClasses {
                 return true;
             }
 
-            if (count % 10 == 1) {
+            // 进度条：间隔可配（0 = 保持原来的每 10 tick 一次），且百分比数值未变化时不再重复推送。
+            int actionBarInterval = TrafficOptimization.actionBarIntervalTicks();
+            int effectiveInterval = actionBarInterval > 0 ? actionBarInterval : 10;
+            if (count % effectiveInterval == 1) {
                 if (SREConfig.instance().verboseTrainResetLogs) {
                     SRE.LOGGER.info("RESETING MAP: {}/{}", this.progress, this.totalProgress);
                 }
-                this.serverWorld.players().forEach((p) -> {
-                    p.displayClientMessage(
-                            Component
-                                    .translatable("message.sre.reseting",
-                                            String.format("%.0f", (this.progress / (float) this.totalProgress) * 100))
-                                    .withStyle(ChatFormatting.YELLOW),
-                            true);
-                });
+                int percent = (int) ((this.progress / (float) this.totalProgress) * 100);
+                if (percent != this.lastReportedPercent) {
+                    this.lastReportedPercent = percent;
+                    this.serverWorld.players().forEach((p) -> {
+                        p.displayClientMessage(
+                                Component
+                                        .translatable("message.sre.reseting", String.format("%d", percent))
+                                        .withStyle(ChatFormatting.YELLOW),
+                                true);
+                    });
+                }
             }
             this.resetBlock();
 
@@ -288,6 +297,8 @@ public class ServerTaskInfoClasses {
         int progress = 0;
         int totalProgress = 0;
         int count = 0;
+        /** 上次已广播的进度百分比；数值未变化时不重复推送 ActionBar。 */
+        private int lastReportedPercent = -1;
         private ServerLevel world;
         private GameMode gameMode;
         public boolean shouldStartGame = true;
@@ -522,16 +533,22 @@ public class ServerTaskInfoClasses {
             }
             this.resetBlock();
 
-            if (count % 10 == 1) {
+            // 进度条：间隔可配（0 = 保持原来的每 10 tick 一次），且百分比数值未变化时不再重复推送。
+            int actionBarInterval = TrafficOptimization.actionBarIntervalTicks();
+            int effectiveInterval = actionBarInterval > 0 ? actionBarInterval : 10;
+            if (count % effectiveInterval == 1) {
                 // 1s
-                this.world.players().forEach((p) -> {
-                    p.displayClientMessage(
-                            Component
-                                    .translatable("message.sre.reseting",
-                                            String.format("%.0f", (this.progress / (float) this.totalProgress) * 100))
-                                    .withStyle(ChatFormatting.GOLD),
-                            true);
-                });
+                int percent = (int) ((this.progress / (float) this.totalProgress) * 100);
+                if (percent != this.lastReportedPercent) {
+                    this.lastReportedPercent = percent;
+                    this.world.players().forEach((p) -> {
+                        p.displayClientMessage(
+                                Component
+                                        .translatable("message.sre.reseting", String.format("%d", percent))
+                                        .withStyle(ChatFormatting.GOLD),
+                                true);
+                    });
+                }
             }
             if (this.progress >= this.totalProgress) {
                 return true;
@@ -741,6 +758,9 @@ public class ServerTaskInfoClasses {
 
         /** 从快照写一个分块（方块 + 该分块内的方块实体）。 */
         private void copyChunkFromSnapshot(BoundingBox chunk) {
+            // 批量写入期间关闭时刻表等多方块结构的「整块清理」，否则逐格 setBlock 会互相抹除。
+            org.agmas.noellesroles.content.block.scene.TrainTimetableBlock.BULK_UPDATE.set(true);
+            try {
             for (int y = chunk.minY(); y <= chunk.maxY(); y++) {
                 for (int x = chunk.minX(); x <= chunk.maxX(); x++) {
                     for (int z = chunk.minZ(); z <= chunk.maxZ(); z++) {
@@ -753,6 +773,9 @@ public class ServerTaskInfoClasses {
                         level.getLightEngine().checkBlock(dst);
                     }
                 }
+            }
+            } finally {
+                org.agmas.noellesroles.content.block.scene.TrainTimetableBlock.BULK_UPDATE.set(false);
             }
             if (blockEntitySnapshot.isEmpty()) {
                 return;

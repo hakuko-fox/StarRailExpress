@@ -82,7 +82,7 @@ public class AbilityHandler {
      * @param range  水平检测半径（格）
      * @return 最近的合法目标，若无则为 {@code null}
      */
-    private static ServerPlayer findKickTarget(ServerPlayer player, double range) {
+    public static ServerPlayer findKickTarget(ServerPlayer player, double range) {
         net.minecraft.world.phys.Vec3 self = player.position();
         float yawRad = (float) Math.toRadians(player.getYRot());
         // 由 yaw 计算的水平前向单位向量，不受俯仰角影响
@@ -118,7 +118,7 @@ public class AbilityHandler {
     /**
      * 返回踢击者的水平视线单位方向；若正对天/地（水平分量近 0），则退化为指向目标的方向。
      */
-    private static net.minecraft.world.phys.Vec3 horizontalLookDirection(ServerPlayer player,
+    public static net.minecraft.world.phys.Vec3 horizontalLookDirection(ServerPlayer player,
             ServerPlayer target) {
         net.minecraft.world.phys.Vec3 look = player.getLookAngle();
         double dx = look.x;
@@ -443,15 +443,12 @@ public class AbilityHandler {
             return;
         }
         if (gameWorldComponent.isRole(player, ModRoles.OLDMAN)) {
-            if (player.getVehicle() != null && player.getVehicle() instanceof WheelchairEntity we) {
-                if (player.getCooldowns().isOnCooldown(ModItems.WHEELCHAIR)) {
+            if (player.getVehicle() instanceof WheelchairEntity we && we.getType() == org.agmas.noellesroles.init.ModEntities.WHEELCHAIR) {
+                if (player.getCooldowns().isOnCooldown(ModItems.WHEELCHAIR) || !we.requireLockAccess(player)) {
                     return;
                 }
-                var chairDurability = we.durability;
+                if (!RoleUtils.insertStackInFreeSlot(player, we.packStandardWheelchair())) return;
                 we.discard();
-                var it = ModItems.WHEELCHAIR.getDefaultInstance();
-                it.setDamageValue(it.getMaxDamage() - chairDurability / 20);
-                RoleUtils.insertStackInFreeSlot(player, it);
                 player.stopRiding();
                 player.getCooldowns().addCooldown(ModItems.WHEELCHAIR, 40);
                 player.displayClientMessage(

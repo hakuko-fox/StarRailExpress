@@ -63,9 +63,12 @@ public class SREEventRegister {
     public static void registerEventHandlers() {
         PlayerInteractionHandler.register();
         EntityInteractionHandler.register();
+        io.wifi.starrailexpress.station.StationEvents.register();
         AFKEventHandler.register();
         PlayerMountainHandler.register();
         io.wifi.starrailexpress.game.modes.funny.mob.MobRiotRules.registerEvents();
+        // 商店/折扣券相关修饰符（资深睡眠者：开局给睡袋；优惠大师：定时发折扣券）
+        io.wifi.starrailexpress.game.modifier.ShopModifiers.init();
         registerRoleEventEnableHandlers();
 
         // 远距离监控摄像头：开局按游玩区域强加载其视野区块，结束时立即撤销票据（release 可重复调用）。
@@ -138,6 +141,29 @@ public class SREEventRegister {
     }
 
     public static void registerServerLifecycleEvents() {
+        // 「启动流量优化」：服务端启动时按配置覆盖视距 / 模拟距离。
+        // 用的是原版公开 API（PlayerList#setViewDistance / setSimulationDistance），
+        // 不改动原版追踪与区块算法，只改参数；配置为 0 表示完全不干预。
+        ServerLifecycleEvents.SERVER_STARTING.register(server -> {
+            int viewDistance = io.wifi.starrailexpress.network.traffic.TrafficOptimization.viewDistance();
+            int simulationDistance =
+                    io.wifi.starrailexpress.network.traffic.TrafficOptimization.simulationDistance();
+            if (viewDistance <= 0 && simulationDistance <= 0) {
+                return;
+            }
+            try {
+                if (viewDistance > 0) {
+                    server.getPlayerList().setViewDistance(viewDistance);
+                    SRE.LOGGER.info("[流量优化] 服务端视距已设置为 {} 区块", viewDistance);
+                }
+                if (simulationDistance > 0) {
+                    server.getPlayerList().setSimulationDistance(simulationDistance);
+                    SRE.LOGGER.info("[流量优化] 服务端模拟距离已设置为 {} 区块", simulationDistance);
+                }
+            } catch (Throwable throwable) {
+                SRE.LOGGER.error("[流量优化] 设置视距/模拟距离失败，沿用 server.properties 的设置", throwable);
+            }
+        });
         // 赞助者 plush 右键打开介绍 GUI 的交互拦截（只需注册一次）
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
             SRE.LOGGER.info("[CONFIG] Sync configs to {}", handler.getPlayer().getName().getString());
@@ -160,6 +186,7 @@ public class SREEventRegister {
             io.wifi.starrailexpress.mapsystem.MapPackageLoader.clearAll();
         });
         ServerLifecycleEvents.SERVER_STOPPED.register((server) -> {
+            org.agmas.noellesroles.game.train.TrainRuntime.onServerStopped();
             SRE.SERVER = null;
         });
 
@@ -185,6 +212,10 @@ public class SREEventRegister {
             // 拉取赞助者名单（异步）
             io.wifi.starrailexpress.sponsor.SponsorManager.fetchAsync(server);
         });
+        // 列车调度：地图重置完成后扫描游玩区内的出发点并登记配置，
+        // 使远离玩家的出发点也能按点发车（倒计时由 TrainRuntime 全局 tick 推进）。
+        io.wifi.starrailexpress.event.OnTrainAreaHaveReseted.EVENT.register(
+                org.agmas.noellesroles.game.train.TrainRuntime::registerDepartures);
         ServerTickEvents.START_SERVER_TICK.register(serv -> {
             io.wifi.starrailexpress.game.voting.MapVotingManager.getInstance().tick();
         });
@@ -197,6 +228,12 @@ public class SREEventRegister {
             // 太空空气：此时所有维度的实体都已 tick 完，统一结算本 tick 身处方块的生物的重力
             SpaceAirGravityRuntime.flush();
             io.wifi.starrailexpress.game.PendingDeathVoiceManager.tick(serv);
+            // 睡袋：结算躺卧会话（原地固定、受击/潜行惊醒、到时起身、清理地上的睡袋模型）
+            io.wifi.starrailexpress.content.item.SleepingBagManager.tick(serv);
+            // 优惠大师：每 2 分钟发一张随机折扣券
+            io.wifi.starrailexpress.game.modifier.ShopModifiers.tick(serv);
+            // 列车场景：全局推进已发车的投影，出发点方块只负责登记配置
+            org.agmas.noellesroles.game.train.TrainRuntime.tick(serv);
         });
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
             SRE.isLobby = SREConfig.instance().isLobby;

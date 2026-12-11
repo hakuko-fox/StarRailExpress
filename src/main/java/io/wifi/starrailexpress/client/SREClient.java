@@ -51,6 +51,8 @@ import io.wifi.ConfigCompact.ClientConfigEvents;
 import io.wifi.rhythm.client.RhythmMapManager;
 import io.wifi.rhythm.client.utils.OggPlayer;
 import io.wifi.starrailexpress.SRE;
+import io.wifi.starrailexpress.client.gui.screen.gamemode.custom_role.DarkPickScreen;
+import io.wifi.starrailexpress.game.modes.funny.DarkPickMenu;
 import io.wifi.starrailexpress.SREClientConfig;
 import io.wifi.starrailexpress.SREConfig;
 import io.wifi.starrailexpress.api.SRERole;
@@ -199,6 +201,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
@@ -309,6 +312,8 @@ public class SREClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        net.minecraft.client.gui.screens.MenuScreens.register(DarkPickMenu.TYPE, DarkPickScreen::new);
+        DarkPickScreen.registerReceiver();
         ((io.wifi.starrailexpress.client.sound.AsyncNarrator) narrator).initialize();
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.CLIENT_STOPPING
                 .register(client -> narrator.destroy());
@@ -543,6 +548,8 @@ public class SREClient implements ClientModInitializer {
                 io.wifi.starrailexpress.client.render.block_entity.ItemDisplayBlockEntityRenderer::new);
         BlockEntityRenderers.register(SREDisplayBlocks.ENTITY_DISPLAY_BLOCK_ENTITY,
                 io.wifi.starrailexpress.client.render.block_entity.EntityDisplayBlockEntityRenderer::new);
+        io.wifi.starrailexpress.station.StationClient.initialize();
+        io.wifi.starrailexpress.skybox.SkyboxShaders.register();
 
         AmbienceUtil.registerBackgroundAmbience(
                 new BackgroundAmbience(TMMSounds.AMBIENT_PSYCHO_DRONE,
@@ -601,6 +608,19 @@ public class SREClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(io.wifi.starrailexpress.network.ClickLockoutPayload.TYPE,
                 (payload, context) -> io.wifi.starrailexpress.anticheat.ClickAntiCheatClient
                         .applyLockout(payload.remainingMillis()));
+        // 睡袋：同步某玩家是否正躺在睡袋里，客户端据此维持 SLEEPING 躺姿（与举重躺姿同步同一套做法）
+        ClientPlayNetworking.registerGlobalReceiver(
+                io.wifi.starrailexpress.network.original.SleepingBagPosePayload.ID, (payload, context) ->
+                        context.client().execute(() -> {
+                            io.wifi.starrailexpress.content.item.SleepingBagManager
+                                    .setClientLying(payload.playerId(), payload.lying());
+                            Player target = context.client().level == null ? null
+                                    : context.client().level.getPlayerByUUID(payload.playerId());
+                            if (target != null) {
+                                target.setPose(payload.lying() ? Pose.SLEEPING : Pose.STANDING);
+                                target.refreshDimensions();
+                            }
+                        }));
         ClientPlayNetworking.registerGlobalReceiver(IsLobbyConfigPayload.ID, (payload, context) -> {
             SREClient.isInLobby = payload.isLobby();
             SRE.isLobby = payload.isLobby();
@@ -612,6 +632,9 @@ public class SREClient implements ClientModInitializer {
                 io.wifi.starrailexpress.network.packet.CustomParticleS2CPayload.ID,
                 (payload, context) -> context.client().execute(
                         () -> io.wifi.starrailexpress.client.particle.CustomParticleHandlers.dispatch(payload)));
+        // 通用持续特效：服务端只在效果开始时发一个包，客户端按 tick 本地渲染
+        io.wifi.starrailexpress.client.particle.CustomParticleHandlers.PersistentRenderer
+                .register(io.wifi.starrailexpress.util.ParticleFx.PERSISTENT_FX_ID);
 
         // Item tooltips
         TMMItemTooltips.addTooltips();
@@ -647,8 +670,12 @@ public class SREClient implements ClientModInitializer {
 
                     boolean keycode = Minecraft.getInstance().options.keyShift.isDown();
                     if (client.screen != null || keycode) {
-                        SecurityCameraClientState.setSecurityMode(false);
-                        Minecraft.getInstance().options.setCameraType(CameraType.FIRST_PERSON);
+                        if (SecurityCameraClientState.isArenaViewer()) {
+                            SecurityCameraClientState.requestArenaExit();
+                        } else {
+                            SecurityCameraClientState.setSecurityMode(false);
+                            Minecraft.getInstance().options.setCameraType(CameraType.FIRST_PERSON);
+                        }
                     }
                 }
             }
@@ -853,6 +880,11 @@ public class SREClient implements ClientModInitializer {
             client.execute(io.wifi.starrailexpress.client.plush.ClientPlushPoseCache::syncSavedPoseToServer);
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> {
+            if (SecurityCameraClientState.isArenaViewer()) {
+                SecurityCameraClientState.setSecurityMode(false);
+                SecurityCameraClientState.setArenaViewer(false);
+                client.options.setCameraType(CameraType.FIRST_PERSON);
+            }
             io.wifi.starrailexpress.client.plush.ClientPlushPoseCache.clear();
             FourthRoomClientState.clear();
             FourthRoomCameraDirector.clear();
@@ -1305,6 +1337,11 @@ public class SREClient implements ClientModInitializer {
             net.exmo.sre.camera.client.AdvancedCameraDirector.tick(client);
             net.exmo.sre.planecrash.client.PlaneCrashClientEffects.tick();
             io.wifi.starrailexpress.client.gui.OpeningPresentationCoordinator.tick(client);
+            if (client.screen == null && client.player != null
+                    && client.player.containerMenu instanceof DarkPickMenu menu) {
+                client.setScreen(new DarkPickScreen(menu, client.player.getInventory(),
+                        Component.translatable(DarkPickMenu.TITLE)));
+            }
             if (SREClient.gameComponent == null)
                 return;
 
@@ -1591,14 +1628,6 @@ public class SREClient implements ClientModInitializer {
         } else {
             result = getInstinctHighlight(target);
             cachedHighLightMap.put(target.getUUID(), result);
-        }
-        if (result.isEmpty()
-                && org.agmas.noellesroles.client.FlowStateShader.INSTANCE.isFlowActive()
-                && target instanceof Player other
-                && other != Minecraft.getInstance().player
-                && !other.isSpectator()
-                && !other.isInvisible()) {
-            return OptionalInt.of(0xF5F7FF);
         }
         return result;
     }

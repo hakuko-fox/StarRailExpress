@@ -16,7 +16,6 @@
 package org.agmas.noellesroles.client.hud;
 
 import io.wifi.starrailexpress.SRE;
-import net.minecraft.resources.ResourceLocation;
 import io.wifi.starrailexpress.SREClientConfig;
 import io.wifi.starrailexpress.api.SRERole;
 import io.wifi.starrailexpress.api.data.RoleData;
@@ -127,7 +126,9 @@ public class CommonClientHudRenderer {
     boolean expanded = hudExpanded || inventory;
     if (SREClient.gameComponent != null && SREClient.gameComponent.isRunning()) {
       infoLines.add(creditText);
-      infoLines.add(hudExpanded ? foldHelpDisplayTip : showHelpDisplayTip);
+      if (!inventory) {
+        infoLines.add(hudExpanded ? foldHelpDisplayTip : showHelpDisplayTip);
+      }
     }
     if (!inventory && !SREClientConfig.instance().showInfoLinesInHud) {
       result.add(Component.literal("改版作者：残月列车团队").withStyle(ChatFormatting.AQUA));
@@ -204,6 +205,17 @@ public class CommonClientHudRenderer {
             HudMoodRenderer.renderHud(player, font, guiGraphics, deltaTracker);
             MiniGameHudRenderer.render(player, font, guiGraphics, trueDeltaTracker);
             MobRiotHudRenderer.render(font, guiGraphics);
+            if (SREClient.gameComponent.getGameMode() instanceof io.wifi.starrailexpress.game.modes.funny.SREDarkRoleGameMode
+                    && SREClient.gameComponent.getGameStatus() == io.wifi.starrailexpress.cca.SREGameWorldComponent.GameStatus.ACTIVE) {
+              var goal = io.wifi.starrailexpress.cca.gamemode.CustomRoleGameModeTeamsPlayerComponent.KEY.get(player).getDarkGoal();
+              if (goal != null) {
+                int y = Math.max(HudMoodRenderer.getHudBottom(), MiniGameHudRenderer.getHudBottom()) + 4;
+                for (var line : font.split(goal, Math.max(80, guiGraphics.guiWidth() / 2 - 10))) {
+                  guiGraphics.drawString(font, line, 5, y, 0xFFFFFFFF);
+                  y += font.lineHeight + 1;
+                }
+              }
+            }
           }
           guiGraphics.pose().popPose();
         }
@@ -231,17 +243,9 @@ public class CommonClientHudRenderer {
             Component message = Component.translatable("hud.noellesroles.safe_time", effect.getDuration() / 20)
                 .withStyle(ChatFormatting.GREEN);
             int textW = client.font.width(message);
-            int pillW = textW + 16;
-            int pillH = client.font.lineHeight + 6;
-            int pillX = (guiGraphics.guiWidth() - pillW) / 2;
+            int pillX = (guiGraphics.guiWidth() - textW) / 2;
             int pillY = 36;
-            var dg = guiGraphics.getDefaultGuiGraphics();
-            io.wifi.starrailexpress.client.ui.UiSurface.card(dg, pillX, pillY, pillW, pillH,
-                0xCC161618, io.wifi.starrailexpress.client.ui.SRETheme.BORDER,
-                io.wifi.starrailexpress.client.ui.UiSurface.RADIUS_CHIP);
-            dg.fill(pillX + 1, pillY + 2, pillX + 3, pillY + pillH - 2,
-                io.wifi.starrailexpress.client.ui.SRETheme.GREEN);
-            guiGraphics.drawString(client.font, message, pillX + 9, pillY + 3, 0xFFFFFFFF, true);
+            guiGraphics.drawString(client.font, message, pillX, pillY + 3, 0xFFFFFFFF, true);
           }
         }
       }
@@ -487,12 +491,12 @@ public class CommonClientHudRenderer {
           Component.keybind("key.noellesroles.ability"));
 
       int screenWidth = client.getWindow().getGuiScaledWidth();
-      int screenHeight = client.getWindow().getGuiScaledHeight();
       int textWidth = client.font.width(text);
 
-      // 右下角显示，留出一些边距
+      // 额外信息统一绘制在技能框上方
       int x = screenWidth - textWidth - 10;
-      int y = screenHeight - 20;
+      int y = org.agmas.noellesroles.client.hud.UnifiedSkillHud.getExtraContentBottomY(
+          client.getWindow().getGuiScaledHeight(), client.font.lineHeight);
 
       context.drawString(client.font, text, x, y, color);
     });
@@ -560,47 +564,6 @@ public class CommonClientHudRenderer {
 
       context.drawString(client.font, text, x, y, color);
     });
-    // 破法者 HUD：显示「破法」技能冷却倒计时（客户端按 tick 自减，逐帧刷新）
-    RoleHudRenderCallback.EVENT.register(ModRoles.SPELLBREAKER_ID, (context, tickCounter) -> {
-      Minecraft client = Minecraft.getInstance();
-      if (client.player == null)
-        return;
-      // 被封印时技能条整体隐藏，避免和「技能被封禁」提示重复
-      if (client.player.hasEffect(ModEffects.SKILL_BANED))
-        return;
-      SREAbilityPlayerComponent ability = SREAbilityPlayerComponent.KEY.get(client.player);
-      // 统一技能系统把冷却存在 skillStates 里（130 秒），旧的 ability.cooldown 字段并不参与判定，
-      // 因此必须读技能自身的 state，否则倒计时永远显示为 0。
-      ResourceLocation skillId = SRE.id("spellbreaker_silence");
-      int cooldownTicks = ability.getSkillState(skillId).cooldown;
-      // 安全时间等外部禁手期间显示"未解锁"，此时不显示倒计时
-      boolean blocked = client.player.hasEffect(ModEffects.SAFE_TIME);
-
-      Component text;
-      int color;
-      if (cooldownTicks > 0) {
-        // 翻译键本身带 "s" 后缀（"破法冷却中，剩余 %ss"），这里只传整数秒
-        text = Component.translatable("gui.noellesroles.spellbreaker.cooldown", (cooldownTicks + 19) / 20);
-        color = 0xFF5555; // 红色
-      } else if (blocked) {
-        text = Component.translatable("gui.noellesroles.spellbreaker.locked");
-        color = 0xFFFF00; // 黄色
-      } else {
-        text = Component.translatable("gui.noellesroles.spellbreaker.unlocked",
-            NoellesrolesClient.abilityBind.getTranslatedKeyMessage());
-        color = 0x55FF55; // 绿色
-      }
-      int screenWidth = client.getWindow().getGuiScaledWidth();
-      int screenHeight = client.getWindow().getGuiScaledHeight();
-      int textWidth = client.font.width(text);
-
-      // 右下角显示，留出一些边距
-      int x = screenWidth - textWidth - 10;
-      int y = screenHeight - 20;
-
-      context.drawString(client.font, text, x, y, color);
-    });
-
     // 疫使HUD：显示感染技能冷却和疫使时刻状态
     RoleHudRenderCallback.EVENT.register(ModRoles.INFECTED_ID, (context, tickCounter) -> {
       Minecraft client = Minecraft.getInstance();
@@ -788,47 +751,6 @@ public class CommonClientHudRenderer {
       }
       return;
     });
-    // 忍者 HUD（模仿幽灵 Phantom）
-    RoleHudRenderCallback.EVENT.register(ModRoles.NINJA_ID, (guiGraphics, deltaTracker) -> {
-      var client = Minecraft.getInstance();
-      if (client.player == null)
-        return;
-
-      var ninjaData = RoleData.getOptional(NinjaRoleData.class, client.player);
-      if (ninjaData.isEmpty())
-        return;
-
-      int screenWidth = guiGraphics.guiWidth();
-      int screenHeight = guiGraphics.guiHeight();
-      var font = client.font;
-      int x = screenWidth - 10;
-      int y = screenHeight - 20;
-
-      Component text = null;
-      int color = 0xFFFFFFFF;
-
-      // 技能激活中（格挡中）
-      if (ninjaData.get().isAbilityActive()) {
-        float seconds = (ninjaData.get().getDurationSeconds());
-        text = Component.translatable("hud.noellesroles.ninja.active", String.format("%.1f", seconds))
-            .withStyle(ChatFormatting.AQUA);
-      }
-      // 技能冷却中
-      else if (ninjaData.get().isOnCooldown()) {
-        int seconds = (int) Math.ceil(ninjaData.get().getCooldownSeconds());
-        text = Component.translatable("hud.noellesroles.ninja.cooldown", seconds).withStyle(ChatFormatting.RED);
-      }
-      // 技能可用
-      else {
-        text = Component
-            .translatable("hud.noellesroles.ninja.ready", NoellesrolesClient.abilityBind.getTranslatedKeyMessage())
-            .withStyle(ChatFormatting.GREEN);
-      }
-
-      // 计算文字宽度（右对齐）
-      int textWidth = font.width(text);
-      guiGraphics.drawString(font, text, x - textWidth, y, color);
-    });
     RoleHudRenderCallback.EVENT.register(ModRoles.JOJO_ID, (guiGraphics, deltaTracker) -> {
       // 渲染JOJO的提示
       var client = Minecraft.getInstance();
@@ -904,38 +826,6 @@ public class CommonClientHudRenderer {
         var text = Component
             .translatable("hud.maid_sakuya.ready", NoellesrolesClient.abilityBind.getTranslatedKeyMessage())
             .withStyle(ChatFormatting.AQUA);
-        guiGraphics.drawString(font, text, xOffset - font.width(text), yOffset - font.lineHeight - 4,
-            Color.WHITE.getRGB());
-      }
-      return;
-    });
-
-    RoleHudRenderCallback.EVENT.register(ModRoles.ATHLETE_ID, (guiGraphics, deltaTracker) -> {
-      // 渲染运动员的提示
-      var client = Minecraft.getInstance();
-      int screenWidth = guiGraphics.guiWidth();
-      int screenHeight = guiGraphics.guiHeight();
-      var font = client.font;
-      int yOffset = screenHeight - 10 - font.lineHeight; // 右下角
-      int xOffset = screenWidth - 10; // 距离右边缘
-      var abpc = RoleData.getOptional(AthleteRoleData.class, client.player);
-      if (abpc.map(d -> d.speedTicks).orElse(0) > 0) {
-        var text = Component
-            .translatable("hud.noellesroles.athlete.active",
-                abpc.get().speedTicks / 20)
-            .withStyle(ChatFormatting.AQUA);
-        guiGraphics.drawString(font, text, xOffset - font.width(text), yOffset - font.lineHeight - 4,
-            Color.WHITE.getRGB());
-      } else if (abpc.map(d -> d.cooldown).orElse(0) > 0) {
-        var text = Component
-            .translatable("hud.noellesroles.athlete.cooldown", abpc.get().cooldown / 20)
-            .withStyle(ChatFormatting.RED);
-        guiGraphics.drawString(font, text, xOffset - font.width(text), yOffset - font.lineHeight - 4,
-            Color.WHITE.getRGB());
-      } else {
-        var text = Component
-            .translatable("hud.noellesroles.athlete.ready", NoellesrolesClient.abilityBind.getTranslatedKeyMessage())
-            .withStyle(ChatFormatting.GREEN);
         guiGraphics.drawString(font, text, xOffset - font.width(text), yOffset - font.lineHeight - 4,
             Color.WHITE.getRGB());
       }
@@ -1109,28 +999,6 @@ public class CommonClientHudRenderer {
             Color.WHITE.getRGB());
       }
       return;
-    });
-    RoleHudRenderCallback.EVENT.register(ModRoles.JADE_GENERAL_ID, (guiGraphics, deltaTracker) -> {
-      // 渲染玉将军的飞踢技能状态
-      var client = Minecraft.getInstance();
-      if (client.player == null)
-        return;
-      var ability = SREAbilityPlayerComponent.KEY.get(client.player);
-      int screenWidth = guiGraphics.guiWidth();
-      int screenHeight = guiGraphics.guiHeight();
-      var font = client.font;
-      int x = screenWidth - 10;
-      int y = screenHeight - 10 - font.lineHeight;
-      if (ability.cooldown > 0) {
-        double seconds = ability.cooldown / 20.0;
-        var text = Component.translatable("hud.jade_general.cooldown", String.format("%.1f", seconds))
-            .withStyle(ChatFormatting.RED);
-        guiGraphics.drawString(font, text, x - font.width(text), y, Color.WHITE.getRGB());
-      } else {
-        var text = Component.translatable("hud.jade_general.ready")
-            .withStyle(ChatFormatting.GREEN);
-        guiGraphics.drawString(font, text, x - font.width(text), y, Color.WHITE.getRGB());
-      }
     });
     RoleHudRenderCallback.EVENT.register(ModRoles.EXAMPLER_ID, (guiGraphics, deltaTracker) -> {
       // 渲染小镇做题家的提示
@@ -1620,13 +1488,13 @@ public class CommonClientHudRenderer {
       if (!GameUtils.isPlayerAliveAndSurvival(client.player))
         return;
 
-      // 渲染位置 - 右下角
+      // 额外信息统一绘制在技能框上方
       int screenWidth = client.getWindow().getGuiScaledWidth();
-      int screenHeight = client.getWindow().getGuiScaledHeight();
       int x = screenWidth - 10;
-      int y = screenHeight - 30;
 
       Font font = client.font;
+      int y = org.agmas.noellesroles.client.hud.UnifiedSkillHud.getExtraContentBottomY(
+          client.getWindow().getGuiScaledHeight(), font.lineHeight);
 
       // 显示装备脱除提示
       var abilityKey = NoellesrolesClient.abilityBind.getTranslatedKeyMessage();
@@ -1695,11 +1563,11 @@ public class CommonClientHudRenderer {
       }
 
       int screenWidth = guiGraphics.guiWidth();
-      int screenHeight = guiGraphics.guiHeight();
       var font = client.font;
-      int yOffset = screenHeight - 10 - font.lineHeight; // 右下角
-      int xOffset = screenWidth - 10; // 距离右边缘
-      int dy = yOffset;
+      // 额外信息统一从技能框上方逐行向上排列
+      int xOffset = screenWidth - 10;
+      int dy = org.agmas.noellesroles.client.hud.UnifiedSkillHud.getExtraContentBottomY(
+          guiGraphics.guiHeight(), font.lineHeight);
 
       // 显示护盾层数（酒保风格）
       int shieldLayers = shadowFalconData.get().temporaryShield;
@@ -1708,34 +1576,19 @@ public class CommonClientHudRenderer {
       guiGraphics.drawString(font, shieldText, xOffset - font.width(shieldText), dy, Color.WHITE.getRGB());
       dy -= font.lineHeight + 4;
 
-      // 显示技能状态
       if (shadowFalconData.get().isPredationActive) {
-        // 技能激活中
         int secondsLeft = shadowFalconData.get().skillTicks / 20;
         var activeText = Component.translatable("hud.noellesroles.shadow_falcon.active", secondsLeft)
             .withStyle(ChatFormatting.GOLD);
         guiGraphics.drawString(font, activeText, xOffset - font.width(activeText), dy, Color.WHITE.getRGB());
         dy -= font.lineHeight + 4;
 
-        // 显示护盾状态提示
         if (shadowFalconData.get().temporaryShield > 0) {
           var shieldStatusText = Component.translatable("hud.noellesroles.shadow_falcon.shield_active")
               .withStyle(ChatFormatting.GREEN);
           guiGraphics.drawString(font, shieldStatusText, xOffset - font.width(shieldStatusText), dy,
               Color.WHITE.getRGB());
         }
-      } else if (shadowFalconData.get().cooldown > 0) {
-        // 冷却中
-        int secondsLeft = shadowFalconData.get().cooldown / 20;
-        var cooldownText = Component.translatable("hud.noellesroles.shadow_falcon.cooldown", secondsLeft)
-            .withStyle(ChatFormatting.RED);
-        guiGraphics.drawString(font, cooldownText, xOffset - font.width(cooldownText), dy, Color.WHITE.getRGB());
-      } else {
-        // 技能就绪
-        var abilityKey = NoellesrolesClient.abilityBind.getTranslatedKeyMessage();
-        var readyText = Component.translatable("hud.noellesroles.shadow_falcon.ready", abilityKey)
-            .withStyle(ChatFormatting.GREEN);
-        guiGraphics.drawString(font, readyText, xOffset - font.width(readyText), dy, Color.WHITE.getRGB());
       }
     });
 

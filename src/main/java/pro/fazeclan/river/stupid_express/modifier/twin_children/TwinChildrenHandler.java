@@ -26,6 +26,7 @@ import org.agmas.harpymodloader.component.WorldModifierComponent;
 import org.agmas.noellesroles.content.effects.GravityFlipEffect;
 import org.agmas.noellesroles.content.effects.GravityFlipManager;
 import org.agmas.noellesroles.utils.GravityFlipLanding;
+import org.agmas.noellesroles.utils.RoleUtils;
 import org.agmas.harpymodloader.events.GameInitializeEvent;
 import org.agmas.harpymodloader.events.ModifierAssigned;
 import org.agmas.harpymodloader.events.ModifierRemoved;
@@ -102,12 +103,12 @@ public final class TwinChildrenHandler {
                 removePair(serverPlayer, true);
             }
         });
-        // 运行期转职进杀手阵营时立刻解散：双生之子不该出现在杀手身上。
+        // 运行期转成不适用职业时立刻解散（返魂义警、杀手、独立中立等）。
         // 必须走 removePair（会解除叠乘、回滚半身属性、并清掉双方的修饰符）：
         // WorldModifierComponent#removeModifier 是组件级操作、不会触发 ModifierRemoved，
-        // 单用它会让 PAIRS 与半身/乘骑状态留在杀手身上直到本局结束。
+        // 单用它会让 PAIRS 与半身/乘骑状态残留在不适用玩家身上直到本局结束。
         ModdedRoleAssigned.EVENT.register((player, role) -> {
-            if (player == null || !isKillerFaction(role)) {
+            if (player == null || RoleUtils.isModifierApplicable(SEModifiers.TWIN_CHILDREN, role)) {
                 return;
             }
             if (WorldModifierComponent.KEY.get(player.serverLevel())
@@ -233,10 +234,11 @@ public final class TwinChildrenHandler {
         ServerLevel level = first.serverLevel();
         SREGameWorldComponent game = SREGameWorldComponent.KEY.get(level);
         SRERole firstRole = game.getRole(first);
-        // 独立中立与杀手阵营都不给：双生之子只出现在好人阵营
-        // （随机分配层另由 SEModifiers#init 的 setCannotAppliedToTeam 挡住杀手阵营，
-        // 这里覆盖强制分配等绕过路径）
-        if (factionOf(firstRole) == Faction.INDEPENDENT_NEUTRAL || isKillerFaction(firstRole)) {
+        // 复用统一适用性判断（返魂义警黑名单、杀手阵营、独立中立等），
+        // 这样强制分配等绕过随机分配层的路径也不会把双生之子给到不适用职业。
+        if (!RoleUtils.isModifierApplicable(SEModifiers.TWIN_CHILDREN, firstRole)
+                || factionOf(firstRole) == Faction.INDEPENDENT_NEUTRAL
+                || isKillerFaction(firstRole)) {
             rejectAssignment(first);
             return;
         }
@@ -249,6 +251,9 @@ public final class TwinChildrenHandler {
                 .filter(candidate -> !PAIRS.containsKey(candidate.getUUID()))
                 .filter(candidate -> !WorldModifierComponent.KEY.get(level)
                         .isModifier(candidate, SEModifiers.TWIN_CHILDREN))
+                // 同伴也必须满足职业/阵营互斥，例如返魂义警虽是好人阵营但不能成为双生之子
+                .filter(candidate -> RoleUtils.isModifierApplicable(
+                        SEModifiers.TWIN_CHILDREN, game.getRole(candidate)))
                 // 同伴也绝不能落在杀手阵营身上：factionOf 把「有杀手能力 / 与杀手一同胜利」的角色
                 // 统统算作 KILLER 桶（含真人杀手），仅凭同桶相等仍可能把杀手配成双生子，故单独排除
                 .filter(candidate -> !isKillerFaction(game.getRole(candidate)))
@@ -372,7 +377,11 @@ public final class TwinChildrenHandler {
             // 反重力时检查头顶方块的下表面，正常重力时检查脚下方块的上表面，且不做穿方块传送。
             ServerPlayer survivor = lower != null && isAlivePlayer(lower) ? lower
                     : upper != null && isAlivePlayer(upper) ? upper : null;
-            boolean survivorFlipped = survivor != null && GravityFlipEffect.isFlipped(survivor);
+            // 不能在这里现场查 isFlipped：下方双生子刚被击杀就变旁观者，
+            // isFlippedRaw 会因 !isAlive/isSpectator 失效；若 raw 状态本来就只在下方
+            // 玩家身上，上方玩家也失去联动来源。必须用叠合期间缓存的方向，
+            // 否则跳过落位、removeHalfScale 会把倒立的上方玩家顶进天花板。
+            boolean survivorFlipped = pair.flippedWhileStacked;
             boolean wasStacked = TwinChildrenHandler.isStackedLower(lower)
                     && lower.getFirstPassenger() == upper;
             dismount(lower, upper);
@@ -429,7 +438,11 @@ public final class TwinChildrenHandler {
         }
 
         refreshStackedCollision(lower, upper);
-        syncStackedRide(lower, remounted);
+        // 双方都存活且确认叠合时记下重力方向，供一方死亡后的落位使用。
+        // 此刻下方玩家尚未死亡，isFlipped 能同时反映自己与同伴的 raw 状态。
+        pair.flippedWhileStacked = GravityFlipEffect.isFlipped(lower)
+                || GravityFlipEffect.isFlipped(upper);
+        syncStackedRide(lower);
         if (remounted) {
             // 重新成为叠体的双方必须重新下发反重力状态（另一人可能刚踩过反重力方块）。
             GravityFlipManager.syncFlipState(lower);
@@ -451,18 +464,22 @@ public final class TwinChildrenHandler {
      * Vanilla never tells a player-vehicle that it has passengers, and tracker
      * interpolation of the rider fights {@code positionRider}. Keep the lower
      * twin's client informed; do not teleport the rider.
+     *
+     * <p>Only the vehicle's own client gets a manual packet. Vanilla's entity
+     * tracker already sends the passenger update to every viewer that actually
+     * tracks {@code lower} when {@code startRiding}/{@code stopRiding} ran.
+     * Re-broadcasting to the whole player list instead makes clients that do
+     * not track the vehicle drop the packet ("Received passengers for unknown
+     * entity"), and makes tracking clients run {@code ejectPassengers()} +
+     * {@code startRiding(...)} again against possibly stale riding state. That
+     * desync is what makes a twin stand straight back up after sitting down.
      */
-    private static void syncStackedRide(ServerPlayer lower, boolean remounted) {
+    private static void syncStackedRide(ServerPlayer lower) {
         positionStackedRider(lower);
-        ClientboundSetPassengersPacket passengers = new ClientboundSetPassengersPacket(lower);
-        lower.connection.send(passengers);
-        if (remounted) {
-            for (ServerPlayer viewer : lower.server.getPlayerList().getPlayers()) {
-                if (viewer != lower) {
-                    viewer.connection.send(passengers);
-                }
-            }
+        if (lower.hasDisconnected()) {
+            return;
         }
+        lower.connection.send(new ClientboundSetPassengersPacket(lower));
     }
 
     private static void removePair(ServerPlayer player, boolean removeModifiers) {
@@ -538,12 +555,17 @@ public final class TwinChildrenHandler {
      * Vanilla only syncs a vehicle's passenger list to the players tracking
      * that entity, so a server-initiated dismount never reaches the vehicle's
      * own client and it keeps rendering the rider on the attachment point.
+     *
+     * <p>Only that vehicle client needs the manual correction. Sending the
+     * packet to every player on the server makes clients which do not track
+     * the vehicle drop it, and re-runs {@code ejectPassengers()} on clients
+     * that do, which can strip a rider that has just sat back down.
      */
     private static void broadcastPassengerList(ServerPlayer vehicle) {
-        ClientboundSetPassengersPacket packet = new ClientboundSetPassengersPacket(vehicle);
-        for (ServerPlayer viewer : vehicle.server.getPlayerList().getPlayers()) {
-            viewer.connection.send(packet);
+        if (vehicle.hasDisconnected()) {
+            return;
         }
+        vehicle.connection.send(new ClientboundSetPassengersPacket(vehicle));
     }
 
     private static boolean isAlivePlayer(ServerPlayer player) {
@@ -592,6 +614,11 @@ public final class TwinChildrenHandler {
         private final UUID upper;
         /** 见 {@link #separate(Pair, MinecraftServer)} 与 {@link #updateMount}。 */
         private volatile boolean separated;
+        /**
+         * 叠合期间最近一次确认的重力方向。一方死亡后会变旁观者，
+         * {@code GravityFlipEffect.isFlipped} 当场查询会失效，落位必须用这个提前缓存的值。
+         */
+        private volatile boolean flippedWhileStacked;
 
         private Pair(UUID lower, UUID upper) {
             this.lower = lower;

@@ -50,7 +50,9 @@ public final class MapSpecialRoleLines {
             MapSpecialFeatures.MINIGAME_QUEST,
             MapSpecialFeatures.MAP_STATUS_BAR,
             MapSpecialFeatures.HORSE,
-            MapSpecialFeatures.LAB
+            MapSpecialFeatures.LAB,
+            MapSpecialFeatures.LASER,
+            MapSpecialFeatures.CHRISTMAS
     };
 
     /**

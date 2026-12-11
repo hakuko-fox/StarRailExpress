@@ -22,6 +22,7 @@ import io.wifi.starrailexpress.event.OnTeammateKilledTeammate;
 import io.wifi.starrailexpress.game.GameConstants;
 import io.wifi.starrailexpress.game.GameUtils;
 import io.wifi.starrailexpress.game.TeamKillViolationHandler;
+import io.wifi.starrailexpress.game.modes.funny.SREDarkRoleGameMode;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import io.wifi.starrailexpress.api.data.RoleData;
@@ -49,6 +50,10 @@ public class XiaoNaoHandler {
             final SREGameWorldComponent gameWorldComponent = SREGameWorldComponent.KEY.get(victim.level());
             if (GameUtils.isPlayerAliveAndSurvival(killer)) {
                 if (isInnocent) {
+                    if (SREDarkRoleGameMode.hasDropOnlyPenalty(killer)
+                            || SREDarkRoleGameMode.usesDropOnlyGunPenalty(killer, victim)) {
+                        return;
+                    }
                     // 复制了好人能力的克隆仍是杀手：双方任一为实际杀手，都不算好人误杀。
                     // 注意用「真实阵营」判定：隐藏身份为杀手阵营的职业（魔术师）真实仍是平民，
                     // 不能在这里被一刀切豁免，必须继续走到下方 canBeXiaonao / canXiaonao，

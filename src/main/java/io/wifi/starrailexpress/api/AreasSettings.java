@@ -25,6 +25,7 @@ import io.wifi.starrailexpress.api.AreasSettingUtils.StoreableAABB;
 import io.wifi.starrailexpress.api.AreasSettingUtils.StoreableBlockPos;
 import io.wifi.starrailexpress.api.AreasSettingUtils.StoreableVec3;
 import io.wifi.starrailexpress.game.data.MapStatusBarType;
+import io.wifi.starrailexpress.skybox.SkyboxType;
 import io.wifi.starrailexpress.util.TrueFalseResult;
 
 /**
@@ -226,6 +227,15 @@ public class AreasSettings {
     @Category("visual")
     public boolean weatherCycle = false;
 
+    // ==================== skybox ====================
+    /** 是否启用天空盒（默认不启用）。不启用时地图使用原版天空，不会有天空盒。 */
+    @Category("skybox")
+    public boolean skyboxEnabled = false;
+
+    /** 天空盒类型，仅在 {@link #skyboxEnabled} 为 true 时生效。 */
+    @Category("skybox")
+    public SkyboxType skyboxType = SkyboxType.PIXEL_NIGHT;
+
     // ==================== sound ====================
     @Category("sound")
     public boolean haveOutsideSound = false;
@@ -332,6 +342,10 @@ public class AreasSettings {
     /** 万圣节小镇活动：固定坐标 NPC、敲门、亡魂夜与活动道具，仅谋杀模式生效。 */
     @Category("event")
     public boolean halloweenEventEnabled = false;
+
+    /** 圣诞节活动，仅谋杀模式生效。 */
+    @Category("event")
+    public boolean christmasEventEnabled = false;
 
     /**
      * 万圣残月的固定生成坐标（脚底所在方块）。

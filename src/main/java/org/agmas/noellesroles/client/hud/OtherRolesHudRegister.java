@@ -41,7 +41,6 @@ public class OtherRolesHudRegister {
         AdmirerHud.register();
         AvengerHud.register();
         BomberHud.register();
-        BoxerHud.register();
         AgentHud.register();
         DetectivePassiveHud.register();
         DIOHud.register();
@@ -59,10 +58,8 @@ public class OtherRolesHudRegister {
         PhantomHud.register();
         PsychologistHud.register();
         PuppeteerHud.register();
-        RecallerHud.register();
         SeaKingHud.register();
         SingerHud.register();
-        SuperStarHud.register();
         TrapperHud.register();
         VultureHud.register();
         WaterGhostHud.register();
@@ -86,6 +83,7 @@ public class OtherRolesHudRegister {
         SwordsmanHud.register();
         MushroomScholarHud.register();
         RavenHud.register();
+        EagleHud.register();
         DaywalkerHud.register();
         DoomedSinnerHud.register();
         WraithAssassinHud.register();
@@ -97,7 +95,6 @@ public class OtherRolesHudRegister {
         SwapperHud.register();
         PhantomMusicianHud.register();
         UndeadLordHud.register();
-        VeteranHud.register();
         CakeMakerHud.register();
         ConductorHud.register();
         LeonHud.register();
@@ -112,6 +109,7 @@ public class OtherRolesHudRegister {
         PoolerHud.register();
         StarGathererHud.register();
         CentralControlHud.register();
+        StrikerHud.register();
         // 自定义职业HUD
         CustomRoleHud.register();
     }

@@ -342,7 +342,10 @@ public class NRDeathEvents {
                     horse = FunnyItems.CANYUESA_HORSESHOE.getDefaultInstance();
                 else
                     horse = FunnyItems.SUPER_PIG_HORSESHOE.getDefaultInstance();
-                RoleUtils.insertStackInFreeSlot(sp, horse);
+                Component itemName = horse.getHoverName();
+                if (RoleUtils.insertStackInFreeSlot(sp, horse)) {
+                    ReplayEventLog.recordDeathItemPass(victim, itemName, sp);
+                }
                 sp.displayClientMessage(
                         Component.translatable("message.noellesroles.hunter.horse_gifted", victim.getName())
                                 .withStyle(ChatFormatting.GOLD),
@@ -494,7 +497,10 @@ public class NRDeathEvents {
         Player targetPlayer = findAliveInnocent(victim);
         if (targetPlayer != null) {
             for (ItemStack item : itemsToTransfer) {
-                targetPlayer.addItem(item);
+                Component itemName = item.getHoverName();
+                if (targetPlayer.addItem(item)) {
+                    ReplayEventLog.recordDeathItemPass(victim, itemName, targetPlayer);
+                }
             }
             if (targetPlayer instanceof ServerPlayer serverTarget) {
                 serverTarget.displayClientMessage(
@@ -527,13 +533,59 @@ public class NRDeathEvents {
         Player targetPlayer = findAliveInnocent(victim);
         if (targetPlayer != null) {
             for (ItemStack item : itemsToTransfer) {
-                targetPlayer.addItem(item);
+                Component itemName = item.getHoverName();
+                if (targetPlayer.addItem(item)) {
+                    ReplayEventLog.recordDeathItemPass(victim, itemName, targetPlayer);
+                }
             }
             if (targetPlayer instanceof ServerPlayer serverTarget) {
                 serverTarget.displayClientMessage(
                         Component.translatable("message.noellesroles.accountant.passbook_inherited",
                                 victim.getName().getString())
                                 .withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD),
+                        true);
+            }
+        }
+    }
+
+    /**
+     * 汽修工死亡：身上所有可改装轮椅（含已装配件）传递给附近存活平民。
+     *
+     * <p>与医生/会计一致，逐件复制并写入回放事件记录。</p>
+     */
+    private static void handleAutoMechanicDeath(Player victim) {
+        if (victim == null || victim.level().isClientSide())
+            return;
+        SREGameWorldComponent gameWorld = SREGameWorldComponent.KEY.get(victim.level());
+        if (!gameWorld.isRole(victim, ModRoles.AUTO_MECHANIC))
+            return;
+
+        ArrayList<ItemStack> itemsToTransfer = new ArrayList<>();
+        for (int i = 0; i < victim.getInventory().getContainerSize(); i++) {
+            ItemStack stack = victim.getInventory().getItem(i);
+            if ((stack.getItem() instanceof org.agmas.noellesroles.wheelchair.ModularChairItem)) {
+                itemsToTransfer.add(stack.copy());
+                victim.getInventory().setItem(i, ItemStack.EMPTY);
+            }
+        }
+        if (itemsToTransfer.isEmpty())
+            return;
+
+        Player targetPlayer = findNearestAliveInnocent(victim);
+        if (targetPlayer != null) {
+            for (ItemStack item : itemsToTransfer) {
+                Component itemName = item.getHoverName();
+                if (targetPlayer.addItem(item)) {
+                    ReplayEventLog.recordDeathItemPass(victim, itemName, targetPlayer);
+                } else {
+                    targetPlayer.drop(item, false);
+                }
+            }
+            if (targetPlayer instanceof ServerPlayer serverTarget) {
+                serverTarget.displayClientMessage(
+                        Component.translatable("message.noellesroles.auto_mechanic.chairs_inherited",
+                                victim.getName().getString())
+                                .withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD),
                         true);
             }
         }
@@ -560,7 +612,10 @@ public class NRDeathEvents {
         Player targetPlayer = findAliveInnocent(victim);
         if (targetPlayer != null) {
             for (ItemStack item : itemsToTransfer) {
-                targetPlayer.addItem(item);
+                Component itemName = item.getHoverName();
+                if (targetPlayer.addItem(item)) {
+                    ReplayEventLog.recordDeathItemPass(victim, itemName, targetPlayer);
+                }
             }
             if (targetPlayer instanceof ServerPlayer serverTarget) {
                 serverTarget.displayClientMessage(
@@ -625,7 +680,10 @@ public class NRDeathEvents {
         Player targetPlayer = findNearestAliveInnocent(victim);
         if (targetPlayer != null) {
             for (ItemStack item : itemsToTransfer) {
-                if (!targetPlayer.addItem(item)) {
+                Component itemName = item.getHoverName();
+                if (targetPlayer.addItem(item)) {
+                    ReplayEventLog.recordDeathItemPass(victim, itemName, targetPlayer);
+                } else {
                     targetPlayer.drop(item, false);
                 }
             }
@@ -1047,6 +1105,7 @@ public class NRDeathEvents {
             handleDoctorDeath(victim);
             handleLocksmithDeath(victim);
             handleAccountantDeath(victim);
+            handleAutoMechanicDeath(victim);
             handleFitterDeath(victim);
             handlePelicanDeath(victim);
             handleGodfatherDeath(victim);

@@ -121,6 +121,10 @@ public class ModPacketsReciever {
         (payload, context) -> context.server().execute(() ->
             org.agmas.noellesroles.game.scanner.IdentityScannerService.handleRequest(
                 context.player(), payload.pos(), payload.scan())));
+    ServerPlayNetworking.registerGlobalReceiver(org.agmas.noellesroles.packet.StockActionC2SPacket.ID,
+        (payload, context) -> context.server().execute(() ->
+            org.agmas.noellesroles.game.roles.neutral.investor.InvestorRole.handleStockAction(
+                context.player(), payload.action(), payload.market())));
     ServerPlayNetworking.registerGlobalReceiver(org.agmas.noellesroles.packet.CloneDoctorActionC2SPacket.ID,
         (payload, context) -> context.server().execute(() ->
             org.agmas.noellesroles.game.roles.killer.clone_doctor.CloneDoctorRole.handleAction(
@@ -672,6 +676,28 @@ public class ModPacketsReciever {
       });
     });
 
+    // 返魂义警「反生」：房间与阵营选择由服务端再次校验
+    ServerPlayNetworking.registerGlobalReceiver(
+        org.agmas.noellesroles.packet.ReturnVigilanteRebirthC2SPacket.ID, (payload, context) -> {
+          context.server().execute(() -> {
+            if (!(context.player() instanceof ServerPlayer player)) return;
+            SREGameWorldComponent game = SREGameWorldComponent.KEY.get(player.level());
+            if (!game.isRole(player, ModRoles.RETURN_VIGILANTE)) return;
+            org.agmas.noellesroles.game.roles.vigilante.returnvigilante.ReturnVigilanteRole
+                .handleChoice(player, payload);
+          });
+        });
+
+    // 返魂义警「附魂」：接收器只做薄转发，职业 / 目标校验都在 handlePossessChoice 内
+    ServerPlayNetworking.registerGlobalReceiver(
+        org.agmas.noellesroles.packet.ReturnVigilantePossessC2SPacket.ID, (payload, context) -> {
+          context.server().execute(() -> {
+            if (!(context.player() instanceof ServerPlayer player)) return;
+            org.agmas.noellesroles.game.roles.vigilante.returnvigilante.ReturnVigilanteRole
+                .handlePossessChoice(player, payload);
+          });
+        });
+
     // 阿蒙背包点选玩家包：附身到点选的成熟宿主身上（进入附身）。校验由 setPossessTarget 内部处理。
     ServerPlayNetworking.registerGlobalReceiver(ModPackets.AMON_SELECT_TARGET_PACKET, (payload, context) -> {
       if (context.player().hasEffect(ModEffects.SAFE_TIME))// 安全时间
@@ -766,6 +792,7 @@ public class ModPacketsReciever {
         return;
       ItemStack mainHandItem = player.getMainHandItem();
       if (org.agmas.noellesroles.game.roles.innocence.decree.DecreeService.blocksUse(player, mainHandItem)) return;
+      if (org.agmas.noellesroles.role_data.killer.SpellbreakerRoleData.blocksRoleItem(player, mainHandItem)) return;
       if (org.agmas.noellesroles.content.item.TomatoItem.tryThrow(player)) {
         return;
       }
@@ -1772,6 +1799,22 @@ public class ModPacketsReciever {
       ServerPlayer player = context.player();
       context.server().execute(() -> MediumRoleData.handleAnswerPacket(player, payload.answerId()));
     });
+
+    ServerPlayNetworking.registerGlobalReceiver(
+        org.agmas.noellesroles.packet.RivalBladeClashInputC2SPacket.ID,
+        (payload, context) -> context.server().execute(() ->
+            org.agmas.noellesroles.game.roles.neutral.rival_blades.RivalBladeClashManager
+                .handleInput(context.player(), payload.input())));
+    ServerPlayNetworking.registerGlobalReceiver(
+        org.agmas.noellesroles.packet.RivalBladesChooseFactionC2SPacket.ID,
+        (payload, context) -> context.server().execute(() ->
+            org.agmas.noellesroles.game.roles.neutral.rival_blades.RivalBladesRole
+                .handleChooseFaction(context.player(), payload.factionOrdinal())));
+    ServerPlayNetworking.registerGlobalReceiver(
+        org.agmas.noellesroles.packet.RivalBladeSwapC2SPacket.ID,
+        (payload, context) -> context.server().execute(() ->
+            org.agmas.noellesroles.game.roles.neutral.rival_blades.RivalBladeSwapGuard
+                .handleSwapReport(context.player(), payload.kind())));
   }
 
   private static boolean isChefCookableFood(ItemStack food) {

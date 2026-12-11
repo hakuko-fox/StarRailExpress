@@ -38,6 +38,9 @@ public class BindingToolItem extends Item {
     private BlockPos lastWaterValvePos = null;
     private BlockPos lastDebrisPilePos = null;
     private BlockPos lastZiplinePos = null;
+    private BlockPos lastLaserCenterPos = null;
+    /** 列车出发点/终点绑定时上一次选中的端点。 */
+    private BlockPos lastTrainEndpointPos = null;
 
     public BindingToolItem(Properties settings) {
         super(settings);
@@ -126,6 +129,64 @@ public class BindingToolItem extends Item {
     }
 
     /**
+     * 激光轰击中心绑定：把多个中心串成<strong>同一条</strong>轰击序列（不是一对一）。
+     *
+     * <p>用法：右键 A 选中 → 右键 B，A、B 连成一条链（A 与 B 互相记录）；接着再右键 C，
+     * 因为每次绑定后「选中点」会顺延到刚点的那个方块，所以 B、C 也会连上，最终 A/B/C 是<b>一条</b>序列。
+     * 也可以直接把一个已经成链的方块与另一条链合并（两组会取并集）。
+     *
+     * <p>组内按每个方块自己设置的「轰击序列数」从小到大依次轰击（见 LaserStrikeDirector）。
+     * 潜行右键某个中心可以清空它所在的整条链。
+     */
+    private InteractionResult handleLaserCenterBind(net.minecraft.server.level.ServerLevel level,
+            org.agmas.noellesroles.content.block_entity.scene.LaserStrikeCenterBlockEntity center,
+            BlockPos pos, Player player) {
+        if (player.isShiftKeyDown()) {
+            center.clearGroup();
+            lastLaserCenterPos = null;
+            player.displayClientMessage(Component
+                    .translatable("message.noellesroles.laser_strike_center.selection_cleared")
+                    .withStyle(ChatFormatting.GREEN), true);
+            return InteractionResult.SUCCESS;
+        }
+        if (lastLaserCenterPos == null || lastLaserCenterPos.equals(pos)) {
+            lastLaserCenterPos = pos.immutable();
+            player.displayClientMessage(Component
+                    .translatable("message.noellesroles.laser_strike_center.first_selected")
+                    .withStyle(ChatFormatting.AQUA), true);
+            return InteractionResult.SUCCESS;
+        }
+        BlockEntity anchorBe = level.getBlockEntity(lastLaserCenterPos);
+        if (anchorBe instanceof org.agmas.noellesroles.content.block_entity.scene.LaserStrikeCenterBlockEntity anchor) {
+            // 两组取并集：这样「A-B 之后再 B-C」会得到 A/B/C 一整条链，
+            // 已存在的链与另一条链相连也会正确合并。
+            java.util.Set<BlockPos> group = new java.util.HashSet<>();
+            group.add(lastLaserCenterPos.immutable());
+            group.add(pos.immutable());
+            group.addAll(anchor.linked());
+            group.addAll(center.linked());
+            for (BlockPos groupPos : group) {
+                // 只处理已加载区块，避免一次点击把远处区块全部强行加载
+                if (level.isLoaded(groupPos) && level.getBlockEntity(groupPos)
+                        instanceof org.agmas.noellesroles.content.block_entity.scene.LaserStrikeCenterBlockEntity linkedCenter) {
+                    linkedCenter.attachGroup(group);
+                }
+            }
+            // 选中点顺延到刚点的方块，方便继续往链上接下一个
+            lastLaserCenterPos = pos.immutable();
+            player.displayClientMessage(Component
+                    .translatable("message.noellesroles.laser_strike_center.group_bound", group.size())
+                    .withStyle(ChatFormatting.GREEN), true);
+            return InteractionResult.SUCCESS;
+        }
+        lastLaserCenterPos = pos.immutable();
+        player.displayClientMessage(Component
+                .translatable("message.noellesroles.laser_strike_center.first_selected")
+                .withStyle(ChatFormatting.AQUA), true);
+        return InteractionResult.SUCCESS;
+    }
+
+    /**
      * 滑索柱连线：右键第一根柱子选中，右键第二根柱子连上（已连上则断开）。
      * 潜行右键清空该柱子的全部连接。手动连线可以跨高度、可以斜拉。
      */
@@ -185,6 +246,66 @@ public class BindingToolItem extends Item {
         return InteractionResult.SUCCESS;
     }
 
+    /**
+     * 列车端点绑定：出发点 ↔ 终点。两种点击顺序都支持；潜行右键出发点清除绑定。
+     */
+    private InteractionResult handleTrainBind(Level level, BlockPos pos, Player player, boolean departure) {
+        if (!departure && player.isShiftKeyDown()) {
+            lastTrainEndpointPos = null;
+            player.displayClientMessage(Component.translatable("message.noellesroles.train.bind_cleared")
+                    .withStyle(ChatFormatting.GREEN), true);
+            return InteractionResult.SUCCESS;
+        }
+        if (departure && player.isShiftKeyDown()) {
+            if (level.getBlockEntity(pos)
+                    instanceof org.agmas.noellesroles.content.block_entity.scene.TrainDepartureBlockEntity be) {
+                be.setDestination(null);
+            }
+            lastTrainEndpointPos = null;
+            player.displayClientMessage(Component.translatable("message.noellesroles.train.bind_cleared")
+                    .withStyle(ChatFormatting.GREEN), true);
+            return InteractionResult.SUCCESS;
+        }
+
+        BlockPos previous = lastTrainEndpointPos;
+        if (previous == null || previous.equals(pos)) {
+            lastTrainEndpointPos = pos.immutable();
+            player.displayClientMessage(Component.translatable(departure
+                            ? "message.noellesroles.train.first_departure"
+                            : "message.noellesroles.train.first_destination")
+                    .withStyle(ChatFormatting.AQUA), true);
+            return InteractionResult.SUCCESS;
+        }
+
+        org.agmas.noellesroles.content.block_entity.scene.TrainDepartureBlockEntity departureBe = null;
+        BlockPos destinationPos = null;
+        if (departure && level.getBlockEntity(previous)
+                instanceof org.agmas.noellesroles.content.block_entity.scene.TrainDestinationBlockEntity) {
+            departureBe = (org.agmas.noellesroles.content.block_entity.scene.TrainDepartureBlockEntity)
+                    level.getBlockEntity(pos);
+            destinationPos = previous;
+        } else if (!departure && level.getBlockEntity(previous)
+                instanceof org.agmas.noellesroles.content.block_entity.scene.TrainDepartureBlockEntity) {
+            departureBe = (org.agmas.noellesroles.content.block_entity.scene.TrainDepartureBlockEntity)
+                    level.getBlockEntity(previous);
+            destinationPos = pos;
+        }
+        if (departureBe != null && destinationPos != null) {
+            departureBe.setDestination(destinationPos);
+            player.displayClientMessage(Component.translatable("message.noellesroles.train.bind_success",
+                    departureBe.getBlockPos().toShortString(), destinationPos.toShortString())
+                    .withStyle(ChatFormatting.GREEN), true);
+            lastTrainEndpointPos = null;
+        } else {
+            lastTrainEndpointPos = pos.immutable();
+            player.displayClientMessage(Component.translatable(departure
+                            ? "message.noellesroles.train.first_departure"
+                            : "message.noellesroles.train.first_destination")
+                    .withStyle(ChatFormatting.AQUA), true);
+        }
+        return InteractionResult.SUCCESS;
+    }
+
     public static BlockPos CalcRelativePosition(BlockPos from, BlockPos to) {
         var x1 = from.getX();
         var x2 = to.getX();
@@ -228,6 +349,18 @@ public class BindingToolItem extends Item {
         if (clicked instanceof org.agmas.noellesroles.content.block_entity.scene.DebrisPileBlockEntity pile
                 && world instanceof net.minecraft.server.level.ServerLevel serverLevel) {
             return handleDebrisPileBind(serverLevel, pile, pos, player);
+        }
+        // 激光轰击中心：把多个中心串成一条轰击序列（组内按各自的「轰击序列数」依次轰击）
+        if (clicked instanceof org.agmas.noellesroles.content.block_entity.scene.LaserStrikeCenterBlockEntity laser
+                && world instanceof net.minecraft.server.level.ServerLevel serverLevel) {
+            return handleLaserCenterBind(serverLevel, laser, pos, player);
+        }
+        // 列车出发点 ↔ 终点绑定
+        if (clicked instanceof org.agmas.noellesroles.content.block_entity.scene.TrainDepartureBlockEntity) {
+            return handleTrainBind(world, pos, player, true);
+        }
+        if (clicked instanceof org.agmas.noellesroles.content.block_entity.scene.TrainDestinationBlockEntity) {
+            return handleTrainBind(world, pos, player, false);
         }
 
         if (!player.isCreative()) {

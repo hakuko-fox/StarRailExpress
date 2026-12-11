@@ -72,6 +72,8 @@ public interface TMMItems {
             SRE.id("consumables"));
     ResourceKey<CreativeModeTab> SANITY_GROUP = ResourceKey.create(Registries.CREATIVE_MODE_TAB,
             SRE.id("sanity"));
+    ResourceKey<CreativeModeTab> WHEELCHAIR_GROUP = ResourceKey.create(Registries.CREATIVE_MODE_TAB,
+            SRE.id("wheelchair_workshop"));
     ResourceKey<CreativeModeTab> ROLE_ITEMS_GROUP = ResourceKey.create(Registries.CREATIVE_MODE_TAB,
             SRE.id("role_items"));
 
@@ -162,6 +164,19 @@ public interface TMMItems {
             SRE_ALL_GROUP);
     Item ADMISSION_TICKET = sreRegistrar.create("admission_ticket",
             new AdmissionTicketItem(new Item.Properties().stacksTo(16)), TOOLS_GROUP, SRE_ALL_GROUP);
+    /** 睡袋：右键直接躺在地上睡觉，使用后冷却 30 秒，可重复使用。 */
+    Item SLEEPING_BAG = sreRegistrar.create("sleeping_bag",
+            new io.wifi.starrailexpress.content.item.SleepingBagItem(new Item.Properties().stacksTo(1)),
+            TOOLS_GROUP, SRE_ALL_GROUP);
+    /**
+     * 折扣券：默认 5 折，折扣值存在 {@link SREDataComponentTypes#DISCOUNT} 数据组件上
+     * （物品默认实例自带该组件），购买商店的金币商品时自动消耗一张并按折扣扣金币。
+     */
+    Item DISCOUNT_COUPON = sreRegistrar.create("discount_coupon",
+            new io.wifi.starrailexpress.content.item.DiscountCouponItem(new Item.Properties().stacksTo(16)
+                    .component(SREDataComponentTypes.DISCOUNT,
+                            io.wifi.starrailexpress.content.item.DiscountCouponItem.DEFAULT_DISCOUNT)),
+            TOOLS_GROUP, SRE_ALL_GROUP);
 
     // === 消耗品 (CONSUMABLES) ===
     Item MAGNUM_BULLET = registrar.create("magnum_bullet", new MagnumBulletItem(new Item.Properties().stacksTo(64)),
@@ -267,6 +282,10 @@ public interface TMMItems {
         Registry.register(BuiltInRegistries.CREATIVE_MODE_TAB, SANITY_GROUP, FabricItemGroup.builder()
                 .title(Component.translatable("itemGroup.starrailexpress.sanity"))
                 .icon(() -> new ItemStack(PSYCHO_MODE))
+                .build());
+        Registry.register(BuiltInRegistries.CREATIVE_MODE_TAB, WHEELCHAIR_GROUP, FabricItemGroup.builder()
+                .title(Component.translatable("chair.tab"))
+                .icon(() -> new ItemStack(ModItems.MODULAR_CHAIR))
                 .build());
         Registry.register(BuiltInRegistries.CREATIVE_MODE_TAB, ROLE_ITEMS_GROUP, FabricItemGroup.builder()
                 .title(Component.translatable("itemGroup.starrailexpress.role_items"))

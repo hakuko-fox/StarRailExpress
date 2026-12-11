@@ -280,6 +280,10 @@ public class NoellesrolesClient implements ClientModInitializer {
         org.agmas.noellesroles.client.map.AreaMapHud.register();
         // 中控员：激光模块的客户端粒子形状（服务端只发一个自定义形状包）
         org.agmas.noellesroles.client.fx.CentralControlLaserClientFx.register();
+        // 激光轰击中心：预警光圈 + 天降激光柱（服务端只发一个自定义形状包）
+        org.agmas.noellesroles.client.fx.LaserStrikeClientFx.register();
+        // 老鹰：锥形喷火的客户端形状（服务端只发一个自定义形状包）
+        org.agmas.noellesroles.client.fx.EagleFlameClientFx.register();
         // 突击兵：钩索绳索的客户端外观（服务端只发一个自定义形状包）
         org.agmas.noellesroles.client.fx.GrappleRopeClientFx.register();
         // 中控员：红外线扫描仪让监控画面变亮（覆盖环境亮度，不改 io/wifi 的渲染代码）
@@ -377,6 +381,10 @@ public class NoellesrolesClient implements ClientModInitializer {
         BlockEntityRenderers.register(
                 ModBlocks.CHEF_TRAY_BLOCK_ENTITY,
                 org.agmas.noellesroles.client.render.ChefPlateRenderer::new);
+        // 列车场景：时刻表 3×2 大板 + 运行中的列车投影
+        BlockEntityRenderers.register(ModSceneBlocks.TRAIN_TIMETABLE_ENTITY,
+                org.agmas.noellesroles.client.render.TrainTimetableRenderer::new);
+        org.agmas.noellesroles.client.render.TrainProjectionRenderer.register();
         // cutout 渲染层：剔除盘体贴图的透明像素（与原版食物盘 / 饮料盘同属 cutout 一致）
         BlockRenderLayerMap.INSTANCE.putBlocks(RenderType.cutout(),
                 ModBlocks.CHEF_FOOD_TRAY, ModBlocks.CHEF_DRINK_TRAY);
@@ -410,6 +418,8 @@ public class NoellesrolesClient implements ClientModInitializer {
                         registrationHelper.register(new SpeakerShoulderFeatureRenderer(pr));
                         registrationHelper.register(
                                 new io.wifi.starrailexpress.client.plush.PlushWearableFeatureRenderer(pr));
+                        registrationHelper.register(
+                                new org.agmas.noellesroles.game.roles.neutral.rival_blades.client.RivalBladeCloakFeatureRenderer(pr));
                     }
                 });
 
@@ -440,6 +450,18 @@ public class NoellesrolesClient implements ClientModInitializer {
             if (client.player == null)
                 return;
             client.setScreen(new ChefStartGameScreen());
+        };
+        org.agmas.noellesroles.content.item.StockItem.openScreenCallback = player -> {
+            Minecraft client = Minecraft.getInstance();
+            if (client.player == null || player != client.player) {
+                return false;
+            }
+            client.execute(() -> {
+                client.setScreen(new org.agmas.noellesroles.client.screen.StockScreen());
+                net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.send(
+                        new org.agmas.noellesroles.packet.StockActionC2SPacket((byte) 0, (byte) 0));
+            });
+            return true;
         };
         // 场景方块客户端屏幕回调（避免服务端加载 Screen 类导致崩溃）
         org.agmas.noellesroles.content.block.scene.ReactorBlock.openReactorScreenCallback = (pos) -> {
@@ -500,6 +522,31 @@ public class NoellesrolesClient implements ClientModInitializer {
                         trashCan.getWhitelist(), trashCan.isBlacklistEnabled(), trashCan.getBlacklist()));
             }
         };
+        // 激光轰击中心：创造模式右键打开配置界面
+        org.agmas.noellesroles.content.block.scene.LaserStrikeCenterBlock.openConfigCallback = (pos) -> {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.level == null)
+                return;
+            if (mc.level.getBlockEntity(
+                    pos) instanceof org.agmas.noellesroles.content.block_entity.scene.LaserStrikeCenterBlockEntity center) {
+                mc.setScreen(new org.agmas.noellesroles.client.screen.LaserStrikeCenterConfigScreen(pos,
+                        center.getIntervalSeconds(), center.getRadius(), center.getStrikeCount(),
+                        center.isBreakBlocks(), center.getSequence()));
+            }
+        };
+        // 列车出发点：创造模式右键打开模型 / 间隔 / 预览界面
+        org.agmas.noellesroles.content.block.scene.TrainDepartureBlock.openConfigCallback = (pos) -> {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.level == null) {
+                return;
+            }
+            if (mc.level.getBlockEntity(pos)
+                    instanceof org.agmas.noellesroles.content.block_entity.scene.TrainDepartureBlockEntity be) {
+                mc.setScreen(new org.agmas.noellesroles.client.screen.TrainDepartureConfigScreen(
+                        pos, be.getModelFile(), be.getIntervalSeconds(), be.getDestination() != null,
+                        be.isReversed(), be.getSpeedPerSecond()));
+            }
+        };
         EntityRendererRegistry.register(ModEntities.THREAD_BALL,
                 net.minecraft.client.renderer.entity.ThrownItemRenderer::new);
         EntityRendererRegistry.register(ModEntities.MINUTE_NEEDLE,
@@ -507,6 +554,12 @@ public class NoellesrolesClient implements ClientModInitializer {
         FogGuestClient.register();
         EntityRendererRegistry.register(ModEntities.FOG_GUEST_ZONE,
                 org.agmas.noellesroles.client.renderer.FogGuestZoneRenderer::new);
+        org.agmas.noellesroles.wheelchair.client.ChairClient.register();
+        net.minecraft.client.gui.screens.MenuScreens.register(
+                org.agmas.noellesroles.game.roles.innocence.auto_mechanic.WheelchairWarrantyMenu.TYPE,
+                org.agmas.noellesroles.client.screen.WheelchairWarrantyScreen::new);
+        EntityRendererRegistry.register(ModEntities.MODULAR_CHAIR, ctx -> new WheelchairEntityRenderer(ctx, WheelchairEntityModel.SEAT));
+        EntityRendererRegistry.register(ModEntities.CHAIR_MODULE, org.agmas.noellesroles.wheelchair.client.ChairModuleRenderer::new);
         EntityRendererRegistry.register(ModEntities.WHEELCHAIR, WheelchairEntityRenderer::new);
         EntityRendererRegistry.register(ModEntities.COMMAND_BLOCK_CRACK,
                 org.agmas.noellesroles.client.renderer.CommandBlockCrackRenderer::new);
@@ -572,6 +625,7 @@ public class NoellesrolesClient implements ClientModInitializer {
         EntityRendererRegistry.register(ModEntities.NIAOSHOU_SHOU_MISSILE,
                 net.minecraft.client.renderer.entity.ThrownItemRenderer::new);
 
+        EntityModelLayerRegistry.registerModelLayer(WheelchairEntityModel.SEAT, WheelchairEntityModel::seatLayer);
         EntityModelLayerRegistry.registerModelLayer(WheelchairEntityModel.LAYER_LOCATION,
                 WheelchairEntityModel::createBodyLayer);
         AllowNameRender.EVENT.register((target) -> {
@@ -619,6 +673,7 @@ public class NoellesrolesClient implements ClientModInitializer {
         DreadlordDreadClient.register();
         DreadlordClientFx.register();
         org.agmas.noellesroles.game.halloween.HalloweenClient.register();
+        org.agmas.noellesroles.game.christmas.ChristmasClient.register();
         CommonClientHudRenderer.registerRenderersEvent();
         WorldRenderEvents.AFTER_TRANSLUCENT.register((renderContext) -> {
             TaskBlockOverlayRenderer.render(renderContext);
@@ -640,6 +695,23 @@ public class NoellesrolesClient implements ClientModInitializer {
                 (payload, context) -> context.client().execute(() ->
                         org.agmas.noellesroles.client.sound.SpeakerClientSounds
                                 .apply(payload.playerId(), payload.trackId(), payload.playing(), payload.volume())));
+        // 列车场景 S2C：投影发车/到站、模型数据、框选边框、模型列表
+        ClientPlayNetworking.registerGlobalReceiver(org.agmas.noellesroles.packet.TrainPackets.SpawnS2C.TYPE,
+                (payload, context) -> context.client().execute(() ->
+                        org.agmas.noellesroles.client.render.TrainProjectionRenderer.onSpawn(payload)));
+        ClientPlayNetworking.registerGlobalReceiver(org.agmas.noellesroles.packet.TrainPackets.DespawnS2C.TYPE,
+                (payload, context) -> context.client().execute(() ->
+                        org.agmas.noellesroles.client.render.TrainProjectionRenderer.onDespawn(payload)));
+        ClientPlayNetworking.registerGlobalReceiver(org.agmas.noellesroles.packet.TrainPackets.ModelDataS2C.TYPE,
+                (payload, context) -> org.agmas.noellesroles.client.render.TrainProjectionRenderer
+                        .onModelData(payload));
+        ClientPlayNetworking.registerGlobalReceiver(org.agmas.noellesroles.packet.TrainPackets.SelectionS2C.TYPE,
+                (payload, context) -> context.client().execute(() ->
+                        org.agmas.noellesroles.client.render.TrainProjectionRenderer.onSelection(payload)));
+        ClientPlayNetworking.registerGlobalReceiver(org.agmas.noellesroles.packet.TrainPackets.FileListS2C.TYPE,
+                (payload, context) -> context.client().execute(() ->
+                        org.agmas.noellesroles.client.screen.TrainDepartureConfigScreen
+                                .applyFileList(payload.pos(), payload.files())));
         ClientPlayNetworking.registerGlobalReceiver(
                 org.agmas.noellesroles.packet.RemoteControlHostSyncS2CPacket.ID,
                 (payload, context) -> context.client().execute(() ->
@@ -665,6 +737,7 @@ public class NoellesrolesClient implements ClientModInitializer {
         });
         ClientPlayNetworking.registerGlobalReceiver(org.agmas.noellesroles.packet.PriestHeavenStateS2CPacket.ID,
                 (payload, context) -> context.client().execute(() -> PriestHeavenClient.apply(payload)));
+        org.agmas.noellesroles.game.roles.neutral.rival_blades.client.RivalBladesClient.register();
         ClientPlayNetworking.registerGlobalReceiver(LoanContractOpenS2CPacket.ID, (payload, context) ->
                 context.client().execute(() -> context.client().setScreen(new LoanContractScreen(payload))));
         ClientPlayNetworking.registerGlobalReceiver(InsuranceOpenS2CPacket.ID, (payload, context) ->
@@ -821,6 +894,18 @@ public class NoellesrolesClient implements ClientModInitializer {
             var client = context.client();
             client.execute(() -> client.setScreen(new ConductorDoorSelectScreen(payload.doors())));
         });
+        ClientPlayNetworking.registerGlobalReceiver(
+                org.agmas.noellesroles.packet.ReturnVigilanteRoomListS2CPacket.ID, (payload, context) -> {
+                    var client = context.client();
+                    client.execute(() -> client.setScreen(
+                            new org.agmas.noellesroles.client.screen.ReturnVigilanteRebirthScreen(payload.rooms())));
+                });
+        ClientPlayNetworking.registerGlobalReceiver(
+                org.agmas.noellesroles.packet.ReturnVigilantePlayerListS2CPacket.ID, (payload, context) -> {
+                    var client = context.client();
+                    client.execute(() -> client.setScreen(
+                            new org.agmas.noellesroles.client.screen.ReturnVigilantePossessScreen(payload.targets())));
+                });
         ClientPlayNetworking.registerGlobalReceiver(ProblemScreenOpenC2SPacket.ID, (payload, context) -> {
             var client = context.client();
             client.execute(() -> {
@@ -1530,9 +1615,7 @@ public class NoellesrolesClient implements ClientModInitializer {
                 });
             }
             boolean abilityPressed = abilityBind.consumeClick();
-            if (nextAbilityBind.consumeClick()) {
-                ClientAbilityHandler.selectNextSkill(client);
-            }
+            boolean nextPressed = nextAbilityBind.consumeClick();
             if (abilityPressed && org.agmas.noellesroles.client.hud.roles.CentralControlHud
                     .isMonitorHandlingAbilityKey(client)) {
                 // 监控页面里技能键被激光模块接管：上报摄像头位置 + 画面当前朝向，射线检测交给服务端
@@ -1544,6 +1627,9 @@ public class NoellesrolesClient implements ClientModInitializer {
             }
             ClientAbilityHandler.tickContinuousInput(client);
             if (client.player.isCreative()) {
+                if (nextPressed) {
+                    ClientAbilityHandler.selectNextSkill(client);
+                }
                 if (foolPrayerBind.consumeClick()) {
                     ClientPlayNetworking
                             .send(new org.agmas.noellesroles.game.roles.innocence.fool.FoolPrayerC2SPacket());
@@ -1567,9 +1653,7 @@ public class NoellesrolesClient implements ClientModInitializer {
                 ClientPlayNetworking.send(new org.agmas.noellesroles.game.roles.innocence.fool.FoolPrayerC2SPacket());
             }
 
-            if (abilityPressed && !org.agmas.noellesroles.game.modes.echo.client.EchoRollClient.handleAbility(client)) {
-                ClientAbilityHandler.handler(client);
-            }
+            ClientAbilityHandler.tickSkillKeys(client, abilityPressed, nextPressed);
 
             if (inTarotAssembly) {
                 if (client.options.keyUse.consumeClick()) {

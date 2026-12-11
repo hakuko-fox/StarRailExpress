@@ -1,0 +1,80 @@
+{
+  "slot_limit": 32,
+  "slots": {
+    "front": {
+      "name": "front",
+      "position": [
+        0,
+        0.45,
+        0.45
+      ],
+      "yaw": 0,
+      "size": 0.34,
+      "load": 6,
+      "allow": [
+        "#light",
+        "#wepon",
+        "#accessory"
+      ],
+      "install": {
+        "ticks": 40
+      },
+      "remove": {
+        "ticks": 60
+      },
+      "size_range": {
+        "min": 0.25,
+        "max": 0.4
+      }
+    },
+    "body": {
+      "name": "seat_mount",
+      "position": [
+        0,
+        0.42,
+        0
+      ],
+      "yaw": 0,
+      "size": 0.34,
+      "load": 32,
+      "allow": [
+        "#seat"
+      ],
+      "install": {
+        "ticks": 40
+      },
+      "remove": {
+        "ticks": 60
+      },
+      "size_range": {
+        "min": 0.25,
+        "max": 0.4
+      }
+    },
+    "axle": {
+      "name": "axle",
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "yaw": 0,
+      "size": 0.34,
+      "load": 32,
+      "allow": [
+        "#bearing"
+      ],
+      "install": {
+        "ticks": 40
+      },
+      "remove": {
+        "ticks": 60
+      },
+      "size_range": {
+        "min": 0.25,
+        "max": 0.4
+      }
+    }
+  },
+  "modules": {}
+}

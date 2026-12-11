@@ -203,7 +203,8 @@ public class RoundTextRenderer {
         // 欢迎文字在收尾钢琴音播完前保持不透明；welcomeTime 归零后才开始整体淡出。
         float exit = welcomeTime > 0 ? 1.0F
                 : GuiAnim.easeOutCubic(Mth.clamp((welcomeExitTicks - partialTicks) / (float) WELCOME_EXIT_TICKS, 0.0F, 1.0F));
-        float exitOffset = (1.0F - exit) * -4.0F;
+        float exitOffset = (1.0F - exit) * -8.0F;
+        float exitScale = 0.97F + 0.03F * exit;
         int accent = SRETheme.BRASS;
         int accentBright = SRETheme.BRASS_BRIGHT;
         int text = SRETheme.GOLD;
@@ -211,44 +212,29 @@ public class RoundTextRenderer {
         g.pose().pushPose();
         g.pose().translate(0, 0, 900);
 
-        // 轻薄的半透明横向渐隐衬带，保证在复杂木纹背景下清爽易读且不显臃肿
-        float scrimAlphaFactor = titleIn * exit;
-        if (scrimAlphaFactor > 0.02F) {
-            int bandTop = Math.round(layout.top() - 14 * layout.scale());
-            int bandBottom = Math.round(layout.top() + (layout.contentHeight() + 14) * layout.scale());
-            int bandHalfW = Math.round(Math.min(g.guiWidth() * 0.44F, availableWidth * 0.62F) * (0.65F + 0.35F * titleIn));
-            int cx = g.guiWidth() / 2;
-            int centerAlpha = Math.round(0x58 * scrimAlphaFactor);
-            int midAlpha = Math.round(0x28 * scrimAlphaFactor);
-            int padTop = Math.max(0, bandTop - 10);
-            int padBottom = Math.min(g.guiHeight(), bandBottom + 10);
-            g.fillGradient(cx - bandHalfW, padTop, cx + bandHalfW, bandTop, 0x000C0C0E, (midAlpha << 24) | 0x0C0C0E);
-            g.fill(cx - bandHalfW, bandTop, cx + bandHalfW, bandBottom, (centerAlpha << 24) | 0x0C0C0E);
-            g.fillGradient(cx - bandHalfW, bandBottom, cx + bandHalfW, padBottom, (midAlpha << 24) | 0x0C0C0E, 0x000C0C0E);
-        }
-
         g.pose().pushPose();
         g.pose().translate(g.guiWidth() / 2.0F, layout.top() + exitOffset, 0);
-        g.pose().scale(layout.scale(), layout.scale(), 1);
+        g.pose().scale(layout.scale() * exitScale, layout.scale() * exitScale, 1);
         int titleAlpha = Math.round(255 * titleIn * exit);
         if (titleAlpha > 3) {
             Component eyebrow = Component.translatable("gui.sre.opening.identity_confirmed");
             var eyebrowOrder = eyebrow.getVisualOrderText();
             float eyebrowScale = 0.85F;
-            drawWelcomeLine(g, renderer, eyebrowOrder, 0, eyebrowScale,
+            drawWelcomeLine(g, renderer, eyebrowOrder, (1.0F - titleIn) * 4.0F, eyebrowScale,
                     withAlpha(accentBright, titleAlpha));
             float eyebrowHalf = renderer.width(eyebrowOrder) * eyebrowScale / 2.0F;
             int wingGap = 6;
-            int wingLen = Math.round(12 * titleIn);
-            int wingY = Math.round(renderer.lineHeight * eyebrowScale / 2.0F);
+            int wingLen = Math.round(14 * titleIn);
+            int wingY = Math.round(renderer.lineHeight * eyebrowScale / 2.0F + (1.0F - titleIn) * 4.0F);
             if (wingLen > 0) {
                 int wingCol = withAlpha(accent, Math.round(titleAlpha * 0.55F));
                 g.fill((int) (-eyebrowHalf - wingGap - wingLen), wingY, (int) (-eyebrowHalf - wingGap), wingY + 1, wingCol);
                 g.fill((int) (eyebrowHalf + wingGap), wingY, (int) (eyebrowHalf + wingGap + wingLen), wingY + 1, wingCol);
             }
 
-            drawWelcomeLines(g, renderer, titles, layout.titleY() + (1 - titleIn) * 5.0F,
-                    titleScale, titleLine, withAlpha(text, titleAlpha));
+            float titlePopScale = titleScale * (0.94F + 0.06F * titleIn);
+            drawWelcomeLines(g, renderer, titles, layout.titleY() + (1 - titleIn) * 10.0F,
+                    titlePopScale, titleLine, withAlpha(text, titleAlpha));
 
             int fullHalf = Math.round(Math.min(130, availableWidth / 3.2F) * titleIn);
             int ruleY = (int) layout.ruleY() - 2;
@@ -735,14 +721,36 @@ public class RoundTextRenderer {
             case NO_PLAYER:
                 return Component.translatable("announcement.star.win.noplayer", winner)
                         .withColor(Color.LIGHT_GRAY.getRGB());
-            case CUSTOM:
-                return Component.translatable("announcement.star.win." + roundEnd.CustomWinnerID, winner)
-                        .withColor(roundEnd.CustomWinnerColor);
+            case CUSTOM: {
+                // 语言键缺失时 Component.translatable 会原样显示 "announcement.star.win.xxx"。
+                // 自定义胜利的 ID 来自职业/模式/脚本，任何一处拼错都会漏出键名，所以先确认键存在，
+                // 查不到就用「<名字> 获胜！」这类通用文案兜底，绝不让键名出现在结算画面里。
+                String customId = roundEnd.CustomWinnerID == null ? "" : roundEnd.CustomWinnerID;
+                String key = "announcement.star.win." + customId;
+                if (customId.isBlank() || !hasTranslation(key))
+                    return Component.translatable("announcement.star.win.generic", winner)
+                            .withColor(roundEnd.CustomWinnerColor);
+                return Component.translatable(key, winner).withColor(roundEnd.CustomWinnerColor);
+            }
             case CUSTOM_COMPONENT:
                 return Component.literal("").withColor(roundEnd.CustomWinnerColor).append(roundEnd.CustomWinnerTitle);
             default:
                 return Component.translatable("announcement.star.win.unknown", winner).withColor(Color.ORANGE.getRGB());
         }
+    }
+
+    /**
+     * 语言表里是否真的存在这个键。
+     *
+     * <p>{@link Component#translatable} 在键缺失时会把键名原样显示出来，结算画面因此出现过
+     * “announcement.star.win.xxx / game.win.star.xxx”。自定义胜利 ID 由职业/模式/脚本拼出，
+     * 拼错或漏配都会命中这个情况，所以显示前先查一次。
+     */
+    private static boolean hasTranslation(String key) {
+        if (key == null || key.isBlank()) return false;
+        // Language.getInstance() 就是当前加载的 ClientLanguage（已按原版顺序合并语言包并回落到 en_us），
+        // has() 直接回答“这个键能否解析出文字”，不需要自己去翻语言文件。
+        return net.minecraft.locale.Language.getInstance().has(key);
     }
 
     /**
@@ -766,11 +774,14 @@ public class RoundTextRenderer {
      */
     private static MutableComponent getWinMessage(SREGameRoundEndComponent roundEnd, String winner) {
         if (roundEnd.getWinStatus().equals(WinStatus.CUSTOM)) {
-            if (winner != null) {
-                return Component.translatable("game.win.star." + roundEnd.CustomWinnerID, winner);
-            } else {
-                return Component.translatable("game.win.star." + roundEnd.CustomWinnerID, roundEnd.getCustomWinners());
-            }
+            String customId = roundEnd.CustomWinnerID == null ? "" : roundEnd.CustomWinnerID;
+            String key = "game.win.star." + customId;
+            // 与主标题同理：键不存在时 translatable 会打印键名，这里换成人话兜底。
+            if (customId.isBlank() || !hasTranslation(key))
+                return Component.translatable("game.win.star.generic",
+                        winner != null ? Component.literal(winner) : roundEnd.getCustomWinners());
+            if (winner != null) return Component.translatable(key, winner);
+            return Component.translatable(key, roundEnd.getCustomWinners());
         } else if (roundEnd.getWinStatus().equals(WinStatus.CUSTOM_COMPONENT)) {
             if (roundEnd.CustomWinnerSubtitle != null)
                 return Component.literal("").append(roundEnd.CustomWinnerSubtitle);
@@ -832,8 +843,14 @@ public class RoundTextRenderer {
                     welcomeExitTicks--;
                 }
             }
-            // MVP 独占画面期间不消耗胜负 HUD 的可见时间，也不重复播放被隔离的结算音。
-            if (io.wifi.starrailexpress.settlement.client.SettlementClient.isActive()) return;
+            // 舞台结束后原版 HUD 已交还，胜负倒计时与结算音照常推进。
+            if (io.wifi.starrailexpress.settlement.client.SettlementClient.isActive()) {
+                // 演出期间 HUD 被强制隐藏并重建过，结束那一帧需要重新提交一次。
+                io.wifi.utils.client.betterrender.OptimizedTextRenderer.INSTANCE.markTickDirty();
+                // 只有演出还在接管画面时才冻结倒计时；收到 STOP（自然结束或长按跳过）后当帧继续，
+                // 否则胜负 HUD 会在原地多挂十秒才消失。
+                if (io.wifi.starrailexpress.settlement.client.SettlementClient.isPerforming()) return;
+            }
             // 结束界面音效
             if (endTime > 0) {
                 if (endTime == END_DURATION - (GameConstants.FADE_TIME * 2)) {

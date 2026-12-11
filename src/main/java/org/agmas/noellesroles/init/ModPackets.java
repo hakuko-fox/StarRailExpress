@@ -125,6 +125,10 @@ public class ModPackets {
         PayloadTypeRegistry.playC2S().register(
                 org.agmas.noellesroles.game.modes.echo.economy.EchoShopPayload.ID,
                 org.agmas.noellesroles.game.modes.echo.economy.EchoShopPayload.CODEC);
+        // 股票页：客户端只发快照请求或买卖动作，行情与余额由服务端判定。
+        PayloadTypeRegistry.playC2S().register(
+                org.agmas.noellesroles.packet.StockActionC2SPacket.ID,
+                org.agmas.noellesroles.packet.StockActionC2SPacket.CODEC);
         // 售货机打开：服务端 → 本人，只带机器坐标。
         PayloadTypeRegistry.playS2C().register(
                 org.agmas.noellesroles.game.modes.echo.economy.EchoVendingOpenPayload.ID,
@@ -454,6 +458,11 @@ public class ModPackets {
                 TrashCanConfigC2SPacket.STREAM_CODEC);
         ServerPlayNetworking.registerGlobalReceiver(TrashCanConfigC2SPacket.TYPE,
                 TrashCanConfigC2SPacket::handle);
+        // 激光轰击中心配置网络包
+        PayloadTypeRegistry.playC2S().register(LaserStrikeCenterConfigC2SPacket.TYPE,
+                LaserStrikeCenterConfigC2SPacket.STREAM_CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(LaserStrikeCenterConfigC2SPacket.TYPE,
+                LaserStrikeCenterConfigC2SPacket::handle);
 
         // 注册反应堆小游戏完成网络包
         PayloadTypeRegistry.playC2S().register(ReactorMinigameCompleteC2SPacket.TYPE,
@@ -473,6 +482,19 @@ public class ModPackets {
 
         PayloadTypeRegistry.playS2C().register(ConductorDoorListS2CPacket.ID, ConductorDoorListS2CPacket.CODEC);
         PayloadTypeRegistry.playC2S().register(ConductorSelectDoorC2SPacket.ID, ConductorSelectDoorC2SPacket.CODEC);
+
+        PayloadTypeRegistry.playS2C().register(
+                org.agmas.noellesroles.packet.ReturnVigilanteRoomListS2CPacket.ID,
+                org.agmas.noellesroles.packet.ReturnVigilanteRoomListS2CPacket.CODEC);
+        PayloadTypeRegistry.playC2S().register(
+                org.agmas.noellesroles.packet.ReturnVigilanteRebirthC2SPacket.ID,
+                org.agmas.noellesroles.packet.ReturnVigilanteRebirthC2SPacket.CODEC);
+        PayloadTypeRegistry.playS2C().register(
+                org.agmas.noellesroles.packet.ReturnVigilantePlayerListS2CPacket.ID,
+                org.agmas.noellesroles.packet.ReturnVigilantePlayerListS2CPacket.CODEC);
+        PayloadTypeRegistry.playC2S().register(
+                org.agmas.noellesroles.packet.ReturnVigilantePossessC2SPacket.ID,
+                org.agmas.noellesroles.packet.ReturnVigilantePossessC2SPacket.CODEC);
 
         PayloadTypeRegistry.playS2C().register(MediumSeanceOpenS2CPacket.ID, MediumSeanceOpenS2CPacket.CODEC);
         PayloadTypeRegistry.playS2C().register(MediumSeanceCloseS2CPacket.ID, MediumSeanceCloseS2CPacket.CODEC);
@@ -533,5 +555,54 @@ public class ModPackets {
                         org.agmas.noellesroles.game.minigame.weightlifting.WeightliftingMinigameSessions
                                 .handleExit(context.player(), payload.benchPos())));
         org.agmas.noellesroles.game.minigame.weightlifting.WeightliftingMinigameSessions.registerEvents();
+
+        // 万圣节活动网络包：统一在此注册，功能类只保留接收器与业务逻辑。
+        PayloadTypeRegistry.playS2C().register(
+                org.agmas.noellesroles.game.halloween.HalloweenNetwork.Snapshot.ID,
+                org.agmas.noellesroles.game.halloween.HalloweenNetwork.Snapshot.CODEC);
+        PayloadTypeRegistry.playS2C().register(
+                org.agmas.noellesroles.game.halloween.PumpkinHideoutS2CPayload.ID,
+                org.agmas.noellesroles.game.halloween.PumpkinHideoutS2CPayload.CODEC);
+        PayloadTypeRegistry.playS2C().register(
+                org.agmas.noellesroles.game.halloween.HalloweenSawS2CPayload.ID,
+                org.agmas.noellesroles.game.halloween.HalloweenSawS2CPayload.CODEC);
+        PayloadTypeRegistry.playS2C().register(
+                org.agmas.noellesroles.game.halloween.village.VillagePackets.Open.ID,
+                org.agmas.noellesroles.game.halloween.village.VillagePackets.Open.CODEC);
+        PayloadTypeRegistry.playS2C().register(
+                org.agmas.noellesroles.game.halloween.village.VillagePackets.Night.ID,
+                org.agmas.noellesroles.game.halloween.village.VillagePackets.Night.CODEC);
+        PayloadTypeRegistry.playC2S().register(
+                org.agmas.noellesroles.game.halloween.village.VillagePackets.Buy.ID,
+                org.agmas.noellesroles.game.halloween.village.VillagePackets.Buy.CODEC);
+        // 对立双刀：状态同步、战斗特效、AB 拼刀角力、阵营抉择界面
+        PayloadTypeRegistry.playS2C().register(
+                org.agmas.noellesroles.packet.RivalBladesSyncS2CPacket.ID,
+                org.agmas.noellesroles.packet.RivalBladesSyncS2CPacket.CODEC);
+        PayloadTypeRegistry.playS2C().register(
+                org.agmas.noellesroles.packet.RivalBladeCombatFxS2CPacket.ID,
+                org.agmas.noellesroles.packet.RivalBladeCombatFxS2CPacket.CODEC);
+        // 对决演出与战斗反馈（开局注视运镜、命中/受击/振刀反馈、胜负定格与礼花胜利演出）
+        PayloadTypeRegistry.playS2C().register(
+                org.agmas.noellesroles.packet.RivalBladeFxS2CPacket.ID,
+                org.agmas.noellesroles.packet.RivalBladeFxS2CPacket.CODEC);
+        PayloadTypeRegistry.playS2C().register(
+                org.agmas.noellesroles.packet.RivalBladeClashStateS2CPacket.ID,
+                org.agmas.noellesroles.packet.RivalBladeClashStateS2CPacket.CODEC);
+        PayloadTypeRegistry.playC2S().register(
+                org.agmas.noellesroles.packet.RivalBladeClashInputC2SPacket.ID,
+                org.agmas.noellesroles.packet.RivalBladeClashInputC2SPacket.CODEC);
+        PayloadTypeRegistry.playC2S().register(
+                org.agmas.noellesroles.packet.RivalBladeSwapC2SPacket.ID,
+                org.agmas.noellesroles.packet.RivalBladeSwapC2SPacket.CODEC);
+        PayloadTypeRegistry.playS2C().register(
+                org.agmas.noellesroles.packet.RivalBladesOpenFactionS2CPacket.ID,
+                org.agmas.noellesroles.packet.RivalBladesOpenFactionS2CPacket.CODEC);
+        PayloadTypeRegistry.playC2S().register(
+                org.agmas.noellesroles.packet.RivalBladesChooseFactionC2SPacket.ID,
+                org.agmas.noellesroles.packet.RivalBladesChooseFactionC2SPacket.CODEC);
+
+        // 列车场景：发车 / 模型按需下发 / 配置界面 / 框选同步
+        org.agmas.noellesroles.packet.TrainPackets.register();
     }
 }

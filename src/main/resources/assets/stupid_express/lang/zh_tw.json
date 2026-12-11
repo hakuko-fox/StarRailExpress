@@ -187,7 +187,7 @@
   "sre.pass.faction.vigilante": "警長陣營卡",
   "sre.pass.faction.neutral": "中立陣營卡",
   "sre.pass.faction.neutral_for_killer": "殺手中立陣營卡",
-  "sre.pass.faction.custom": "自訂陣營卡",
+  "sre.pass.faction.custom": "自定義陣營卡",
   "cmd.stupid_express.progression.open.self": "已為你打開進度系統。",
   "cmd.stupid_express.progression.open.other": "已為 %s 打開進度系統。",
   "cmd.stupid_express.progression.open.offline": "玩家不線上：%s",
@@ -201,5 +201,9 @@
   "cmd.stupid_express.progression.givecard.invalid": "未知陣營卡類型：%s",
   "cmd.stupid_express.progression.xp.set": "已將 %s 的總經驗設置為 %s",
   "cmd.stupid_express.progression.xp.add": "已給予 %s %s 經驗",
-  "cmd.stupid_express.progression.error.player_not_found": "目標玩家不存在。"
+  "cmd.stupid_express.progression.error.player_not_found": "目標玩家不存在。",
+  "hud.stupid_express.arsonist.flamethrower": "噴火槍",
+  "message.stupid_express.flamethrower.not_ready": "火力裝填中，暫時無法噴火。",
+  "message.stupid_express.flamethrower.empty": "火力已打空，需要 %s 秒換裝。",
+  "hud.stupid_express.arsonist.flamethrower_fuel": "火力：%s%%"
 }

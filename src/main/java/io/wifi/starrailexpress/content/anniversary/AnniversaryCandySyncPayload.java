@@ -48,7 +48,9 @@ public record AnniversaryCandySyncPayload(
             int purpleHeliTicks,
             int whiteAscendTicks,
             int whiteWingsTicks,
-            int bleedTicks
+            int pinkSpiralTicks,
+            int bleedTicks,
+            float redShrinkProgress
     ) {
     }
 
@@ -74,7 +76,9 @@ public record AnniversaryCandySyncPayload(
                     buf.readVarInt(),
                     buf.readVarInt(),
                     buf.readVarInt(),
-                    buf.readVarInt()
+                    buf.readVarInt(),
+                    buf.readVarInt(),
+                    buf.readFloat()
             ));
         }
         int poopCount = buf.readVarInt();
@@ -102,7 +106,9 @@ public record AnniversaryCandySyncPayload(
             buf.writeVarInt(s.purpleHeliTicks());
             buf.writeVarInt(s.whiteAscendTicks());
             buf.writeVarInt(s.whiteWingsTicks());
+            buf.writeVarInt(s.pinkSpiralTicks());
             buf.writeVarInt(s.bleedTicks());
+            buf.writeFloat(s.redShrinkProgress());
         }
         buf.writeVarInt(payload.poops().size());
         for (PoopPileState p : payload.poops()) {

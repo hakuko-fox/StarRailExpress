@@ -94,6 +94,7 @@
       "name": "爆破狂欢",
       "order": 10,
       "roles": [
+        "auto_mechanic",
         "builder",
         "fitter",
         "barbarian",
@@ -153,7 +154,11 @@
         "siege",
         "hunter",
         "cat_killer",
-        "pilot"
+        "pilot",
+        "return_vigilante",
+        "rival_blades",
+        "eagle",
+        "investor"
       ]
     },
     {
@@ -209,6 +214,7 @@
       "name": "黑暗之时",
       "order": 30,
       "roles": [
+        "auto_mechanic",
         "meatball",
         "cake_maker",
         "leather_pig",
@@ -274,7 +280,12 @@
         "scout",
         "scout_captain",
         "forest_mushroom_zombie",
-        "loose_end"
+        "loose_end",
+        "striker",
+        "return_vigilante",
+        "rival_blades",
+        "eagle",
+        "investor"
       ]
     },
     {

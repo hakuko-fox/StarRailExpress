@@ -17,6 +17,7 @@
     "roles.clone_doctor.CloneDoctorInventoryMixin",
     "roles.ma_chen_xu.GhostArtInventoryMixin",
     "roles.ma_chen_xu.GhostArtContainerMixin",
+    "roles.ma_chen_xu.GhostArtDropMixin",
     "halloween.HalloweenPlayerActionsMixin",
     "halloween.HalloweenLinkInventoryMixin",
     "halloween.HalloweenLinkPlayerMixin",
@@ -109,7 +110,6 @@
     "roles.tailor.TailorCooldownPenaltyMixin",
     "roles.thief.ThiefsHonorMixin",
     "roles.trapper.TrapperTrapGunPayloadMixin",
-    "roles.undead_lord.UndeadGunPayloadMixin",
     "roles.veteran.VeteranKnifeLeftClickMixin",
     "roles.writter.WrittenBookMixin",
     "scene.SnowballWarmthMixin",
@@ -118,12 +118,17 @@
     "time_rewind.ServerPlayerTimeRewindMixin",
     "time_stop.DioSwimPoseMixin",
     "time_stop.ServerPacketBlocker",
-    "spear.LivingEntitySpearMixin"
+    "spear.LivingEntitySpearMixin",
+    "network.ServerGamePacketListenerRivalBladeMixin",
+    "rival_blades.ServerPlayerRivalBladeSwapMixin"
   ],
   "injectors": {
     "defaultRequire": 1
   },
   "client": [
+    "ChairHoveredSlotAccessor",
+    "ChairCreativeTabAccessor",
+    "ChairCreativeSlotMixin",
     "client.GravityFlipPuppetRenderMixin",
     "client.general.RouletteDevilVisibilityMixin",
     "client.general.RouletteDevilDispatchMixin",
@@ -254,6 +259,7 @@
     "client.time_stop.SoundVolumeMixin",
     "roles.photographer.BlindnessEffectMixin",
     "client.spear.ItemInHandRendererSpearMixin",
+    "client.ChairAimMixin",
     "client.spear.MinecraftSpearAttackMixin",
     "client.spear.HumanoidModelSpearMixin",
     "client.roles.nature_spirit.HumanoidModelBambooSpearMixin",
@@ -270,7 +276,17 @@
     "client.echo.EchoRollModelMixin",
     "client.echo.EchoRollInputMixin",
     "client.echo.EchoRollHandMixin",
-    "client.echo.EchoInterceptorScaleMixin"
+    "client.echo.EchoInterceptorScaleMixin",
+    "client.rival_blades.MinecraftRivalBladeInputMixin",
+    "client.rival_blades.ItemInHandRendererRivalBladeMixin",
+    "client.rival_blades.HumanoidModelRivalBladeMixin",
+    "client.rival_blades.RivalBladeCameraShakeMixin",
+    "client.rival_blades.RivalBladeRollPlayerMixin",
+    "client.rival_blades.RivalBladeRollModelMixin",
+    "client.rival_blades.RivalBladeRollHandMixin",
+    "client.rival_blades.RivalBladeRollCameraMixin",
+    "client.rival_blades.RivalBladeRollInputMixin",
+    "client.rival_blades.CapeLayerRivalBladeMixin"
   ],
   "overwrites": {
     "requireAnnotations": true

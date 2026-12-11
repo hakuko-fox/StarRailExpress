@@ -18,10 +18,16 @@ package io.wifi.starrailexpress.mixin.item;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import io.wifi.starrailexpress.SRE;
+import io.wifi.starrailexpress.cca.SREPlayerPsychoComponent;
+import io.wifi.starrailexpress.util.SREItemUtils;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResultHolder;
+import net.minecraft.world.entity.SlotAccess;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.ClickAction;
+import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.BundleItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.BundleContents;
@@ -41,10 +47,60 @@ public class BundleItemMixin {
     @Inject(method = "use", at = @At("HEAD"), cancellable = true)
     private void cancelUseIfFull(Level level, Player player, InteractionHand interactionHand,
             CallbackInfoReturnable<InteractionResultHolder<ItemStack>> cir) {
-        if (!SRE.isLobby) {
+        if (!SRE.isLobby || inPsycho(player)) {
             cir.setReturnValue(InteractionResultHolder.pass(player.getItemInHand(interactionHand)));
             cir.cancel();
         }
+    }
+
+    @Inject(method = "overrideStackedOnOther", at = @At("HEAD"), cancellable = true)
+    private void cancelBundleStackedOnOther(ItemStack stack, Slot slot, ClickAction action, Player player,
+            CallbackInfoReturnable<Boolean> cir) {
+        if (action != ClickAction.SECONDARY) {
+            return;
+        }
+        if (inPsycho(player)) {
+            cir.setReturnValue(true);
+            cir.cancel();
+            return;
+        }
+        // 收纳袋不允许收纳球棒：光标拿着收纳袋、Shift+右键槽位里的球棒时直接拒绝
+        if (SREItemUtils.isBatLike(slot.getItem())) {
+            denyBat(player);
+            cir.setReturnValue(true);
+            cir.cancel();
+        }
+    }
+
+    @Inject(method = "overrideOtherStackedOnMe", at = @At("HEAD"), cancellable = true)
+    private void cancelOtherStackedOnBundle(ItemStack stack, ItemStack otherStack, Slot slot, ClickAction action,
+            Player player, SlotAccess slotAccess, CallbackInfoReturnable<Boolean> cir) {
+        if (action != ClickAction.SECONDARY) {
+            return;
+        }
+        if (inPsycho(player)) {
+            cir.setReturnValue(true);
+            cir.cancel();
+            return;
+        }
+        // 收纳袋不允许收纳球棒：光标上的球棒想塞进收纳袋时直接拒绝
+        if (SREItemUtils.isBatLike(otherStack)) {
+            denyBat(player);
+            cir.setReturnValue(true);
+            cir.cancel();
+        }
+    }
+
+    /** 提示玩家收纳袋拒绝收纳球棒（只在服务端发，避免客户端/服务端各发一次）。 */
+    private static void denyBat(Player player) {
+        if (player.level().isClientSide()) {
+            return;
+        }
+        player.displayClientMessage(Component.translatable("message.bundle.no_bat"), true);
+    }
+
+    private static boolean inPsycho(Player player) {
+        return SREPlayerPsychoComponent.KEY.get(player).inPsycho();
     }
 
     @ModifyConstant(method = "appendHoverText", constant = @Constant(intValue = 64, ordinal = 1))

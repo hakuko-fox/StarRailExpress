@@ -61,6 +61,13 @@ public final class SackGhostItems {
     }
     public static MaChenXuRoleData data(Player player) { return RoleData.getNullable(MaChenXuRoleData.class, player); }
 
+    /** 只有当前生效的布袋鬼本人能丢出诡物；其他职业即使拿到也无法丢出。 */
+    public static boolean canDropArt(Player player) {
+        if (player.level().isClientSide() || !(player instanceof ServerPlayer owner)) return false;
+        MaChenXuRoleData data = data(owner);
+        return data != null && data.isActiveMaChenXu();
+    }
+
     /** 获得记录留在对局中，不随丢弃、重连或职业数据回溯重置。 */
     public static boolean hasDrawnShroud(ServerPlayer owner) {
         return round(owner.serverLevel()).issuedShrouds.contains(owner.getUUID());
@@ -170,6 +177,20 @@ public final class SackGhostItems {
         CompoundTag tag = tag(stack);
         if (tag.hasUUID("Token")) round(owner.serverLevel()).spentArts.add(tag.getUUID("Token"));
         stack.shrink(1);
+    }
+
+    /**
+     * 诡物丢弃即销毁：原版已把栈移出背包并生成掉落物，这里立刻结清令牌。
+     *
+     * <p>丢弃等同于放弃这件诡物，{@code Token} 会被记入已消耗集合，
+     * 之后即便有人捡到或复制出同样的栈也无法再用；地面掉落物由丢弃 mixin 直接销毁。</p>
+     *
+     * @return 空栈，供调用方覆盖原槽位
+     */
+    public static ItemStack discardOnDrop(ServerPlayer owner, ItemStack stack) {
+        CompoundTag tag = tag(stack);
+        if (tag.hasUUID("Token")) round(owner.serverLevel()).spentArts.add(tag.getUUID("Token"));
+        return ItemStack.EMPTY;
     }
 
     /** 回响在返回或超时后结清同一令牌，搬动物品与回溯副本都不能增加次数。 */
