@@ -139,7 +139,14 @@ public record SniperShootPayload(Action action, int targetOrShooterId, @Nullable
                     if (shooterRole != null && !shooterRole.onUseGun(player))
                         return;
 
-                    if (!player.isCreative()) {
+                    // 伺服器重新計算射線，不能信任客戶端提交的目標 entity id／方塊位置。
+                    HitResult serverHit = SniperRifleItem.getGunTarget(player);
+                    Entity hitEntity = serverHit instanceof EntityHitResult entityHit
+                            ? entityHit.getEntity() : null;
+                    boolean killedUndead = UndeadEntity.destroyByGun(hitEntity, player, 200.0D);
+                    if (killedUndead) {
+                        player.getCooldowns().removeCooldown(mainHandStack.getItem());
+                    } else if (!player.isCreative()) {
                         int cooldown = SREGameWorldComponent.KEY.get(player.level()).isRole(player,
                                 org.agmas.noellesroles.role.ModRoles.HOSHIZORA)
                                         ? 20 * 20
@@ -159,9 +166,6 @@ public record SniperShootPayload(Action action, int targetOrShooterId, @Nullable
                     for (ServerPlayer tracking : PlayerLookup.tracking(player))
                         PacketTracker.sendToClient(tracking, new ShootMuzzleS2CPayload(player.getId()));
 
-                    // 伺服器重新計算射線，不能信任客戶端提交的目標 entity id／方塊位置。
-                    HitResult serverHit = SniperRifleItem.getGunTarget(player);
-
                     // 处理方块命中（列车标靶）
                     if (serverHit instanceof BlockHitResult blockHit && player.serverLevel() != null
                             && player.serverLevel().getBlockState(blockHit.getBlockPos())
@@ -170,15 +174,9 @@ public record SniperShootPayload(Action action, int targetOrShooterId, @Nullable
                     }
 
                     // 处理实体命中
-                    Entity hitEntity = serverHit instanceof EntityHitResult entityHit
-                            ? entityHit.getEntity() : null;
                     if (org.agmas.noellesroles.game.command_block.CommandBlockCracks.isCrack(hitEntity)
                             && player.distanceTo(hitEntity) <= 200.0D) {
                         org.agmas.noellesroles.game.command_block.CommandBlockCracks.tryShatterWithWeapon(player, hitEntity);
-                    }
-                    // 狙击枪同样能摧毁亡灵（枪械全量支持，不再只认左轮）。
-                    if (hitEntity instanceof UndeadEntity undead && player.distanceTo(undead) <= 200.0D) {
-                        undead.shotByGun(player);
                     }
                     if (hitEntity instanceof io.wifi.starrailexpress.traindummy.TrainDummyEntity dummy
                             && dummy.canReceiveHits() && dummy.distanceTo(player) < 200.0) {

@@ -49,6 +49,7 @@
     "item.ServerItemCooldownsMixin",
     "item.UseItemProgressionMixin",
     "network.ClickAntiCheatMixin",
+    "network.HiddenEffectSyncMixin",
     "network.NetworkStatisticsMixin",
     "network.ServerListFixMixin",
     "network.ServerPlayNetworkHandlerMixin",
@@ -60,6 +61,7 @@
     "util.EntitySelectorMixin",
     "world.ChunkSerializerMixin",
     "world.SceneAssetDirtyMixin",
+    "world.ServerLevelParticleMixin",
     "server.ChunkMapInvoker",
     "server.ArenaViewerChunkMapMixin",
     "server.ArenaViewerEntityTrackingMixin"
@@ -122,6 +124,7 @@
     "client.LocalPlayerSkinMixin",
     "client.MinecraftProfileAccessor",
     "client.StationSkyMixin",
+    "client.FlashlightLightEngineMixin",
     "client.TrueDarknessLightmapTextureManagerMixin",
     "client.hakoniwa.HakoniwaEntityCullMixin",
     "client.hakoniwa.HakoniwaRenderChunkRegionMixin",

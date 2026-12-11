@@ -1,4 +1,5 @@
 {
+  "item.noellesroles.rest.desc": "夜雀音遊高分獎勵道具，可丟出給其他玩家。右鍵使用使自身半徑5格內的其他玩家持續失明並失去透視（不包括使用者），持續10秒。",
   "item.noellesroles.puppet_core.desc": "芥末使用：對屍體使用，將原玩家復活為由其操控的鐵傀儡；對自己的傀儡使用，令其攻擊傷害增加 5 點虛擬血量，並使其攻擊附帶 1 秒僵直。每次成功使用消耗 1 個，升級無上限。商店初價 100 金幣，每次購買漲價 25 金幣。",
   "item.noellesroles.puppet_hand.desc": "手持攻擊時，每次造成 5 點虛擬血量傷害。售價 100 金幣。",
   "item.noellesroles.portable_identity_scanner.desc": "右鍵屍體可以查看一個玩家的身份",

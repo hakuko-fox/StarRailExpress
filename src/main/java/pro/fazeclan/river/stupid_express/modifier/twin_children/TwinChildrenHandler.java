@@ -377,7 +377,11 @@ public final class TwinChildrenHandler {
             // 反重力时检查头顶方块的下表面，正常重力时检查脚下方块的上表面，且不做穿方块传送。
             ServerPlayer survivor = lower != null && isAlivePlayer(lower) ? lower
                     : upper != null && isAlivePlayer(upper) ? upper : null;
-            boolean survivorFlipped = survivor != null && GravityFlipEffect.isFlipped(survivor);
+            // 不能在这里现场查 isFlipped：下方双生子刚被击杀就变旁观者，
+            // isFlippedRaw 会因 !isAlive/isSpectator 失效；若 raw 状态本来就只在下方
+            // 玩家身上，上方玩家也失去联动来源。必须用叠合期间缓存的方向，
+            // 否则跳过落位、removeHalfScale 会把倒立的上方玩家顶进天花板。
+            boolean survivorFlipped = pair.flippedWhileStacked;
             boolean wasStacked = TwinChildrenHandler.isStackedLower(lower)
                     && lower.getFirstPassenger() == upper;
             dismount(lower, upper);
@@ -434,7 +438,11 @@ public final class TwinChildrenHandler {
         }
 
         refreshStackedCollision(lower, upper);
-        syncStackedRide(lower, remounted);
+        // 双方都存活且确认叠合时记下重力方向，供一方死亡后的落位使用。
+        // 此刻下方玩家尚未死亡，isFlipped 能同时反映自己与同伴的 raw 状态。
+        pair.flippedWhileStacked = GravityFlipEffect.isFlipped(lower)
+                || GravityFlipEffect.isFlipped(upper);
+        syncStackedRide(lower);
         if (remounted) {
             // 重新成为叠体的双方必须重新下发反重力状态（另一人可能刚踩过反重力方块）。
             GravityFlipManager.syncFlipState(lower);
@@ -456,18 +464,22 @@ public final class TwinChildrenHandler {
      * Vanilla never tells a player-vehicle that it has passengers, and tracker
      * interpolation of the rider fights {@code positionRider}. Keep the lower
      * twin's client informed; do not teleport the rider.
+     *
+     * <p>Only the vehicle's own client gets a manual packet. Vanilla's entity
+     * tracker already sends the passenger update to every viewer that actually
+     * tracks {@code lower} when {@code startRiding}/{@code stopRiding} ran.
+     * Re-broadcasting to the whole player list instead makes clients that do
+     * not track the vehicle drop the packet ("Received passengers for unknown
+     * entity"), and makes tracking clients run {@code ejectPassengers()} +
+     * {@code startRiding(...)} again against possibly stale riding state. That
+     * desync is what makes a twin stand straight back up after sitting down.
      */
-    private static void syncStackedRide(ServerPlayer lower, boolean remounted) {
+    private static void syncStackedRide(ServerPlayer lower) {
         positionStackedRider(lower);
-        ClientboundSetPassengersPacket passengers = new ClientboundSetPassengersPacket(lower);
-        lower.connection.send(passengers);
-        if (remounted) {
-            for (ServerPlayer viewer : lower.server.getPlayerList().getPlayers()) {
-                if (viewer != lower) {
-                    viewer.connection.send(passengers);
-                }
-            }
+        if (lower.hasDisconnected()) {
+            return;
         }
+        lower.connection.send(new ClientboundSetPassengersPacket(lower));
     }
 
     private static void removePair(ServerPlayer player, boolean removeModifiers) {
@@ -543,12 +555,17 @@ public final class TwinChildrenHandler {
      * Vanilla only syncs a vehicle's passenger list to the players tracking
      * that entity, so a server-initiated dismount never reaches the vehicle's
      * own client and it keeps rendering the rider on the attachment point.
+     *
+     * <p>Only that vehicle client needs the manual correction. Sending the
+     * packet to every player on the server makes clients which do not track
+     * the vehicle drop it, and re-runs {@code ejectPassengers()} on clients
+     * that do, which can strip a rider that has just sat back down.
      */
     private static void broadcastPassengerList(ServerPlayer vehicle) {
-        ClientboundSetPassengersPacket packet = new ClientboundSetPassengersPacket(vehicle);
-        for (ServerPlayer viewer : vehicle.server.getPlayerList().getPlayers()) {
-            viewer.connection.send(packet);
+        if (vehicle.hasDisconnected()) {
+            return;
         }
+        vehicle.connection.send(new ClientboundSetPassengersPacket(vehicle));
     }
 
     private static boolean isAlivePlayer(ServerPlayer player) {
@@ -597,6 +614,11 @@ public final class TwinChildrenHandler {
         private final UUID upper;
         /** 见 {@link #separate(Pair, MinecraftServer)} 与 {@link #updateMount}。 */
         private volatile boolean separated;
+        /**
+         * 叠合期间最近一次确认的重力方向。一方死亡后会变旁观者，
+         * {@code GravityFlipEffect.isFlipped} 当场查询会失效，落位必须用这个提前缓存的值。
+         */
+        private volatile boolean flippedWhileStacked;
 
         private Pair(UUID lower, UUID upper) {
             this.lower = lower;
