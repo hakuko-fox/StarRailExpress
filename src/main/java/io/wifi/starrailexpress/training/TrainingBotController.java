@@ -153,6 +153,7 @@ public final class TrainingBotController {
 
     private static boolean locked(ServerPlayer bot) {
         return bot.hasEffect(ModEffects.MOVE_BANED) || bot.hasEffect(ModEffects.TURN_BANED)
+                || org.agmas.noellesroles.role_data.vtuber.NineMuiRoleData.isPetrified(bot)
                 || bot.hasEffect(ModEffects.USED_BANED) || bot.hasEffect(ModEffects.GHOST_CURSE)
                 || bot.hasEffect(ModEffects.TIME_REWIND_DAZE) || StatusAilmentHandler.isIntellectLocked(bot)
                 || (bot.hasEffect(ModEffects.TIME_STOP) && !TimeStopEffect.canMovePlayers.contains(bot.getUUID()));

@@ -202,7 +202,7 @@ public class PlayerBodyHud {
                         deathText = it.getDescription();
                     }
                 }
-                boolean foxHidden = targetBody.hasEffect(org.agmas.noellesroles.init.ModEffects.FOX_BODY_HIDDEN);
+                boolean foxHidden = bodyDeathReasonComponent.isFoxHidden();
                 if (foxHidden) deathText = Component.translatable("message.noellesroles.vtuber.fox_hidden");
                 String victimName = bodyDeathReasonComponent.getOwnerName();
                 MutableComponent nameMessage = Component.empty();
@@ -255,7 +255,7 @@ public class PlayerBodyHud {
                     MutableComponent roleInfo = Component.translatable("hud.coroner.role_info")
                             .withColor(CommonColors.RED)
                             .append((foxHidden ? Component.translatable("message.noellesroles.vtuber.fox_hidden") : RoleUtils.getRoleName(bodyDeathReasonComponent.playerRole)).copy()
-                                    .withColor(foundRole.color()));
+                                    .withColor(foxHidden ? CommonColors.GRAY : foundRole.color()));
 
                     if (vultured) {
                         if (GameUtils.isPlayerEliminated(player)) {

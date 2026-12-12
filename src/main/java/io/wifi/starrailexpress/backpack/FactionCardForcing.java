@@ -15,14 +15,11 @@
 
 package io.wifi.starrailexpress.backpack;
 
-import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import io.wifi.starrailexpress.api.SRERole;
 import io.wifi.starrailexpress.api.TMMRoles;
 import io.wifi.starrailexpress.progression.ProgressionState.FactionCardType;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
-import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import org.agmas.harpymodloader.Harpymodloader;
 import org.agmas.harpymodloader.modded_murder.ForceTeamInfo.ForceTeamType;
@@ -30,44 +27,16 @@ import org.agmas.harpymodloader.modded_murder.PlayerRoleWeightManager;
 import net.minecraft.resources.ResourceLocation;
 import org.agmas.noellesroles.commands.BroadcastCommand;
 
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * 阵营卡「使用 → 兑现 / 退款」的<b>唯一裁决处</b>，所有模式共用同一套规则。
- *
- * <h2>为什么要有这个类</h2>
- * 以前每个模式各写一份「分不到就退款」：{@code SREMurderGameMode} / {@code SREHideAndSeekGameMode} /
- * {@code SRECustomRoleGameMode} 各抄一遍，轮选 / 海选的 draft state 又各写一份，
- * 还有若干模式直接 {@code PlayerRoleWeightManager.ForcePlayerTeam.clear()} 把卡吞掉、
- * 或整支循环因为集合没填而永远不退款。结果同一张卡在不同模式里的命运完全不同，玩家无从预期。
- *
- * <h2>统一后的生命周期</h2>
- * <ol>
- * <li><b>使用</b>：{@link BackpackManager#activateCardResult} 扣掉卡 → {@link #register} 登记
- * 「本局待兑现的卡」（含自定义卡选中的目标阵营），并同时给出<b>硬强制</b>
- * （{@link PlayerRoleWeightManager#ForcePlayerTeam}）与<b>选人加成</b>
- * （{@link PlayerRoleWeightManager#setCardFactionBoost}）。</li>
- * <li><b>兑现</b>：模式把目标阵营真的分给了玩家 → {@link #markDelivered}，卡不再退回。</li>
- * <li><b>退款</b>：模式当场判定分不到（职业池没有该阵营 / 轮选配额满）→
- * {@link #handleForceFailure}；模式分完职业清场时仍未兑现 → {@link #settleRound}
- * 按本局实际职业兜底结算。<b>分不到就一定退卡，且只退一次</b>。</li>
- * </ol>
- *
- * <p>
- * 退款退的是「当时消耗的那张卡」：自定义卡靠 {@link Pending#card()} 记住，
- * 不会因为目标阵营是别的阵营就退成别的卡（见 {@link #refundCardFor}）。
+ * Transient draft targets and weights. BackpackState owns the reservation;
+ * BackpackManager settles only participating players after their roles are final.
  */
 public final class FactionCardForcing {
 
-    /**
-     * 选人加成倍率：持卡的玩家在本局按权重抽人的环节（{@code PlayerRoleAssigner}）
-    /**
-     * 选人加成倍率：持卡的玩家在本局按权重抽人的环节（{@code PlayerRoleAssigner}）
-     * 明显更容易被抽中去扮演目标阵营，效果接近硬强制但不占用强制名额。
-     */
     public static final float PICK_BOOST_MULTIPLIER = 6.0F;
 
     /**
@@ -179,16 +148,10 @@ public final class FactionCardForcing {
 
     // ====================== 兑现 / 退款 ======================
 
-    /** 兑现成功：抹掉登记与两种加成，卡不再退回。 */
-    public static void markDelivered(ServerPlayer player) {
-        if (player == null) {
-            return;
-        }
-        UUID uuid = player.getUUID();
+    static void unregister(UUID uuid) {
         PENDING.remove(uuid);
         PlayerRoleWeightManager.clearCardFactionBoost(uuid);
         PlayerRoleWeightManager.clearCardRoleBoost(uuid);
-        BackpackManager.sendPendingCard(player);
     }
 
     /**
@@ -197,16 +160,16 @@ public final class FactionCardForcing {
      * @return 实际退还的卡类型；{@link FactionCardType#NONE} 表示这次没有可退的卡
      */
     public static FactionCardType refund(UUID uuid, int roleType, ServerPlayer player, String messageKey) {
-        Pending pending = uuid == null ? null : PENDING.remove(uuid);
-        if (uuid != null) {
-            PlayerRoleWeightManager.clearCardFactionBoost(uuid);
-            PlayerRoleWeightManager.clearCardRoleBoost(uuid);
-        }
+        if (uuid == null) return FactionCardType.NONE;
+        Pending pending = pending(uuid);
         FactionCardType card = refundCardFor(pending == null ? null : pending.card(), roleType);
-        if (card == FactionCardType.NONE || player == null) {
+        ResourceLocation targetId = pending == null ? null : pending.targetRole();
+        // Refund against the durable reservation, including when the player disconnected mid-draft.
+        if (!BackpackManager.refundFactionCard(uuid, player, card, targetId)) {
+            unregister(uuid);
             return FactionCardType.NONE;
         }
-        BackpackManager.addCard(player, card, 1);
+        if (player == null) return card;
         // 指定角色卡退款时把目标职业名一起带上，玩家才知道是哪张卡退回来了
         Component cardName = Component.translatable(card.displayName);
         SRERole target = pending == null || pending.targetRole() == null ? null : TMMRoles.getRole(pending.targetRole());
@@ -214,7 +177,6 @@ public final class FactionCardForcing {
                 ? Component.translatable(messageKey, cardName)
                 : Component.translatable(messageKey + ".role", cardName, target.getName());
         notify(player, message);
-        BackpackManager.sendPendingCard(player);
         return card;
     }
 
@@ -275,55 +237,7 @@ public final class FactionCardForcing {
         refund(uuid, pending.targetRoleType(), player, REFUND_MESSAGE_KEY);
     }
 
-    // ====================== 局末结算 ======================
-
-    /**
-     * 模式分完职业、清场前的兜底结算：登记的卡若已兑现（本局职业就是目标阵营）就消耗掉，
-     * 没兑现就退卡。之后再把本局所有强制阵营清空。
-     *
-     * <p>
-     * 所有「以前直接 {@code ForcePlayerTeam.clear()}」的位置都应改调本方法。
-     */
-    public static void settleRound(ServerLevel level) {
-        settle(level);
-        PlayerRoleWeightManager.ForcePlayerTeam.clear();
-    }
-
-    /**
-     * 只结算登记的卡、不动其它强制来源（保底 / 命令）的安全网，
-     * 用于没有清场步骤的模式（在 {@code OnGameTrueStarted} 时调用）。
-     */
-    public static void settlePending(ServerLevel level) {
-        settle(level);
-    }
-
-    private static void settle(ServerLevel level) {
-        if (level == null || PENDING.isEmpty()) {
-            return;
-        }
-        MinecraftServer server = level.getServer();
-        SREGameWorldComponent game = SREGameWorldComponent.KEY.get(level);
-        for (UUID uuid : List.copyOf(PENDING.keySet())) {
-            Pending pending = PENDING.get(uuid);
-            if (pending == null) {
-                continue;
-            }
-            ServerPlayer player = server == null ? null : server.getPlayerList().getPlayer(uuid);
-            if (player == null) {
-                // 离线玩家退不了卡（背包写入需要在线玩家），登记留到他下局再结算
-                continue;
-            }
-            PlayerRoleWeightManager.ForcePlayerTeam.remove(uuid);
-            SRERole actualRole = game.getRole(player);
-            if (matchesDelivered(pending, actualRole)) {
-                markDelivered(player);
-            } else {
-                refund(uuid, pending.targetRoleType(), player, REFUND_MESSAGE_KEY);
-            }
-        }
-    }
-
-    /** 关服时清空登记与加成（本局不会再有结算时机）。 */
+    /** Discard only the temporary draft index. Outstanding reservations survive a restart. */
     public static void clearAll() {
         PENDING.clear();
         PlayerRoleWeightManager.clearAllCardFactionBoosts();

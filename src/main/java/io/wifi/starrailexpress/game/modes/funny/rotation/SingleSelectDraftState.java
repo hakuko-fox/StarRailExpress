@@ -24,15 +24,12 @@ import org.agmas.harpymodloader.config.HarpyModLoaderConfig;
 import org.agmas.harpymodloader.modded_murder.ForceTeamInfo;
 import org.agmas.harpymodloader.modded_murder.ForceTeamInfo.ForceTeamType;
 import org.agmas.harpymodloader.modded_murder.PlayerRoleWeightManager;
-import org.agmas.harpymodloader.modded_murder.ForceTeamInfo;
-import org.agmas.harpymodloader.modded_murder.ForceTeamInfo.ForceTeamType;
 import org.agmas.harpymodloader.modded_murder.RoleAssignmentPool;
 import org.agmas.noellesroles.role.ModRoles;
 import org.agmas.noellesroles.role.touhou.THRedHouseRoles;
 import org.agmas.noellesroles.utils.RoleUtils;
 
 import io.wifi.starrailexpress.api.SRERole;
-import io.wifi.starrailexpress.backpack.FactionCardForcing;
 import io.wifi.starrailexpress.api.TMMRoles;
 import io.wifi.starrailexpress.game.modes.SREMurderGameMode;
 import io.wifi.starrailexpress.game.utils.RoleInstance;
@@ -76,18 +73,11 @@ public class SingleSelectDraftState {
     // ===== 當前世界（用於卡片退款時取得玩家） =====
     private ServerLevel world;
 
-    // ===== 卡片追踪 =====
-    private final Map<Integer, Integer> cardUsedCount = new HashMap<>();
-    private final Map<Integer, Integer> cardMaxPerType = new HashMap<>();
-
     // ===== 特殊平民职业 =====
-    private static final Set<SRERole> SPECIAL_CIVILIAN_ROLES = Set.of(
-            ModRoles.DIVER,
-            ModRoles.DOCTOR,
-            ModRoles.PILOT,
-            THRedHouseRoles.BAKA,
-            THRedHouseRoles.PACHURI,
-            ModRoles.FITTER);
+    private static final class SpecialCivilians {
+        private static final Set<SRERole> ROLES = Set.of(ModRoles.DIVER, ModRoles.DOCTOR, ModRoles.PILOT,
+                THRedHouseRoles.BAKA, THRedHouseRoles.PACHURI, ModRoles.FITTER);
+    }
 
     // ---------- 初始化角色池 ----------
     public void initializeRolePool(ServerLevel world) {
@@ -162,44 +152,27 @@ public class SingleSelectDraftState {
 
     // ---------- 卡片追踪 ----------
     private void initializeCardTracking(ServerLevel world) {
-        cardUsedCount.clear();
-        cardMaxPerType.clear();
-
         int limit = Math.max(1, totalPlayers / 7);
-        // 4 種陣營卡各自獨立限額：1=平民 / 2=中立 / 3=中立偏殺 / 4=殺手
-        cardMaxPerType.put(4, limit);
-        cardMaxPerType.put(3, limit);
-        cardMaxPerType.put(2, limit);
-        cardMaxPerType.put(1, limit);
+        for (UUID id : excessFactionCards(playerOrder.keySet(), PlayerRoleWeightManager.ForcePlayerTeam, limit)) {
+            ForceTeamInfo removed = PlayerRoleWeightManager.ForcePlayerTeam.remove(id);
+            ServerPlayer player = world.getServer().getPlayerList().getPlayer(id);
+            if (player != null) {
+                io.wifi.starrailexpress.game.modes.funny.FactionCardUtils.refund(player, removed.roleType());
+            }
+        }
+    }
 
-        Map<Integer, List<UUID>> byType = new HashMap<>();
-        for (Map.Entry<UUID, Integer> entry : playerOrder.entrySet()) {
-            UUID uuid = entry.getKey();
-            ForceTeamInfo forced = PlayerRoleWeightManager.ForcePlayerTeam.get(uuid);
-            if (forced != null) {
-                byType.computeIfAbsent(forced.roleType(), k -> new ArrayList<>()).add(uuid);
+    static List<UUID> excessFactionCards(Collection<UUID> participants, Map<UUID, ForceTeamInfo> requests, int limit) {
+        Map<Integer, Integer> counts = new HashMap<>();
+        List<UUID> excess = new ArrayList<>();
+        for (UUID id : participants) {
+            ForceTeamInfo request = requests.get(id);
+            if (request != null && request.type() == ForceTeamType.CARD
+                    && counts.merge(request.roleType(), 1, Integer::sum) > limit) {
+                excess.add(id);
             }
         }
-        for (Map.Entry<Integer, List<UUID>> entry : byType.entrySet()) {
-            int type = entry.getKey();
-            List<UUID> uuids = entry.getValue();
-            int max = cardMaxPerType.getOrDefault(type, uuids.size());
-            cardUsedCount.put(type, Math.min(uuids.size(), max));
-            for (int i = max; i < uuids.size(); i++) {
-                UUID uid = uuids.get(i);
-                ForceTeamInfo removed = PlayerRoleWeightManager.ForcePlayerTeam.remove(uid);
-                // 超過同陣營卡片上限，退還卡片（使用確切卡片型別）
-                ServerPlayer sp = world.getServer().getPlayerList().getPlayer(uid);
-                if (sp != null && removed != null && removed.type() == ForceTeamType.CARD) {
-                    FactionCardType cardType = FactionCardType.fromRoleType(type);
-                    if (cardType != FactionCardType.NONE) {
-                        io.wifi.starrailexpress.backpack.BackpackManager.refundFactionCard(sp, cardType);
-                        sp.displayClientMessage(Component.translatable("message.sre.role_rotation.card_limit")
-                                .withStyle(ChatFormatting.RED), true);
-                    }
-                }
-            }
-        }
+        return excess;
     }
 
     private int getPlayerCardType(UUID uuid) {
@@ -209,6 +182,7 @@ public class SingleSelectDraftState {
     // ---------- 玩家顺序 ----------
     public void assignRotationOrder() {
         List<UUID> sortedPlayers = new ArrayList<>(playerOrder.keySet());
+        playerOrder.clear();
         int n = sortedPlayers.size();
         Random random = new Random();
 
@@ -332,28 +306,29 @@ public class SingleSelectDraftState {
         currentRotationIndex = 1;
         isSelecting = true;
         confirmCountdown = -1;
-        roundStartTime = world.getGameTime();
-        UUID firstPlayer = findPlayerByRotationIndex(currentRotationIndex);
-        if (firstPlayer != null) {
-            prepareCandidatesForPlayer(firstPlayer);
-        }
+        advanceToNextPlayer(world);
     }
 
     private void advanceToNextPlayer(ServerLevel world) {
+        UUID nextPlayer = nextUnassignedPlayer();
+        if (nextPlayer == null) {
+            adjustRemainingRoles(world);
+            startConfirmCountdown();
+        } else {
+            prepareCandidatesForPlayer(nextPlayer);
+            roundStartTime = world.getGameTime();
+        }
+    }
+
+    UUID nextUnassignedPlayer() {
         while (currentRotationIndex <= totalPlayers) {
             UUID nextPlayer = findPlayerByRotationIndex(currentRotationIndex);
             if (nextPlayer != null && !selectedRoles.containsKey(nextPlayer)) {
-                prepareCandidatesForPlayer(nextPlayer);
-                roundStartTime = world.getGameTime();
-                return;
+                return nextPlayer;
             }
             currentRotationIndex++;
         }
-
-        if (currentRotationIndex > totalPlayers) {
-            adjustRemainingRoles(world);
-            startConfirmCountdown();
-        }
+        return null;
     }
 
     private void startConfirmCountdown() {
@@ -680,7 +655,7 @@ public class SingleSelectDraftState {
     private boolean isSpecialCivilianRole(SRERole role) {
         if (role == null) return false;
         ResourceLocation id = role.identifier();
-        for (SRERole special : SPECIAL_CIVILIAN_ROLES) {
+        for (SRERole special : SpecialCivilians.ROLES) {
             if (id.equals(special.identifier())) return true;
         }
         if (role.isInnocent() && !role.canBeRandomed()) return true;

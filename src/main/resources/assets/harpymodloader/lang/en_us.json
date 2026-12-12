@@ -72,7 +72,7 @@
   "commands.setrolecount.reset": "Reset! Refresh will now be based on player count (auto-calculated)!",
   "commands.setrolecount.auto": "Set forced refresh count for %s to auto-calculated!",
   "commands.forcerole.success.clear": "Cleared the passenger role forcibly assigned to %s",
-  "commands.forcemodifier.success": "Forcibly assigned modifier %s to player %s",
+  "commands.forcemodifier.success": "Queued modifier %s for player %s. It will be skipped if disabled for the round.",
   "commands.forcemodifier.success.clear": "Cleared the modifier forcibly assigned to %s",
   "commands.forcemodifier.remove": "Removed modifier %s forcibly assigned to %s",
   "commands.forcemodifier.query": "Modifiers forcibly assigned to player %s: %s",

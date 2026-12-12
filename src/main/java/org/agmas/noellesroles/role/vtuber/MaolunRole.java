@@ -13,6 +13,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -131,20 +132,28 @@ public class MaolunRole extends CustomWinnerRole {
     }
 
     private static boolean finishMaolunChallenge(ServerPlayer target, boolean success) {
+        return finishMaolunChallenge(target, success, true);
+    }
+
+    private static boolean finishMaolunChallenge(ServerPlayer target, boolean success, boolean notifyTarget) {
         MaolunChallenge challenge = MAOLUN_CHALLENGES.remove(target.getUUID());
         if (challenge == null) {
             return false;
         }
-        sendQuestion(target, challenge.session(), success ? 1 : 2);
         clearMaolunChallengeEffects(target);
+        if (notifyTarget) {
+            sendQuestion(target, challenge.session(), success ? 1 : 2);
+        }
         if (success) {
             target.displayClientMessage(Component.translatable(
                     "message.noellesroles.meowlen.challenge_succeeded"), true);
             return true;
         }
         int failures = MAOLUN_FAILURES.merge(target.getUUID(), 1, Integer::sum);
-        target.displayClientMessage(Component.translatable("message.noellesroles.meowlen.challenge_failed",
-                Component.literal(Integer.toString(Math.max(0, 2 - failures)))), true);
+        if (notifyTarget) {
+            target.displayClientMessage(Component.translatable("message.noellesroles.meowlen.challenge_failed",
+                    Component.literal(Integer.toString(Math.max(0, 2 - failures)))), true);
+        }
         if (failures >= 2) {
             MAOLUN_FAILURES.remove(target.getUUID());
             GameUtils.killPlayer(target, true, null, Noellesroles.id("meowlen_math_failure"));
@@ -162,12 +171,8 @@ public class MaolunRole extends CustomWinnerRole {
                 continue;
             }
             ServerPlayer target = server.getPlayerList().getPlayer(targetUuid);
-            if (target == null) {
-                MAOLUN_CHALLENGES.remove(targetUuid);
-                continue;
-            }
-            if (!GameUtils.isPlayerAliveAndSurvival(target)
-                    || target.level().getGameTime() >= challenge.session().deadline()) {
+            if (target != null && (!GameUtils.isPlayerAliveAndSurvival(target)
+                    || target.level().getGameTime() >= challenge.session().deadline())) {
                 finishMaolunChallenge(target, false);
             }
         }
@@ -180,6 +185,9 @@ public class MaolunRole extends CustomWinnerRole {
     }
 
     public static void registerEvents() {
+        // Settle the abandoned exam while its player is still available for effect cleanup.
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->
+                finishMaolunChallenge(handler.getPlayer(), false, false));
         OnGameTrueStarted.EVENT.register(MaolunRole::resetChallenges);
         OnGameEnd.EVENT.register((level, game) -> resetChallenges(level));
     }

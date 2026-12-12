@@ -18,6 +18,7 @@ package io.wifi.starrailexpress.content.block;
 import com.mojang.serialization.MapCodec;
 import io.wifi.starrailexpress.SRE;
 import io.wifi.starrailexpress.content.block_entity.PlateTrayBlockEntity;
+import io.wifi.starrailexpress.event.ItemGameplayEvents;
 import io.wifi.starrailexpress.index.SREDataComponentTypes;
 import io.wifi.starrailexpress.index.TMMItems;
 import net.minecraft.core.BlockPos;
@@ -251,6 +252,7 @@ public abstract class PlatterBlock extends BaseEntityBlock {
                 }
                 player.playNotifySound(SoundEvents.ITEM_PICKUP, SoundSource.BLOCKS, 1f, 1f);
                 randomItem.set(SREDataComponentTypes.TRAY_ITEM, true);
+                ItemGameplayEvents.TRAY_SERVING.invoker().prepare(world, pos, randomItem);
                 player.setItemInHand(InteractionHand.MAIN_HAND, randomItem);
             }
         }

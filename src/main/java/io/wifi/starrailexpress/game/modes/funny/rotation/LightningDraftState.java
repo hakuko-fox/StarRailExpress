@@ -371,11 +371,10 @@ public class LightningDraftState {
         }
 
         int need = Math.min(rolePool.size(), playersInThisRound * PLAYER_SELECT_COUNT);
-        List<RoleInstance> drawn = new ArrayList<>(rolePool);
-        Collections.shuffle(drawn, random);
-        drawn = new ArrayList<>(drawn.subList(0, need));
-
-        List<RoleInstance> remainingDrawn = new ArrayList<>(drawn); // 可分配池
+        List<RoleInstance> shuffled = new ArrayList<>(rolePool);
+        Collections.shuffle(shuffled, random);
+        List<RoleInstance> remainingDrawn = new ArrayList<>(shuffled.subList(0, need));
+        List<RoleInstance> undrawn = new ArrayList<>(shuffled.subList(need, shuffled.size()));
         Map<UUID, List<RoleInstance>> candidateMap = new LinkedHashMap<>();
         for (UUID id : roundPlayers) {
             candidateMap.put(id, new ArrayList<>());
@@ -389,25 +388,16 @@ public class LightningDraftState {
             if (wanted == null || candidateMap.get(playerId).size() >= PLAYER_SELECT_COUNT) {
                 continue;
             }
-            // 先在本轮抽出的候选里找，找不到就退到整个职业池里找：
-            // 否则「职业池里有、但没进本轮抽取」时持卡人会看不到自己指定的职业。
-            RoleInstance match = remainingDrawn.stream()
-                    .filter(ri -> wanted.identifier().equals(ri.role().identifier()))
-                    .findFirst()
-                    .orElseGet(() -> rolePool.stream()
-                            .filter(ri -> wanted.identifier().equals(ri.role().identifier()))
-                            .findFirst()
-                            .orElse(null));
+            RoleInstance match = takeTargetCandidate(remainingDrawn, undrawn, wanted);
             if (match == null) {
-                // 本局职业池里没有这个职业（地图禁用 / 未启用 / 名额耗尽）：立刻退卡并提示，
-                // 不等局末结算——玩家在这轮就能知道这张卡这局不会生效。
-                ServerPlayer sp = world.getServer().getPlayerList().getPlayer(playerId);
-                FactionCardForcing.handleRoleFailure(sp, playerId);
+                // An instance held by another player's offer can still be released this round.
+                if (rolePool.stream().noneMatch(slot -> wanted.identifier().equals(slot.role().identifier()))) {
+                    ServerPlayer sp = world.getServer().getPlayerList().getPlayer(playerId);
+                    FactionCardForcing.handleRoleFailure(sp, playerId);
+                }
                 continue;
             }
             candidateMap.get(playerId).add(match);
-            // 只从本轮抽取里拿掉：玩家没选它就还给后续轮次，不会凭空少一个职业
-            remainingDrawn.remove(match);
         }
         // 1. 强制职业预分配
         for (UUID playerId : roundPlayers) {
@@ -490,11 +480,25 @@ public class LightningDraftState {
     }
 
     // ---------- 处理玩家选择 ----------
+    static RoleInstance takeTargetCandidate(List<RoleInstance> drawn, List<RoleInstance> undrawn, SRERole target) {
+        for (List<RoleInstance> available : List.of(drawn, undrawn)) {
+            Iterator<RoleInstance> slots = available.iterator();
+            while (slots.hasNext()) {
+                RoleInstance slot = slots.next();
+                if (target.identifier().equals(slot.role().identifier())) {
+                    slots.remove();
+                    return slot;
+                }
+            }
+        }
+        return null;
+    }
+
     public boolean processSelection(ServerLevel world, UUID playerUuid, int choiceIndex) {
         if (!isSelecting || !roundCandidates.containsKey(playerUuid))
             return false;
 
-        List<RoleInstance> candidates = roundCandidates.remove(playerUuid);
+        List<RoleInstance> candidates = roundCandidates.get(playerUuid);
         candidates.forEach(ri -> lockedInstanceIds.remove(ri.uuid()));
 
         RoleInstance chosen = null;
@@ -506,11 +510,13 @@ public class LightningDraftState {
             randomChoosers.add(playerUuid);
         }
 
-        if (chosen == null)
+        if (chosen == null || !rolePool.remove(chosen)) {
+            candidates.forEach(ri -> lockedInstanceIds.add(ri.uuid()));
             return false;
+        }
 
+        roundCandidates.remove(playerUuid);
         selectedRoles.put(playerUuid, chosen.role());
-        rolePool.remove(chosen);
         remainingPlayerCount--;
 
         ServerPlayer player = world.getServer().getPlayerList().getPlayer(playerUuid);

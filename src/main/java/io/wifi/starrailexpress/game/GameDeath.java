@@ -32,6 +32,7 @@ import net.minecraft.world.phys.Vec3;
 import org.agmas.noellesroles.component.DeathPenaltyComponent;
 import org.agmas.noellesroles.component.DefibrillatorComponent;
 import org.agmas.noellesroles.game.fake_steve.FakeSteveDirector;
+import org.agmas.noellesroles.game.roles.vtuber.FoxCorpsePrivacy;
 import org.agmas.noellesroles.init.ModEffects;
 import org.agmas.noellesroles.utils.AnatmanAsatyaCorpseGuard;
 import org.agmas.noellesroles.utils.RoleUtils;
@@ -70,6 +71,11 @@ final class GameDeath {
             victim.stopSleeping();
             body.getAttribute(Attributes.SCALE).setBaseValue(scale);
             PlayerBodyEntityComponent bodycca = body.getComponent();
+            var role = victimRole != null ? victimRole : RoleUtils.getPlayerRole(victim);
+            if (role != null) bodycca.playerRole = role.identifier();
+            if (FoxCorpsePrivacy.applies(role, killer)) {
+                FoxCorpsePrivacy.mark(body);
+            }
             if (killer != null) bodycca.setKillerUuid(killer.getUUID(), false);
             bodycca.setDeathReason(deathReason.toString(), false);
             body.setPlayerUuid(victim.getUUID());
@@ -79,9 +85,6 @@ final class GameDeath {
             body.setYHeadRot(victim.getYHeadRot());
             victim.level().addFreshEntity(body);
             if (saveItems) body.setCorpseInventoryFromPlayerInventory(victim.getInventory(), false);
-            var role = victimRole;
-            if (role == null) role = RoleUtils.getPlayerRole(victim);
-            if (role != null) bodycca.playerRole = role.identifier();
             // 被动复活可能先于尸体生成；统一同步前设置不可交互，防止重复复活或打开背包。
             if (DefibrillatorComponent.KEY.get(victim).isDead) bodycca.setNonInteractable(true, false);
             // 无我/无妄死者仍可还魂，保留待复活保护。

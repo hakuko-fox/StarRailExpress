@@ -31,6 +31,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
+import org.agmas.noellesroles.role.vtuber.VtuberTraits;
 import org.jetbrains.annotations.NotNull;
 import org.ladysnake.cca.api.v3.component.ComponentKey;
 import org.ladysnake.cca.api.v3.component.ComponentRegistry;
@@ -349,7 +350,8 @@ public class SREPlayerMinigameTaskComponent implements RoleComponent, ServerTick
                     : io.wifi.starrailexpress.game.modes.funny.mob.SREMobRiotGameMode.KILLER_MINIGAME_GOLD;
             SREPlayerShopComponent shop = SREPlayerShopComponent.KEY.get(sp);
             if (shop != null) {
-                shop.addToBalance(coins);
+                // 暴民模式不发普通任务金，招财猫仅按本次实际阵营奖励结算。
+                shop.addToBalance(VtuberTraits.taskReward(completedRole, coins));
             }
         } else if (sp.level() instanceof ServerLevel serverLevel && isRotationModeActive(serverLevel)) {
             // 轮换模式：完成小游戏任务额外获得金币奖励

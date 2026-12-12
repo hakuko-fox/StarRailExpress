@@ -28,13 +28,6 @@ public class AyersRole extends NormalRole {
     public static boolean isEvil(Player player) {
         return RoleData.getOptional(VtuberRoleData.class, player).map(d -> d.ayersEvil).orElse(false);
     }
-    @Override public net.minecraft.world.InteractionResultHolder<net.minecraft.world.item.ItemStack> onItemUse(
-            Player player, net.minecraft.world.level.Level level, net.minecraft.world.InteractionHand hand) {
-        var stack = player.getItemInHand(hand);
-        return !isEvil(player) && VtuberRoleSupport.isWeapon(stack.getItem())
-                ? net.minecraft.world.InteractionResultHolder.fail(stack)
-                : net.minecraft.world.InteractionResultHolder.pass(stack);
-    }
     @Override public boolean onUseGun(Player player) { return isEvil(player); }
     @Override public boolean onUseKnife(Player player) { return isEvil(player); }
     @Override public boolean canUseInstinct(Player player) { return false; }

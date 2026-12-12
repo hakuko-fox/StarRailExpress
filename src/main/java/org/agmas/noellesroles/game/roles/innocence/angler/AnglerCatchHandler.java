@@ -50,6 +50,8 @@ import io.wifi.starrailexpress.content.entity.no_water_influenced.NoHeavyWaterIn
 import org.agmas.noellesroles.content.item.SealedArtifactHandler;
 import org.agmas.noellesroles.content.item.angler.ErrorAnglerRodItem;
 import org.agmas.noellesroles.init.ModEffects;
+import org.agmas.noellesroles.game.roles.vtuber.FoxCorpsePrivacy;
+import org.agmas.noellesroles.game.scanner.IdentityScannerService;
 import org.agmas.noellesroles.init.ModItems;
 import org.agmas.noellesroles.role.touhou.THRedHouseRoles;
 import org.agmas.noellesroles.role_data.innocence.AnglerRoleData;
@@ -291,6 +293,9 @@ public final class AnglerCatchHandler {
         SRERole role = SREGameWorldComponent.KEY.get(angler.level()).getRole(target);
         if (role != null) {
             cca.playerRole = role.identifier();
+        }
+        if (!fake && (FoxCorpsePrivacy.applies(role, null) || IdentityScannerService.lastDeathConcealed(target))) {
+            FoxCorpsePrivacy.mark(body);
         }
         cca.sync();
         angler.level().addFreshEntity(body);

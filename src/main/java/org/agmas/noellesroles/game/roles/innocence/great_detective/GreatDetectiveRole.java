@@ -157,9 +157,11 @@ public class GreatDetectiveRole extends NormalRole {
         List<DetectiveClue> list = new ArrayList<>();
         Level level = detective.level();
 
-        ForensicCategory cat = ForensicCategory.fromDeathReason(ResourceLocation.tryParse(body.getDeathReason()));
-        if (cat != ForensicCategory.UNKNOWN) {
-            list.add(new DetectiveClue(ClueType.WEAPON, cat.name()));
+        if (!body.getComponent().isFoxHidden()) {
+            ForensicCategory cat = ForensicCategory.fromDeathReason(ResourceLocation.tryParse(body.getDeathReason()));
+            if (cat != ForensicCategory.UNKNOWN) {
+                list.add(new DetectiveClue(ClueType.WEAPON, cat.name()));
+            }
         }
 
         SRERole role = gameWorld.getRole(killerUuid);

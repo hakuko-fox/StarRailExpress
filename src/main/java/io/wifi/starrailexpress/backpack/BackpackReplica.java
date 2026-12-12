@@ -95,6 +95,7 @@ final class BackpackReplica {
                 && (sameReservation(remote, before) || local.version >= remote.version)) {
             merged.pendingRoleId = local.pendingRoleId;
             merged.pendingFactionCard = local.pendingFactionCard;
+            merged.pendingCustomRoleId = local.pendingCustomRoleId;
             merged.pendingFactionCardTargetRoleType = local.pendingFactionCardTargetRoleType;
             merged.pendingFactionCardPreviousUsedAt = local.pendingFactionCardPreviousUsedAt;
         }
@@ -160,6 +161,7 @@ final class BackpackReplica {
 
     private static boolean sameReservation(BackpackState a, BackpackState b) {
         return a.pendingRoleId.equals(b.pendingRoleId) && a.pendingFactionCard == b.pendingFactionCard
+                && Objects.equals(a.pendingCustomRoleId, b.pendingCustomRoleId)
                 && a.pendingFactionCardTargetRoleType == b.pendingFactionCardTargetRoleType
                 && a.pendingFactionCardPreviousUsedAt == b.pendingFactionCardPreviousUsedAt;
     }

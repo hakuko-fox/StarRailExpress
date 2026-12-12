@@ -13,7 +13,11 @@ import java.util.function.Predicate;
 /** 单局扫描账本：按死者UUID去重，绝不按职业或扫描仪位置去重。 */
 public final class IdentityScannerLedger {
     public static final int CORONER_DROP_LOCK_TICKS = 150 * 20;
-    public record Identity(UUID player, String name, String roleId, int color) { }
+    public record Identity(UUID player, String name, String roleId, int color) {
+        public static Identity concealed(UUID player, String name) {
+            return new Identity(player, name, "", 0xAAAAAA);
+        }
+    }
     private final UUID roundId = UUID.randomUUID();
     private final Map<UUID, Identity> deaths = new LinkedHashMap<>();
     private final Map<UUID, Set<UUID>> seen = new HashMap<>();

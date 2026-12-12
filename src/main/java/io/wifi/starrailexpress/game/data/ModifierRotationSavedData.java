@@ -34,6 +34,7 @@ public final class ModifierRotationSavedData extends SavedData {
 
     private boolean enabled = true;
     private long currentRound = 0L;
+    private boolean trackingCurrentRound;
     private final Map<String, ModifierTrack> tracks = new LinkedHashMap<>();
 
     public static ModifierRotationSavedData get(ServerLevel level) {
@@ -81,6 +82,8 @@ public final class ModifierRotationSavedData extends SavedData {
     }
 
     public void advanceRound() {
+        trackingCurrentRound = enabled;
+        if (!trackingCurrentRound) return;
         currentRound++;
         setDirty(true);
     }
@@ -94,7 +97,9 @@ public final class ModifierRotationSavedData extends SavedData {
     }
 
     public void markPlayed(String modifierId) {
+        if (!enabled || !trackingCurrentRound) return;
         ModifierTrack track = getTrack(modifierId);
+        if (track.lastPlayedRound == currentRound) return;
         track.playedCount++;
         track.lastPlayedRound = currentRound;
         setDirty(true);
@@ -104,6 +109,7 @@ public final class ModifierRotationSavedData extends SavedData {
     public void resetAll() {
         tracks.clear();
         currentRound = 0L;
+        trackingCurrentRound = false;
         setDirty(true);
     }
 

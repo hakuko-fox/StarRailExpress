@@ -20,6 +20,7 @@ import net.minecraft.world.entity.player.Player;
 import org.agmas.harpymodloader.events.ModifierRemoved;
 import org.agmas.harpymodloader.events.ResetPlayerEvent;
 import org.agmas.noellesroles.Noellesroles;
+import org.agmas.noellesroles.init.EffectBroadcastSync;
 import org.agmas.noellesroles.init.ModEffects;
 import org.agmas.noellesroles.init.NRSounds;
 import org.agmas.noellesroles.utils.RoleUtils;
@@ -77,6 +78,7 @@ public final class UnstablePersonModifier {
 
         NEXT_SHIFT.put(player, now + PHASE_TICKS + randomWait(player));
         player.addEffect(new MobEffectInstance(ModEffects.UNSTABLE_SHIFT, PHASE_TICKS, 0, false, false, false));
+        EffectBroadcastSync.syncNow(player, ModEffects.UNSTABLE_SHIFT);
         player.stopUsingItem();
         player.closeContainer();
         for (ServerPlayer listener : player.serverLevel().players()) {
@@ -96,8 +98,8 @@ public final class UnstablePersonModifier {
 
     private static void clear(Player player) {
         NEXT_SHIFT.remove(player);
-        if (player instanceof ServerPlayer serverPlayer) {
-            serverPlayer.removeEffect(ModEffects.UNSTABLE_SHIFT);
+        if (player instanceof ServerPlayer serverPlayer && serverPlayer.removeEffect(ModEffects.UNSTABLE_SHIFT)) {
+            EffectBroadcastSync.syncNow(serverPlayer, ModEffects.UNSTABLE_SHIFT);
         }
     }
 

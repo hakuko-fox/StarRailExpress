@@ -42,6 +42,7 @@ import org.agmas.noellesroles.game.fake_steve.FakeSteveVoiceDetector;
 import org.agmas.noellesroles.init.ModEffects;
 import org.agmas.noellesroles.role.ModRoles;
 import org.agmas.noellesroles.role_data.neutral.PhantomSpiritRoleData;
+import org.agmas.noellesroles.role_data.vtuber.LunaYoruPairData;
 import org.agmas.noellesroles.utils.RoleUtils;
 import pro.fazeclan.river.stupid_express.modifier.refugee.cca.RefugeeComponent;
 
@@ -280,25 +281,20 @@ public class NoellesrolesVoiceChatPlugin implements VoicechatPlugin {
             if (GameUtils.isPlayerAliveAndSurvivalIgnoreShitSplit(player)) {
               if (gameWorldComponent.isRole(player, ModRoles.LUNA)
                   || gameWorldComponent.isRole(player, ModRoles.YORU)) {
-                var counterpartRole = gameWorldComponent.isRole(player, ModRoles.LUNA)
-                    ? ModRoles.YORU : ModRoles.LUNA;
-                player.serverLevel().players().stream()
-                    .filter(receiver -> GameUtils.isPlayerAliveAndSurvivalIgnoreShitSplit(receiver)
-                        && gameWorldComponent.isRole(receiver, counterpartRole)
-                        && player.distanceTo(receiver) > api.getVoiceChatDistance())
-                    .findFirst()
-                    .ifPresent(receiver -> {
-                      VoicechatConnection receiverConnection = api.getConnectionOf(receiver.getUUID());
-                      if (receiverConnection != null && receiverConnection.isInstalled()
-                          && receiverConnection.isConnected()
-                          && !shouldBanVoice(connection, receiverConnection)) {
-                        api.sendLocationalSoundPacketTo(receiverConnection, event.getPacket()
-                            .locationalSoundPacketBuilder()
-                            .position(api.createPosition(receiver.getX(), receiver.getY(), receiver.getZ()))
-                            .distance((float) api.getVoiceChatDistance())
-                            .build());
-                      }
-                    });
+                var receiver = LunaYoruPairData.knownPartner(player);
+                if (receiver != null && GameUtils.isPlayerAliveAndSurvivalIgnoreShitSplit(receiver)
+                    && player.distanceTo(receiver) > api.getVoiceChatDistance()) {
+                  VoicechatConnection receiverConnection = api.getConnectionOf(receiver.getUUID());
+                  if (receiverConnection != null && receiverConnection.isInstalled()
+                      && receiverConnection.isConnected()
+                      && !shouldBanVoice(connection, receiverConnection)) {
+                    api.sendLocationalSoundPacketTo(receiverConnection, event.getPacket()
+                        .locationalSoundPacketBuilder()
+                        .position(api.createPosition(receiver.getX(), receiver.getY(), receiver.getZ()))
+                        .distance((float) api.getVoiceChatDistance())
+                        .build());
+                  }
+                }
               }
               if (gameWorldComponent.isRole(player, ModRoles.XIAOYE)) {
                 event.cancel();

@@ -16,12 +16,12 @@
 package io.wifi.starrailexpress.content.item;
 
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
-import io.wifi.starrailexpress.client.SREClient;
 import io.wifi.starrailexpress.game.GameUtils;
 import io.wifi.starrailexpress.network.original.NunchuckHitPayload;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResultHolder;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.item.Item;
@@ -30,6 +30,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import org.agmas.noellesroles.content.entity.PuppeteerBodyEntity;
 
 public class NunchuckItem extends Item {
     public NunchuckItem(Properties settings) {
@@ -44,20 +45,7 @@ public class NunchuckItem extends Item {
         // 左键和Shift+左键在 PlayerEntityMixin.attack 中处理
 
         if (world.isClientSide) {
-            final var gameComponent = SREClient.gameComponent;
-            if (gameComponent != null) {
-                final var role = gameComponent.getRole(user);
-                if (role != null && !role.onUseGun(user)) {
-                    return InteractionResultHolder.fail(stack);
-                }
-            }
-
-            HitResult hit = ProjectileUtil.getHitResultOnViewVector(user,
-                    entity -> (entity instanceof Player player && GameUtils.isPlayerAliveAndSurvival(player))
-                            || (entity instanceof io.wifi.starrailexpress.traindummy.TrainDummyEntity dummy
-                                    && dummy.canReceiveHits())
-                            || org.agmas.noellesroles.game.command_block.CommandBlockCracks.isCrack(entity),
-                    4.0F);
+            HitResult hit = findTarget(user);
             int targetId = hit instanceof EntityHitResult entityHit ? entityHit.getEntity().getId() : -1;
             if (targetId >= 0) {
                 int direction = user.isShiftKeyDown() ? 3 : 0;
@@ -73,6 +61,17 @@ public class NunchuckItem extends Item {
         }
 
         return InteractionResultHolder.consume(stack);
+    }
+
+    public static HitResult findTarget(Player user) {
+        return ProjectileUtil.getHitResultOnViewVector(user, entity -> canHitLivingTarget(entity)
+                || org.agmas.noellesroles.game.command_block.CommandBlockCracks.isCrack(entity), 4.0F);
+    }
+
+    public static boolean canHitLivingTarget(Entity entity) {
+        return entity instanceof Player player && GameUtils.isPlayerAliveAndSurvival(player)
+                || entity instanceof io.wifi.starrailexpress.traindummy.TrainDummyEntity dummy && dummy.canReceiveHits()
+                || PuppeteerBodyEntity.isActiveHalicDecoy(entity);
     }
 
     @SuppressWarnings("unused")

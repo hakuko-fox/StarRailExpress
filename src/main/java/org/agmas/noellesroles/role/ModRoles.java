@@ -1980,8 +1980,6 @@ public class ModRoles {
 
     static {
         LUNA.addOccupationRoleOnce(YORU);
-        YORU.addOccupationRoleOnce(LUNA);
-
     }
 
 

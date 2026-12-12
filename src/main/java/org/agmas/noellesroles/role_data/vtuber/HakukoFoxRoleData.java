@@ -139,7 +139,7 @@ public class HakukoFoxRoleData extends SimpleRoleData {
     }
 
     public boolean useFreezeSkill(ServerPlayer sp, RoleSkillContext ctx) {
-        if (!GameUtils.isPlayerAliveAndSurvival(sp)) return false;
+        if (cultivating || !GameUtils.isPlayerAliveAndSurvival(sp)) return false;
 
         int cost = 50;
         int balance = MoneyUtils.getBalance(sp);

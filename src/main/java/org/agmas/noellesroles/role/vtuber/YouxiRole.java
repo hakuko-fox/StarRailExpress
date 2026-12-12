@@ -225,6 +225,11 @@ public class YouxiRole extends NormalRole {
         }
 
         @Override
+        public boolean canFitInsideContainerItems() {
+            return false;
+        }
+
+        @Override
         public void inventoryTick(ItemStack stack, Level level, Entity entity, int slot, boolean selected) {
             if (level instanceof ServerLevel serverLevel && activeOwner(serverLevel, stack) == null) {
                 stack.setCount(0);

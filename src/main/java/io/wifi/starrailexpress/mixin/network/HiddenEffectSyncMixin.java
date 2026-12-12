@@ -15,17 +15,20 @@
 
 package io.wifi.starrailexpress.mixin.network;
 
+import io.wifi.starrailexpress.network.traffic.HiddenEffectThrottle;
 import io.wifi.starrailexpress.network.traffic.TrafficOptimization;
+import net.minecraft.Util;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;
+import net.minecraft.network.protocol.game.ClientboundRemoveMobEffectPacket;
 import net.minecraft.network.protocol.game.ClientboundUpdateMobEffectPacket;
 import net.minecraft.server.network.ServerCommonPacketListenerImpl;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 「隐藏药水效果」跨玩家广播的统一节流。
@@ -54,32 +57,25 @@ import java.util.concurrent.ConcurrentHashMap;
 @Mixin(ServerCommonPacketListenerImpl.class)
 public abstract class HiddenEffectSyncMixin {
 
-    /** (实体 id, 效果 id) → 上次放行续期包的时间戳（毫秒）。 */
-    private static final Map<Long, Long> LAST_SYNC = new ConcurrentHashMap<>();
+    @Unique
+    private final HiddenEffectThrottle sre$hiddenEffects = new HiddenEffectThrottle();
 
     @Inject(method = "send(Lnet/minecraft/network/protocol/Packet;)V", at = @At("HEAD"), cancellable = true, require = 0)
     private void tmm$throttleHiddenEffectSync(Packet<?> packet, CallbackInfo ci) {
+        if (packet instanceof ClientboundRemoveMobEffectPacket removed) {
+            sre$hiddenEffects.remove(removed.entityId(), BuiltInRegistries.MOB_EFFECT.getId(removed.effect().value()));
+            return;
+        }
+        if (packet instanceof ClientboundRemoveEntitiesPacket removed) {
+            for (int entityId : removed.getEntityIds()) sre$hiddenEffects.forgetEntity(entityId);
+            return;
+        }
         int interval = TrafficOptimization.effectSyncIntervalTicks();
-        if (interval <= 0) {
-            return;
-        }
-        if (!(packet instanceof ClientboundUpdateMobEffectPacket update)) {
-            return;
-        }
-        // 只节流「隐藏的」信息载体效果：不显示图标的那些。
-        if (update.isEffectVisible()) {
-            return;
-        }
-        int effectHash = update.getEffect().unwrapKey()
-                .map(key -> key.registryKey().hashCode())
-                .orElse(update.getEffect().value().hashCode());
-        long key = ((long) update.getEntityId() << 32) | (effectHash & 0xFFFFFFFFL);
-        long now = System.currentTimeMillis();
-        Long last = LAST_SYNC.get(key);
-        if (last != null && now - last < interval * 50L) {
+        if (interval > 0 && packet instanceof ClientboundUpdateMobEffectPacket update
+                && !update.isEffectVisible() && !update.effectShowsIcon()
+                && !sre$hiddenEffects.allow(update.getEntityId(), BuiltInRegistries.MOB_EFFECT.getId(update.getEffect().value()),
+                        update.getEffectAmplifier(), Util.getMillis(), interval, update.getEffectDurationTicks())) {
             ci.cancel();
-            return;
         }
-        LAST_SYNC.put(key, now);
     }
 }

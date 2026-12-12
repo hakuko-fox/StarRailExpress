@@ -46,6 +46,8 @@ public final class BackpackState {
     public String pendingRoleId = "";
     /** 已啟用但尚未結算的陣營卡；與 pendingRoleId 互斥。 */
     public FactionCardType pendingFactionCard = FactionCardType.NONE;
+    /** Exact target of a custom faction card. Empty for faction-only cards and regular role choices. */
+    public String pendingCustomRoleId = "";
     /** Cooldown timestamp to restore if the pending card is refunded. */
     public long pendingFactionCardPreviousUsedAt;
     public int pendingFactionCardTargetRoleType;
@@ -118,6 +120,9 @@ public final class BackpackState {
         if (!pendingRoleId.isBlank()) {
             pendingFactionCard = FactionCardType.NONE;
         }
+        if (pendingFactionCard != FactionCardType.CUSTOM || pendingCustomRoleId == null) {
+            pendingCustomRoleId = "";
+        }
         pendingFactionCardPreviousUsedAt = pendingFactionCard == FactionCardType.NONE
                 ? 0L : Math.max(0L, pendingFactionCardPreviousUsedAt);
         cardLastUsedAt = positiveValuesByFaction(cardLastUsedAt);
@@ -151,6 +156,15 @@ public final class BackpackState {
         return type != null && reserveFactionCard(type, type.getTypeRoleId(), now);
     }
 
+    boolean reserveCustomRole(String roleId, int roleType, long now) {
+        if (roleId == null || roleId.isBlank() || !pendingRoleId.isBlank()
+                || !reserveFactionCard(FactionCardType.CUSTOM, roleType, now)) {
+            return false;
+        }
+        pendingCustomRoleId = roleId;
+        return true;
+    }
+
     boolean reserveFactionCard(FactionCardType type, int targetRoleType, long now) {
         int count = cards.getOrDefault(type, 0);
         if (targetRoleType <= 0 || type == FactionCardType.NONE || pendingFactionCard != FactionCardType.NONE || count < 1) {
@@ -158,6 +172,7 @@ public final class BackpackState {
         }
         pendingFactionCardPreviousUsedAt = lastUsedAt(type);
         pendingFactionCard = type;
+        pendingCustomRoleId = "";
         pendingFactionCardTargetRoleType = targetRoleType;
         cards.put(type, count - 1);
         markUsed(type, now);
@@ -180,6 +195,7 @@ public final class BackpackState {
 
     public void consumeFactionCard() {
         pendingFactionCard = FactionCardType.NONE;
+        pendingCustomRoleId = "";
         pendingFactionCardPreviousUsedAt = 0L;
         pendingFactionCardTargetRoleType = 0;
     }
@@ -199,6 +215,7 @@ public final class BackpackState {
         this.factionCardDebts = other.factionCardDebts;
         this.pendingRoleId = other.pendingRoleId;
         this.pendingFactionCard = other.pendingFactionCard;
+        this.pendingCustomRoleId = other.pendingCustomRoleId;
         this.pendingFactionCardPreviousUsedAt = other.pendingFactionCardPreviousUsedAt;
         this.pendingFactionCardTargetRoleType = other.pendingFactionCardTargetRoleType;
         this.purchasedSkins = other.purchasedSkins == null

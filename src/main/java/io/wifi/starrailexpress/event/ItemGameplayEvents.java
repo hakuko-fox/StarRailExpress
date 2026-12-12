@@ -146,6 +146,17 @@ public final class ItemGameplayEvents {
                 return false;
             });
 
+    /** Called on the server with the individual serving, immediately before it is handed to the player. */
+    public static final Event<TrayServing> TRAY_SERVING = EventFactory.createArrayBacked(
+            TrayServing.class, listeners -> (level, pos, serving) -> {
+                for (TrayServing listener : listeners) listener.prepare(level, pos, serving);
+            });
+
+    @FunctionalInterface
+    public interface TrayServing {
+        void prepare(Level level, BlockPos pos, ItemStack serving);
+    }
+
     /** 服务端刀击即将写入冷却，原参数已求值；未进入冷却分支时不触发。 */
     public static final Event<KnifeCooldown> BEFORE_KNIFE_COOLDOWN = EventFactory.createArrayBacked(
             KnifeCooldown.class, listeners -> (player, targetId) -> {

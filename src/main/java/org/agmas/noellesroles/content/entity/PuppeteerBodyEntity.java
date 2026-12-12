@@ -94,6 +94,10 @@ public class PuppeteerBodyEntity extends LivingEntity {
         return this.entityData.get(HALIC_DECOY);
     }
 
+    public static boolean isActiveHalicDecoy(net.minecraft.world.entity.Entity entity) {
+        return entity instanceof PuppeteerBodyEntity body && !body.isRemoved() && body.isHalicDecoy();
+    }
+
     public void setHalicDecoy(boolean halicDecoy) {
         this.entityData.set(HALIC_DECOY, halicDecoy);
         if (halicDecoy && !ownerName.isBlank()) {
@@ -537,7 +541,6 @@ public class PuppeteerBodyEntity extends LivingEntity {
     }
 
     private static void punishHalicDecoyAttacker(ServerPlayer attacker) {
-        org.agmas.noellesroles.role.vtuber.VtuberWeaponCooldowns.hitDecoy(attacker);
         attacker.addEffect(new MobEffectInstance(ModEffects.HALIC_DECOY_SLOW, 3 * 20, 0, false, false, true));
     }
 

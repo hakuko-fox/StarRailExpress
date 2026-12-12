@@ -22,6 +22,8 @@ import org.agmas.harpymodloader.Harpymodloader;
 import org.agmas.harpymodloader.SREDisableManager;
 import org.agmas.harpymodloader.WeightedUtil;
 import org.agmas.harpymodloader.config.HarpyModLoaderConfig;
+import org.agmas.noellesroles.role.vtuber.LunaRole;
+import org.agmas.noellesroles.role.vtuber.YoruRole;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -46,7 +48,7 @@ public class RoleAssignmentPool {
     private Set<SRERole> drawnRoles;
     public boolean ignoreeRoleOccupiedCount = false;
 
-    private RoleAssignmentPool(String poolName, WeightedUtil<SRERole> roleWeights,
+    RoleAssignmentPool(String poolName, WeightedUtil<SRERole> roleWeights,
             Map<ResourceLocation, Integer> roleCountMap,
             boolean allowUnlimitedRepeats) {
         this.poolName = poolName;
@@ -98,7 +100,9 @@ public class RoleAssignmentPool {
                 return true;
             }
             // 统一API处理
-            return SREDisableManager.isRoleDisabled(role);
+            SRERole yoru = LunaRole.yoruCompanion(role);
+            return SREDisableManager.isRoleDisabled(role) || (yoru != null && SREDisableManager.isRoleDisabled(yoru))
+                    || (role instanceof YoruRole && role.occupationedRoles.stream().anyMatch(LunaRole.class::isInstance));
         });
 
         // 构建权重映射
@@ -238,9 +242,20 @@ public class RoleAssignmentPool {
         for (int i = 0; i < needCount; i++) {
             for (int j = 0; j < maxTrial; j++) {
                 int remainingSlots = needCount - i;
-                SRERole role = selectRole(drawnRoles == null || ignoreeRoleOccupiedCount ? condition
-                        : condition.and(candidate -> candidate.getOccupiedRoleCount() <= remainingSlots));
+                // Luna and Yoru consume two physical civilian seats, even in pools that
+                // otherwise ignore occupied-role counts. Never borrow a different faction's seat.
+                Predicate<SRERole> eligible = remainingSlots >= 2 ? condition
+                        : condition.and(candidate -> LunaRole.yoruCompanion(candidate) == null);
+                SRERole role = selectRole(drawnRoles == null || ignoreeRoleOccupiedCount ? eligible
+                        : eligible.and(candidate -> candidate.getOccupiedRoleCount() <= remainingSlots));
                 if (role != null) {
+                    SRERole companion = LunaRole.yoruCompanion(role);
+                    if (companion != null) {
+                        selected.add(role);
+                        selected.add(companion);
+                        i++;
+                        break;
+                    }
                     int roleOccupiedCount = role.getOccupiedRoleCount();
                     // 额外逻辑：occupiedRoleCount <= 0 表示不占用角色槽位（如迷失杀手）
                     // 选中此角色但 needCount 不变，使其不占用正常杀手名额

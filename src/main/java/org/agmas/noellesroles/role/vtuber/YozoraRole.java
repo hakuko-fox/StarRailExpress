@@ -62,30 +62,26 @@ public class YozoraRole extends NormalRole {
         }
     }
 
+    public static boolean isWhiteCat(Player player) {
+        return RoleData.test(VtuberRoleData.class, player, data -> data.getDisguise() == VtuberRoleData.YOZORA_CAT);
+    }
+
     public static void registerEvents() {
         OnPlayerDeath.EVENT.register((victim, deathReason) -> {
-                    if (!(victim.level() instanceof net.minecraft.server.level.ServerLevel serverLevel))
-                        return;
-                    var game = SREGameWorldComponent.KEY.get(serverLevel);
-                    for (ServerPlayer observer : serverLevel.players()) {
-                        if (!GameUtils.isPlayerAliveAndSurvival(observer)
-                            || !game.isRole(observer, ModRoles.YOZORA)
-                        || RoleData.getNullable(VtuberRoleData.class, observer) == null
-                        || RoleData.getNullable(VtuberRoleData.class, observer)
-                        .getDisguise()
-                        != VtuberRoleData.YOZORA_CAT)
-                        continue;
-                        int notices = ++RoleData.getNullable(VtuberRoleData.class, observer).yozoraDeathNotices;
-                        observer.playNotifySound(net.minecraft.sounds.SoundEvents.NOTE_BLOCK_PLING.value(),
-                        net.minecraft.sounds.SoundSource.PLAYERS, 1.0F, 1.2F);
-                        observer.displayClientMessage(Component.translatable("message.noellesroles.yozora.death_notice",
+            if (!(victim.level() instanceof net.minecraft.server.level.ServerLevel level)) return;
+            var game = SREGameWorldComponent.KEY.get(level);
+            for (ServerPlayer observer : level.players()) {
+                if (observer == victim || !GameUtils.isPlayerAliveAndSurvival(observer)
+                        || !game.isRole(observer, ModRoles.YOZORA) || !isWhiteCat(observer)) continue;
+                int notices = ++RoleData.getNullable(VtuberRoleData.class, observer).yozoraDeathNotices;
+                observer.playNotifySound(SoundEvents.NOTE_BLOCK_PLING.value(), SoundSource.PLAYERS, 1.0F, 1.2F);
+                observer.displayClientMessage(Component.translatable("message.noellesroles.yozora.death_notice",
                         Math.max(0, 9 - notices)), true);
-                        if (notices >= 9 && GameUtils.isPlayerAliveAndSurvival(observer)) {
-                            GameUtils.killPlayer(observer, true, null,
-                            Noellesroles.id("yozora_nine_lives"));
-                        }
-                    }
-                });
+                if (notices == 9) {
+                    GameUtils.forceKillPlayer(observer, true, null, Noellesroles.id("yozora_nine_lives"));
+                }
+            }
+        });
     }
 
     public static boolean toggleYozoraCat(RoleSkillContext context) {

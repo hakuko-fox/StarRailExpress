@@ -56,7 +56,9 @@ public class YuyueRole extends NormalRole {
 
     public static InteractionResult attachNote(ItemStack stack, Player player, LivingEntity target,
             java.util.function.Function<Level, NoteEntity> factory) {
-        if (!player.isAlive() || player.isSpectator() || !target.isAlive() || target.level() != player.level()) {
+        if (!(target instanceof Player recipient)) return InteractionResult.PASS;
+        if (!player.isAlive() || player.isSpectator() || !recipient.isAlive() || recipient == player
+                || recipient.level() != player.level() || !GameUtils.isPlayerAliveAndSurvival(recipient)) {
             return InteractionResult.FAIL;
         }
         SREPlayerNoteComponent component = SREPlayerNoteComponent.KEY.get(player);

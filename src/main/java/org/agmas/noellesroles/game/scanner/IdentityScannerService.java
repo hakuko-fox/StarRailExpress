@@ -31,6 +31,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.EntityHitResult;
 import org.agmas.noellesroles.content.block_entity.IdentityScannerBlockEntity;
 import org.agmas.noellesroles.content.entity.DoomedSinnerBodyEntity;
+import org.agmas.noellesroles.game.roles.vtuber.FoxCorpsePrivacy;
 import org.agmas.noellesroles.init.ModEffects;
 import org.agmas.noellesroles.init.ModItems;
 import org.agmas.noellesroles.packet.IdentityScannerStateS2CPacket;
@@ -53,6 +54,13 @@ public final class IdentityScannerService {
     private static IdentityScannerLedger ledger(Level level) {
         return LEDGERS.computeIfAbsent(level.dimension(), key -> new IdentityScannerLedger());
     }
+
+    /** A newly created copy of a dead player's body must preserve the original death's disclosure. */
+    public static boolean lastDeathConcealed(ServerPlayer player) {
+        var round = LEDGERS.get(player.level().dimension());
+        var death = round == null ? null : round.death(player.getUUID());
+        return death != null && death.roleId().isEmpty();
+    }
     private static long now(Level level) { return GameUtils.getTicksFromGameStart(level); }
     private static boolean running(Player player) { return SREGameWorldComponent.KEY.get(player.level()).isRunning(); }
     private static boolean canOperate(ServerPlayer player) {
@@ -63,10 +71,11 @@ public final class IdentityScannerService {
         ServerPlayer owner = level.getServer().getPlayerList().getPlayer(uuid);
         return owner == null || !GameUtils.isPlayerAliveAndSurvival(owner);
     }
-    private static IdentityScannerLedger.Identity identity(Player victim, SRERole role) {
+    private static IdentityScannerLedger.Identity identity(Player victim, SRERole role, boolean hidden) {
         String name = victim.getGameProfile().getName();
-        return new IdentityScannerLedger.Identity(victim.getUUID(), name.substring(0, Math.min(64, name.length())),
-                role.identifier().toString(), role.color());
+        name = name.substring(0, Math.min(64, name.length()));
+        return hidden ? IdentityScannerLedger.Identity.concealed(victim.getUUID(), name)
+                : new IdentityScannerLedger.Identity(victim.getUUID(), name, role.identifier().toString(), role.color());
     }
     public static void registerEvents() {
         if (registered) return;
@@ -78,9 +87,10 @@ public final class IdentityScannerService {
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> VIEWERS.remove(handler.player.getUUID()));
         OnPlayerDeathWithBody.EVENT.register((victim, killer, reason, body) -> {
             if (!running(victim) || body == null) return;
-            SRERole role = TMMRoles.getRole(PlayerBodyEntityComponent.KEY.get(body).playerRole);
+            var corpse = body.getComponent();
+            SRERole role = TMMRoles.getRole(corpse.playerRole);
             if (role != null) {
-                ledger(victim.level()).recordDeath(identity(victim, role));
+                ledger(victim.level()).recordDeath(identity(victim, role, corpse.isFoxHidden()));
                 BODY_SNAPSHOTS.add(victim.getUUID());
             }
         });
@@ -90,7 +100,7 @@ public final class IdentityScannerService {
             // 每次真实死亡都更新快照；有尸体时优先使用其死亡职业。
             if (!BODY_SNAPSHOTS.remove(victim.getUUID())) {
                 SRERole role = SREGameWorldComponent.KEY.get(level).getRole(victim);
-                if (role != null) ledger(level).recordDeath(identity(victim, role));
+                if (role != null) ledger(level).recordDeath(identity(victim, role, FoxCorpsePrivacy.applies(role, killer)));
             }
         });
         UseEntityCallback.EVENT.register((player, level, hand, entity, hit) -> {
@@ -181,7 +191,8 @@ public final class IdentityScannerService {
         SRENetworkMessageUtils.sendSubtitle(player,
                 Component.translatable("message.noellesroles.identity_scanner.result_target", Component.literal(name)));
         SRENetworkMessageUtils.sendTitle(player,
-                Component.translatable("announcement.star.role." + role.identifier().getPath()).withColor(role.color()));
+                component.isFoxHidden() ? FoxCorpsePrivacy.hiddenText()
+                        : Component.translatable("announcement.star.role." + role.identifier().getPath()).withColor(role.color()));
         ledger.portableScanned(player.getUUID(), now(player.level()));
         player.getCooldowns().addCooldown(ModItems.PORTABLE_IDENTITY_SCANNER, 120 * 20);
     }

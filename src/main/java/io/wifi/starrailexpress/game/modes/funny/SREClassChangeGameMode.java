@@ -424,7 +424,7 @@ public class SREClassChangeGameMode extends SREMurderGameMode {
         // --- 分配新修饰符 ---
         int modifierRoleCount = (int) ((float) transformablePlayers.size()
                 * HarpyModLoaderConfig.HANDLER.instance().modifierMultiplier);
-        assignModifiers(modifierRoleCount, serverWorld, gameWorldComponent, transformablePlayers);
+        assignModifiers(modifierRoleCount, serverWorld, gameWorldComponent, transformablePlayers, false);
 
         // --- 同步修饰符 ---
         worldModifierComponent.sync();

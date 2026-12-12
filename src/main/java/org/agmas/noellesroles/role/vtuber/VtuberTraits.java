@@ -11,26 +11,37 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.player.Player;
+import org.agmas.noellesroles.Noellesroles;
+import org.agmas.noellesroles.game.roles.vtuber.VtuberV21Rules;
 import org.agmas.noellesroles.init.ModEffects;
 import org.agmas.noellesroles.utils.MoneyUtils;
 
 /** v2.1 共同种族被动，只有列出的角色会应用。 */
 public final class VtuberTraits {
-    private static final Set<String> CATS = Set.of("xianmiao", "mochen", "meowlen", "yozora", "yoru", "ziyuan");
     private static final Set<String> FOXES = Set.of("amimi", "fu_tai", "yuyue", "blood_fox", "hakukofox");
     private static final Set<String> DEMONS = Set.of("xiaoye", "tinalis", "ayers");
     private static final Set<String> ELVES = Set.of("youjin", "kamikiri_ice", "youxi");
     private VtuberTraits() {}
     private static String role(Player player) {
-        SRERole role = SREGameWorldComponent.KEY.get(player.level()).getRole(player);
-        return role == null ? "" : role.identifier().getPath();
+        return roleId(SREGameWorldComponent.KEY.get(player.level()).getRole(player));
+    }
+    private static String roleId(SRERole role) {
+        return role != null && Noellesroles.MOD_ID.equals(role.identifier().getNamespace())
+                ? role.identifier().getPath() : "";
     }
     public static boolean isDemon(Player player) { return DEMONS.contains(role(player)); }
     public static boolean isFox(SRERole role) { return role != null && FOXES.contains(role.identifier().getPath()); }
+    public static float movementMultiplier(Player player) {
+        return VtuberV21Rules.movementMultiplier(role(player), player.isSprinting(),
+                player.hasEffect(ModEffects.GABING_SLOW), player.hasEffect(ModEffects.HALIC_DECOY_SLOW));
+    }
+    public static int taskReward(SRERole role, int base) {
+        return VtuberV21Rules.taskReward(roleId(role), base);
+    }
     public static void tick(ServerPlayer player) {
         if (player.tickCount % 5 != 0) return;
         String id = role(player);
-        if (CATS.contains(id)) effect(player, ModEffects.FOOTSTEP_VANISH);
+        if (VtuberV21Rules.isCat(id)) effect(player, ModEffects.FOOTSTEP_VANISH);
         if (ELVES.contains(id)) effect(player, ModEffects.FAIRYLAND_FILTER);
         if (id.equals("halic")) effect(player, ModEffects.VOICE_ROBOT);
         if (id.equals("baiyu") || id.equals("laozhang")) {

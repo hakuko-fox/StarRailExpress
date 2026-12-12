@@ -21,7 +21,7 @@
   "commands.forcerole.success.clear": "已清除強制賦予給 %s 的乘客身份",
   "commands.forcerole.query": "玩家 %s 被強制賦予身份 %s",
   "commands.forcerole.query.none": "玩家 %s 還沒有被強制賦予乘客身份",
-  "commands.forcemodifier.success": "已強制賦予修飾符 %s 給玩家 %s",
+  "commands.forcemodifier.success": "已預約將修飾符 %s 分配給玩家 %s。若該局禁用此修飾符，將不會發放。",
   "commands.forcemodifier.success.clear": "已清除強制賦予給 %s 的修飾符",
   "commands.forcemodifier.remove": "已刪除強制賦予給 %s 的修飾符 %s",
   "commands.forcemodifier.query": "玩家 %s 被強制賦予的修飾符：%s",

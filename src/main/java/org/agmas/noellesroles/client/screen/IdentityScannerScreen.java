@@ -2,6 +2,7 @@ package org.agmas.noellesroles.client.screen;
 
 import java.util.List;
 import org.agmas.noellesroles.client.IdentityScannerClient;
+import org.agmas.noellesroles.game.roles.vtuber.FoxCorpsePrivacy;
 import org.agmas.noellesroles.packet.IdentityScannerRequestC2SPacket;
 import org.agmas.noellesroles.packet.IdentityScannerStateS2CPacket;
 import org.agmas.noellesroles.packet.IdentityScannerStateS2CPacket.Entry;
@@ -161,7 +162,8 @@ public final class IdentityScannerScreen extends Screen {
         for (int i = start; i < end; i++) {
             Entry entry = history.get(i);
             ResourceLocation roleId = ResourceLocation.tryParse(entry.roleId());
-            Component role = Component.translatable("announcement.star.role."
+            Component role = entry.roleId().isEmpty() ? FoxCorpsePrivacy.hiddenText()
+                    : Component.translatable("announcement.star.role."
                     + (roleId == null ? "unassigned" : roleId.getPath()))
                     .withStyle(style -> style.withColor(entry.color() & 0xFFFFFF));
             Component line = Component.literal("> " + entry.name() + "  ").append(role);

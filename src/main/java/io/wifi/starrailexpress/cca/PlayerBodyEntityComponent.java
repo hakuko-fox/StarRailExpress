@@ -26,6 +26,8 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import org.agmas.noellesroles.game.roles.vtuber.FoxCorpsePrivacy;
+import org.agmas.noellesroles.init.ModEffects;
 import org.jetbrains.annotations.NotNull;
 import org.ladysnake.cca.api.v3.component.ComponentKey;
 import org.ladysnake.cca.api.v3.component.ComponentRegistry;
@@ -52,6 +54,7 @@ public class PlayerBodyEntityComponent implements RoleComponent, ServerTickingCo
     private UUID killer;
     private UUID conspiratorEvidence;
     private String deathReason = "";
+    private boolean syncedFoxHidden;
     // 容器大小54（6行），支持DAY_NIGHT_FIGHT模式，仅允许0-53槽放置物品
     private final PlayerBodyEntityContainer corpseInventory = new PlayerBodyEntityContainer(54);
 
@@ -82,6 +85,11 @@ public class PlayerBodyEntityComponent implements RoleComponent, ServerTickingCo
 
     public String getOwnerName() {
         return ownerName;
+    }
+
+    public boolean isFoxHidden() {
+        return playerBodyEntity.level().isClientSide
+                ? syncedFoxHidden : playerBodyEntity.hasEffect(ModEffects.FOX_BODY_HIDDEN);
     }
 
     // ---------- Killer / DeathReason 带同步控制的 setter ----------
@@ -264,8 +272,7 @@ public class PlayerBodyEntityComponent implements RoleComponent, ServerTickingCo
         // 同步基本数据，不包含物品（打开容器时由菜单自动同步物品）
         if (ownerName != null)
             tag.putString("oname", ownerName);
-        if (playerRole != null)
-            tag.putString("playerRole", playerRole.toString());
+        FoxCorpsePrivacy.writeForTracking(tag, isFoxHidden(), playerRole, deathReason);
         tag.putBoolean("vultured", vultured);
         tag.putBoolean("isFakeBody", isFakeBody);
         tag.putBoolean("nonInteractable", nonInteractable);
@@ -275,8 +282,6 @@ public class PlayerBodyEntityComponent implements RoleComponent, ServerTickingCo
         if (conspiratorEvidence != null) {
             tag.putUUID("ConspiratorEvidence", conspiratorEvidence);
         }
-        if (deathReason != null)
-            tag.putString("DeathReason", deathReason);
         if (skinUuid != null) {
             tag.putUUID("skin", skinUuid);
         }
@@ -285,8 +290,13 @@ public class PlayerBodyEntityComponent implements RoleComponent, ServerTickingCo
     @Override
     public void readFromSyncNbt(CompoundTag tag, HolderLookup.Provider registryLookup) {
         this.ownerName = tag.contains("oname") ? tag.getString("oname") : "";
-        if (tag.contains("playerRole"))
+        this.syncedFoxHidden = tag.getBoolean("FoxHidden");
+        if (syncedFoxHidden) {
+            this.playerRole = TMMRoles.DISCOVERY_CIVILIAN.identifier();
+            this.deathReason = "";
+        } else if (tag.contains("playerRole")) {
             this.playerRole = ResourceLocation.tryParse(tag.getString("playerRole"));
+        }
         if (this.playerRole == null)
             this.playerRole = TMMRoles.DISCOVERY_CIVILIAN.identifier();
         this.vultured = tag.contains("vultured") && tag.getBoolean("vultured");
@@ -305,7 +315,7 @@ public class PlayerBodyEntityComponent implements RoleComponent, ServerTickingCo
         } else {
             conspiratorEvidence = null;
         }
-        if (tag.contains("DeathReason"))
+        if (!syncedFoxHidden && tag.contains("DeathReason"))
             deathReason = tag.getString("DeathReason");
     }
 

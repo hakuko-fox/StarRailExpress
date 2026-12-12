@@ -1,24 +1,37 @@
 package org.agmas.noellesroles.role.vtuber;
 
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
-import java.util.WeakHashMap;
-import java.util.Map;
+import java.util.UUID;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.Item;
-import org.agmas.noellesroles.role.ModRoles;
+import org.agmas.noellesroles.game.roles.vtuber.VtuberV21Rules;
 
-/** 武器冷却的角色规则与分身命中标记。 */
+/** A decoy waives all weapon cooldowns written by that hit, including linked knife cooldowns. */
 public final class VtuberWeaponCooldowns {
-    private static final Map<ServerPlayer, Long> DECOY_HITS = new WeakHashMap<>();
+    private static final ThreadLocal<UUID> DECOY_ATTACKER = new ThreadLocal<>();
     private VtuberWeaponCooldowns() {}
-    public static void hitDecoy(ServerPlayer player) { DECOY_HITS.put(player, player.level().getGameTime()); }
+
+    public static void afterHit(UUID attacker, boolean decoy, Runnable cooldowns) {
+        UUID previous = DECOY_ATTACKER.get();
+        DECOY_ATTACKER.set(decoy ? attacker : null);
+        try {
+            cooldowns.run();
+        } finally {
+            if (previous == null) DECOY_ATTACKER.remove();
+            else DECOY_ATTACKER.set(previous);
+        }
+    }
+
+    static boolean hitDecoy(UUID attacker) {
+        return attacker.equals(DECOY_ATTACKER.get());
+    }
+
     public static int adjust(ServerPlayer player, Item item, int ticks) {
         if (!VtuberRoleSupport.isWeapon(item)) return ticks;
-        Long hitAt = DECOY_HITS.remove(player);
         var game = SREGameWorldComponent.KEY.get(player.level());
         var role = game.getRole(player);
-        return org.agmas.noellesroles.game.roles.vtuber.VtuberV21Rules.weaponCooldown(ticks,
+        return VtuberV21Rules.weaponCooldown(ticks,
                 game.isRunning() && role != null ? role.identifier().getPath() : "",
-                AyersRole.isEvil(player), hitAt != null && hitAt == player.level().getGameTime());
+                AyersRole.isEvil(player), hitDecoy(player.getUUID()));
     }
 }

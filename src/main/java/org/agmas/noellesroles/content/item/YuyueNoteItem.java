@@ -16,8 +16,8 @@ public class YuyueNoteItem extends NoteItem {
 
     @Override
     public InteractionResult interactLivingEntity(ItemStack stack, Player player, LivingEntity target,
-    InteractionHand hand) {
-if (player.isShiftKeyDown()) return super.interactLivingEntity(stack, player, target, hand);
-return YuyueRole.attachNote(stack, player, target, this::createNoteEntity);
+            InteractionHand hand) {
+        if (player.isShiftKeyDown()) return super.interactLivingEntity(stack, player, target, hand);
+        return YuyueRole.attachNote(stack, player, target, this::createNoteEntity);
     }
 }

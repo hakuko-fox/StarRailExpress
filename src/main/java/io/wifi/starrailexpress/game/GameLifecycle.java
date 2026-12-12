@@ -310,6 +310,7 @@ final class GameLifecycle {
         }
         serverCacheKillState.clear();
 
+        io.wifi.starrailexpress.backpack.BackpackManager.prepareCardTargets(serverWorld, readyPlayerList);
         GameInitializeEvent.EVENT.invoker().initializeGame(serverWorld, gameComponent, readyPlayerList);
         // 初始化房间等
         gameComponent.getGameMode().beforeInitializeGame(serverWorld, gameComponent, readyPlayerList);

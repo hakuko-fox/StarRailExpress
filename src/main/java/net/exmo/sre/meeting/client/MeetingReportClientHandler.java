@@ -23,6 +23,7 @@ import io.wifi.starrailexpress.client.SREClient;
 import io.wifi.starrailexpress.content.entity.PlayerBodyEntity;
 import io.wifi.starrailexpress.event.client.OnRenderRoleName;
 import org.agmas.noellesroles.utils.DisguisedBodyUtils;
+import org.agmas.noellesroles.game.modifier.UnstablePersonModifier;
 import io.wifi.utils.client.betterrender.FakeGuiGraphics;
 import net.exmo.sre.meeting.MeetingManager;
 import net.exmo.sre.meeting.network.MeetingCooldownS2CPayload;
@@ -179,7 +180,8 @@ public final class MeetingReportClientHandler {
 
     /** 地图启用会议 + 游戏运行中 + 当前无会议 + 本人非旁观。 */
     public static boolean canPromptBodyMeeting(Minecraft client) {
-        if (client.player == null || client.level == null || client.player.isSpectator()) {
+        if (client.player == null || client.level == null || client.player.isSpectator()
+                || UnstablePersonModifier.isShifted(client.player)) {
             return false;
         }
         if (SREClient.gameComponent == null || !SREClient.gameComponent.getGameMode().canHaveMeeting()) {

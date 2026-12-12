@@ -53,6 +53,7 @@ import static io.wifi.starrailexpress.index.TMMItems.*;
 
 public class ModItems {
     private static final java.util.Set<Item> ROLE_ITEMS = new java.util.HashSet<>();
+    private static final java.util.Set<Item> WEAPON_ITEMS = new java.util.HashSet<>();
     public static final ItemRegistrar registrar = new ItemRegistrar(Noellesroles.MOD_ID);
 
     public static final Item GHOST_ART_VEIL = register(new GhostArtItem(GhostArt.VEIL), "ghost_art_veil", TOOLS_GROUP);
@@ -1760,8 +1761,15 @@ public class ModItems {
         if (java.util.Arrays.asList(extraGroups).contains(ROLE_ITEMS_GROUP)) {
             ROLE_ITEMS.add(registeredItem);
         }
+        if (java.util.Arrays.asList(extraGroups).contains(WEAPONS_GROUP)) {
+            WEAPON_ITEMS.add(registeredItem);
+        }
 
         return registeredItem;
+    }
+
+    public static boolean isRegisteredWeapon(Item item) {
+        return WEAPON_ITEMS.contains(item);
     }
 
     public static boolean isRoleItem(net.minecraft.world.item.ItemStack stack) {

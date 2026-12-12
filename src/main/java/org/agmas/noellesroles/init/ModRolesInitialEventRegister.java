@@ -144,6 +144,7 @@ public class ModRolesInitialEventRegister {
 
     public static void register() {
 
+        org.agmas.noellesroles.role.vtuber.VtuberRoleSupport.registerWeaponRules();
         org.agmas.noellesroles.role.vtuber.YozoraRole.registerEvents();
         org.agmas.noellesroles.role.vtuber.ShenwuBingfengRole.registerEvents();
         org.agmas.noellesroles.role.vtuber.SeptemberOneRole.registerEvents();

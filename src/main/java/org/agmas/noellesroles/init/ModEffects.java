@@ -139,10 +139,9 @@ public class ModEffects {
      */
     public static final Holder<MobEffect> TRIPWIRE_SLOW = register("tripwire_slow",
             new SimpleMobEffect(MobEffectCategory.HARMFUL, 0xB41E14));
+    // 嘎冰及哈力克分身的减速由 PlayerEntityMixin 的对局移速计算统一处理。
     public static final Holder<MobEffect> GABING_SLOW = register("gabing_slow",
-            new SimpleMobEffect(MobEffectCategory.HARMFUL, 0x8FD6FF).addAttributeModifier(
-                    Attributes.MOVEMENT_SPEED, Noellesroles.id("effect.gabing_slow"),
-                    -0.87D, Operation.ADD_MULTIPLIED_TOTAL));
+            new SimpleMobEffect(MobEffectCategory.HARMFUL, 0x8FD6FF));
     public static final Holder<MobEffect> GABING_THAW = register("gabing_thaw",
             new SimpleMobEffect(MobEffectCategory.HARMFUL, 0x8FD6FF) {
                 @Override
@@ -860,6 +859,12 @@ public class ModEffects {
     public static final Holder<MobEffect> BLIND_VISION = register("blind_vision",
             new SimpleMobEffect(MobEffectCategory.HARMFUL, 0x111111));
 
+    public static final Holder<MobEffect> HALIC_DECOY_SLOW = register("halic_decoy_slow",
+            new SimpleMobEffect(MobEffectCategory.HARMFUL, 0x88BBFF));
+
+    public static final Holder<MobEffect> FOX_BODY_HIDDEN = register("fox_body_hidden",
+            new SimpleMobEffect(MobEffectCategory.NEUTRAL, 0xCCCCCC));
+
     /**
      * 耳聋
      * - 有害效果，深灰色
@@ -868,13 +873,6 @@ public class ModEffects {
      * {@code mixin/client/general/DeafnessSoundMixin}；语音拦截见
      * {@code NoellesrolesVoiceChatPlugin#shouldBanVoice}。
      */
-    public static final Holder<MobEffect> HALIC_DECOY_SLOW = register("halic_decoy_slow",
-            new SimpleMobEffect(MobEffectCategory.HARMFUL, 0x88BBFF).addAttributeModifier(
-                    Attributes.MOVEMENT_SPEED, Noellesroles.id("halic_decoy_slow"), -0.5D, Operation.ADD_MULTIPLIED_TOTAL));
-
-    public static final Holder<MobEffect> FOX_BODY_HIDDEN = register("fox_body_hidden",
-            new SimpleMobEffect(MobEffectCategory.NEUTRAL, 0xCCCCCC));
-
     public static final Holder<MobEffect> DEAFNESS = register("deafness",
             new SimpleMobEffect(MobEffectCategory.HARMFUL, 0x3A3A3A));
 
@@ -1092,13 +1090,10 @@ public class ModEffects {
     }
 
     public static float getStaminaCapacityMultiplier(LivingEntity entity) {
-        if (entity instanceof net.minecraft.world.entity.player.Player player
-                && org.agmas.noellesroles.role.vtuber.VtuberTraits.isDemon(player)) return 1.2F;
-        int amp = getAmplifier(entity, STAMINA_BOOST);
-        if (amp < 0) {
-            return 1f;
-        }
-        return 1f + 0.35f * (amp + 1);
+        boolean demon = entity instanceof net.minecraft.world.entity.player.Player player
+                && org.agmas.noellesroles.role.vtuber.VtuberTraits.isDemon(player);
+        return org.agmas.noellesroles.game.roles.vtuber.VtuberV21Rules.staminaMultiplier(
+                demon, getAmplifier(entity, STAMINA_BOOST));
     }
 
     public static float getStaminaRecoveryMultiplier(LivingEntity entity) {
@@ -1326,6 +1321,7 @@ public class ModEffects {
         EffectBroadcastSync.register(GUN_TARGET_IMMUNITY);
         EffectBroadcastSync.register(SKILL_TARGET_IMMUNITY);
         EffectBroadcastSync.register(NO_COLLIDE);
+        EffectBroadcastSync.register(UNSTABLE_SHIFT);
         EffectBroadcastSync.init();
         WraithDimensionEffectSync.init();
         AllowPlayerDeathWithKiller.EVENT.register((player, killer, deathReason) -> {

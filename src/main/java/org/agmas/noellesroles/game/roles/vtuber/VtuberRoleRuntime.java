@@ -8,13 +8,13 @@ import io.wifi.starrailexpress.content.block_entity.PlateTrayBlockEntity;
 import io.wifi.starrailexpress.content.entity.PlayerBodyEntity;
 import io.wifi.starrailexpress.event.AllowPlayerDeath;
 import io.wifi.starrailexpress.event.AllowPlayerDeathWithKiller;
+import io.wifi.starrailexpress.event.ItemGameplayEvents;
 import io.wifi.starrailexpress.event.OnGameEnd;
 import io.wifi.starrailexpress.event.OnGameTrueStarted;
 import io.wifi.starrailexpress.event.OnPlayerDeath;
 import io.wifi.starrailexpress.event.OnPlayerDeathWithKiller;
 import io.wifi.starrailexpress.game.GameUtils;
 import io.wifi.starrailexpress.index.SREDataComponentTypes;
-import io.wifi.starrailexpress.util.Scheduler;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -25,17 +25,17 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
-import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.InteractionResult;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import org.agmas.noellesroles.Noellesroles;
@@ -58,7 +58,21 @@ public final class VtuberRoleRuntime {
     private static final Set<UUID> SYMBIOSIS_GUARD = new HashSet<>();
     private static boolean registered;
 
-    private record ForcedMovement(UUID source, boolean toward, long expiresAt) {
+    record ForcedMovement(UUID source, ResourceKey<Level> dimension, boolean toward, long expiresAt) {
+        boolean active(long now, ResourceKey<Level> sourceDimension, ResourceKey<Level> targetDimension) {
+            return now < expiresAt && dimension.equals(sourceDimension) && dimension.equals(targetDimension);
+        }
+
+        Vec3 horizontalVelocity(Vec3 sourcePos, Vec3 targetPos, float sourceYaw) {
+            double dx = targetPos.x - sourcePos.x;
+            double dz = targetPos.z - sourcePos.z;
+            double distance = Math.hypot(dx, dz);
+            if (distance == 0.0D) {
+                return toward ? Vec3.ZERO : Vec3.directionFromRotation(0, sourceYaw).scale(0.23D);
+            }
+            double speed = toward ? -0.23D : 0.23D;
+            return new Vec3(dx / distance * speed, 0, dz / distance * speed);
+        }
     }
 
     private record PlayerSnapshot(long tick, Vec3 position, float yRot, float xRot, float health,
@@ -76,13 +90,6 @@ public final class VtuberRoleRuntime {
         ServerTickEvents.END_SERVER_TICK.register(VtuberRoleRuntime::serverTick);
         OnGameTrueStarted.EVENT.register(VtuberRoleRuntime::resetRound);
         OnGameEnd.EVENT.register((level, game) -> resetRound(level));
-        io.wifi.starrailexpress.event.OnPlayerDeathWithBody.EVENT.register((victim, killer, reason, body) -> {
-            var game = SREGameWorldComponent.KEY.get(victim.level());
-            if (org.agmas.noellesroles.role.vtuber.VtuberTraits.isFox(game.getRole(victim))
-                    || (killer != null && org.agmas.noellesroles.role.vtuber.VtuberTraits.isFox(game.getRole(killer)))) {
-                body.addEffect(new MobEffectInstance(ModEffects.FOX_BODY_HIDDEN, -1, 0, false, false, false));
-            }
-        });
         OnPlayerDeath.EVENT.register((victim, reason) -> handleDeath(victim));
         OnPlayerDeathWithKiller.EVENT.register((victim, killer, reason) -> {
             handleDeath(victim);
@@ -90,16 +97,11 @@ public final class VtuberRoleRuntime {
         });
         AllowPlayerDeath.EVENT.register((victim, reason) -> BloodFoxRole.allowAnimalFormDeath(victim));
         AllowPlayerDeathWithKiller.EVENT.register((victim, killer, reason) -> BloodFoxRole.allowAnimalFormDeath(victim));
-        UseBlockCallback.EVENT.register((player, level, hand, hit) -> {
-            if (!level.isClientSide() && player instanceof ServerPlayer serverPlayer
-                    && player.getMainHandItem().isEmpty()) {
-                GlobalPos trapPos = GlobalPos.of(level.dimension(), hit.getBlockPos());
-                UUID owner = FOOD_TRAPS.get(trapPos);
-                if (owner != null) {
-                    Scheduler.schedule(() -> tagTakenTrayItem(serverPlayer, trapPos, owner), 1);
-                }
+        ItemGameplayEvents.TRAY_SERVING.register((level, pos, serving) -> {
+            UUID owner = FOOD_TRAPS.remove(GlobalPos.of(level.dimension(), pos));
+            if (owner != null) {
+                serving.set(SREDataComponentTypes.OWNER, owner.toString());
             }
-            return InteractionResult.PASS;
         });
     }
 
@@ -147,7 +149,7 @@ public final class VtuberRoleRuntime {
             boolean wasDead = GameUtils.isPlayerEliminated(player);
             if (wasDead && !revive) continue;
             boolean freeze = !wasDead && freezeTargets.contains(player.getUUID());
-            restoreSnapshot(player, snapshot);
+            if (!restoreSnapshot(player, snapshot, wasDead)) continue;
             if (freeze && freezeTicks > 0) player.addEffect(new MobEffectInstance(ModEffects.MOVE_BANED, freezeTicks, 0, false, false, true));
             restored++;
         }
@@ -190,10 +192,10 @@ public final class VtuberRoleRuntime {
         }
         try {
             UUID ownerUuid = UUID.fromString(ownerText);
+            stack.remove(SREDataComponentTypes.OWNER);
             ServerPlayer owner = player.getServer().getPlayerList().getPlayer(ownerUuid);
             if (owner == null || !GameUtils.isPlayerAliveAndSurvival(owner)
-                    || (!SREGameWorldComponent.KEY.get(owner.level()).isRole(owner, ModRoles.YOUJIN)
-)) {
+                    || !SREGameWorldComponent.KEY.get(owner.level()).isRole(owner, ModRoles.YOUJIN)) {
                 return;
             }
             int duration = 20 * 5;
@@ -204,18 +206,6 @@ public final class VtuberRoleRuntime {
                     player.getDisplayName()), true);
         } catch (IllegalArgumentException ignored) {
         }
-    }
-
-    private static void tagTakenTrayItem(ServerPlayer player, GlobalPos trapPos, UUID owner) {
-        if (!FOOD_TRAPS.containsKey(trapPos)) {
-            return;
-        }
-        ItemStack stack = player.getMainHandItem();
-        if (stack.isEmpty() || !stack.getOrDefault(SREDataComponentTypes.TRAY_ITEM, false)) {
-            return;
-        }
-        stack.set(SREDataComponentTypes.OWNER, owner.toString());
-        FOOD_TRAPS.remove(trapPos);
     }
 
     public static void handleMenuSelection(ServerPlayer caster, UUID firstUuid, UUID secondUuid) {
@@ -239,7 +229,8 @@ public final class VtuberRoleRuntime {
         long expiresAt = caster.level().getGameTime() + ticks;
         for (ServerPlayer target : caster.serverLevel().players()) {
             if (target != caster && GameUtils.isPlayerAliveAndSurvival(target)) {
-                FORCED_MOVEMENTS.put(target.getUUID(), new ForcedMovement(caster.getUUID(), toward, expiresAt));
+                FORCED_MOVEMENTS.put(target.getUUID(), new ForcedMovement(caster.getUUID(),
+                        caster.level().dimension(), toward, expiresAt));
             }
         }
     }
@@ -249,11 +240,13 @@ public final class VtuberRoleRuntime {
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
             SREGameWorldComponent game = SREGameWorldComponent.KEY.get(player.level());
             if (!game.isRunning() || game.getRole(player) == null) {
+                FORCED_MOVEMENTS.remove(player.getUUID());
                 continue;
             }
             long now = player.level().getGameTime();
             captureSnapshot(player, now);
             if (!GameUtils.isPlayerAliveAndSurvival(player)) {
+                FORCED_MOVEMENTS.remove(player.getUUID());
                 continue;
             }
 
@@ -279,7 +272,7 @@ public final class VtuberRoleRuntime {
         }
         PlayerSnapshot snapshot = findSnapshot(player.getUUID(), player.level().getGameTime() - 20L * seconds);
         if (snapshot != null && snapshot.alive()) {
-            restoreSnapshot(player, snapshot);
+            restoreSnapshot(player, snapshot, false);
         }
     }
 
@@ -298,9 +291,10 @@ public final class VtuberRoleRuntime {
         return null;
     }
 
-    private static void restoreSnapshot(ServerPlayer player, PlayerSnapshot snapshot) {
-        if (snapshot.alive() && GameUtils.isPlayerEliminated(player)) {
+    private static boolean restoreSnapshot(ServerPlayer player, PlayerSnapshot snapshot, boolean wasDead) {
+        if (wasDead) {
             GameUtils.revivePlayer(player, snapshot.position().x, snapshot.position().y, snapshot.position().z);
+            if (GameUtils.isPlayerEliminated(player)) return false;
             var playArea = AreasWorldComponent.KEY.get(player.serverLevel()).getPlayArea().inflate(8.0D);
             for (PlayerBodyEntity body : player.serverLevel().getEntitiesOfClass(PlayerBodyEntity.class, playArea)) {
                 if (player.getUUID().equals(body.getPlayerUuid())) {
@@ -308,14 +302,12 @@ public final class VtuberRoleRuntime {
                 }
             }
         }
-        if (!snapshot.alive()) {
-            return;
-        }
         player.teleportTo(player.serverLevel(), snapshot.position().x, snapshot.position().y, snapshot.position().z,
                 Set.of(), snapshot.yRot(), snapshot.xRot());
         player.setHealth(Math.min(snapshot.health(), player.getMaxHealth()));
         // Transactions and role state are not rewound. Restoring inventory would duplicate
         // dropped/traded items; restoring effects alone would desync forms and their buffs.
+        return true;
     }
 
     private static void tickForcedMovement(MinecraftServer server, ServerPlayer player, long now) {
@@ -323,22 +315,14 @@ public final class VtuberRoleRuntime {
         if (movement == null) {
             return;
         }
-        if (now >= movement.expiresAt()) {
-            FORCED_MOVEMENTS.remove(player.getUUID());
-            return;
-        }
         ServerPlayer source = server.getPlayerList().getPlayer(movement.source());
-        if (source == null || !GameUtils.isPlayerAliveAndSurvival(source)) {
+        if (source == null || !movement.active(now, source.level().dimension(), player.level().dimension())
+                || !GameUtils.isPlayerAliveAndSurvival(source)) {
             FORCED_MOVEMENTS.remove(player.getUUID());
             return;
         }
-        Vec3 direction = source.position().subtract(player.position());
-        if (!movement.toward()) {
-            direction = direction.scale(-1.0D);
-        }
-        direction = new Vec3(direction.x, 0.0D, direction.z);
-        if (direction.lengthSqr() > 0.0001D) {
-            Vec3 velocity = direction.normalize().scale(0.23D);
+        Vec3 velocity = movement.horizontalVelocity(source.position(), player.position(), source.getYRot());
+        if (velocity.lengthSqr() > 0.0D) {
             player.setDeltaMovement(velocity.x, player.getDeltaMovement().y, velocity.z);
             player.hurtMarked = true;
         }
@@ -367,21 +351,20 @@ public final class VtuberRoleRuntime {
             data.setMarkedTargetName("");
         }
         if (game.isRole(dead, ModRoles.LUNA) || game.isRole(dead, ModRoles.YORU)) {
-            killSymbioticPair(dead, game);
+            killSymbioticPair(dead);
         }
     }
 
-    private static void killSymbioticPair(ServerPlayer dead, SREGameWorldComponent game) {
+    private static void killSymbioticPair(ServerPlayer dead) {
         if (!SYMBIOSIS_GUARD.add(dead.getUUID())) {
             return;
         }
         try {
-            var counterpartRole = game.isRole(dead, ModRoles.LUNA) ? ModRoles.YORU : ModRoles.LUNA;
-            dead.serverLevel().players().stream()
-                    .filter(player -> GameUtils.isPlayerAliveAndSurvival(player) && game.isRole(player, counterpartRole))
-                    .findFirst()
-                    .ifPresent(counterpart -> GameUtils.forceKillPlayer(counterpart, true, dead,
-                            Noellesroles.id("luna_yoru_symbiosis")));
+            ServerPlayer counterpart = org.agmas.noellesroles.role_data.vtuber.LunaYoruPairData.findPartner(dead);
+            if (counterpart != null && !SYMBIOSIS_GUARD.contains(counterpart.getUUID())
+                    && GameUtils.isPlayerAliveAndSurvival(counterpart)) {
+                GameUtils.forceKillPlayer(counterpart, true, dead, Noellesroles.id("luna_yoru_symbiosis"));
+            }
         } finally {
             SYMBIOSIS_GUARD.remove(dead.getUUID());
         }
@@ -393,6 +376,7 @@ public final class VtuberRoleRuntime {
         PLAYER_SNAPSHOTS.clear();
         FOOD_TRAPS.clear();
         SYMBIOSIS_GUARD.clear();
+        org.agmas.noellesroles.role_data.vtuber.LunaYoruPairData.resetRound(level);
         for (ServerPlayer player : level.getServer().getPlayerList().getPlayers()) {
             RoleData.getOptional(VtuberRoleData.class, player).ifPresent(data -> {
                 data.clear();

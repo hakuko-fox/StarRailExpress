@@ -16,6 +16,7 @@
 package org.agmas.noellesroles.init;
 
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
 import net.minecraft.core.Holder;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundRemoveMobEffectPacket;
@@ -101,12 +102,9 @@ public final class EffectBroadcastSync {
 
                 if (instance != null) {
                     had.add(effect.value());
-                    MobEffectInstance hidden = new MobEffectInstance(
-                            effect, SYNC_DURATION, instance.getAmplifier(), false, false, false);
-                    broadcastExcept(players, player,
-                            new ClientboundUpdateMobEffectPacket(player.getId(), hidden, false));
+                    broadcastUpdate(player, instance);
                 } else if (hadThis) {
-                    broadcastExcept(players, player,
+                    broadcastToTracking(player,
                             new ClientboundRemoveMobEffectPacket(player.getId(), effect));
                 }
             }
@@ -119,11 +117,30 @@ public final class EffectBroadcastSync {
         }
     }
 
-    private static void broadcastExcept(List<ServerPlayer> players, ServerPlayer except, Packet<?> packet) {
-        for (ServerPlayer receiver : players) {
-            if (receiver == except) {
-                continue;
-            }
+    /** Send a transition immediately. Periodic refreshes also cover new trackers and reconnects. */
+    public static void syncNow(ServerPlayer player, Holder<MobEffect> effect) {
+        MobEffectInstance current = player.getEffect(effect);
+        if (current == null) {
+            Set<MobEffect> previous = HAD_EFFECTS.get(player.getUUID());
+            if (previous != null) previous.remove(effect.value());
+            broadcastToTracking(player, new ClientboundRemoveMobEffectPacket(player.getId(), effect));
+        } else {
+            HAD_EFFECTS.computeIfAbsent(player.getUUID(), ignored -> new HashSet<>()).add(effect.value());
+            broadcastUpdate(player, current);
+        }
+    }
+
+    private static void broadcastUpdate(ServerPlayer player, MobEffectInstance instance) {
+        var effect = instance.getEffect();
+        int duration = effect.equals(ModEffects.UNSTABLE_SHIFT) && !instance.isInfiniteDuration()
+                ? Math.min(SYNC_DURATION, instance.getDuration()) : SYNC_DURATION;
+        MobEffectInstance hidden = new MobEffectInstance(effect, duration, instance.getAmplifier(), false, false, false);
+        broadcastToTracking(player, new ClientboundUpdateMobEffectPacket(player.getId(), hidden, false));
+    }
+
+    private static void broadcastToTracking(ServerPlayer player, Packet<?> packet) {
+        for (ServerPlayer receiver : PlayerLookup.tracking(player)) {
+            if (receiver == player) continue;
             receiver.connection.send(packet);
         }
     }

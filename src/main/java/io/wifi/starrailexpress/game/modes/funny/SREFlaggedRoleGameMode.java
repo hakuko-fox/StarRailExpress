@@ -18,6 +18,7 @@ import org.agmas.harpymodloader.Harpymodloader;
 import org.agmas.harpymodloader.SREDisableManager;
 import org.agmas.harpymodloader.RoleWeightedUtil;
 import org.agmas.harpymodloader.commands.RoleCountManager;
+import org.agmas.harpymodloader.config.HarpyModLoaderConfig;
 import org.agmas.harpymodloader.events.ModdedRoleAssigned;
 import org.agmas.harpymodloader.modded_murder.PlayerRoleWeightManager;
 import org.agmas.harpymodloader.modded_murder.ForceTeamInfo.ForceTeamType;
@@ -149,6 +150,8 @@ abstract class SREFlaggedRoleGameMode extends SREMurderGameMode {
             }
         }
 
+        int modifierCount = (int) (players.size() * HarpyModLoaderConfig.HANDLER.instance().modifierMultiplier);
+        assignModifiers(modifierCount, serverWorld, gameWorldComponent, players);
         Harpymodloader.FORCED_MODDED_ROLE.clear();
         Harpymodloader.FORCED_MODDED_MODIFIER.clear();
         PlayerRoleWeightManager.ForcePlayerTeam.clear();

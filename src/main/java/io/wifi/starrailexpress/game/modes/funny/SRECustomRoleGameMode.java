@@ -20,7 +20,6 @@ import net.minecraft.ChatFormatting;
 import io.wifi.starrailexpress.SRE;
 import io.wifi.starrailexpress.SREConfig;
 import io.wifi.starrailexpress.api.SRERole;
-import io.wifi.starrailexpress.backpack.FactionCardForcing;
 import io.wifi.starrailexpress.cca.SREGameTimeComponent;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import io.wifi.starrailexpress.cca.SREPlayerShopComponent;
@@ -111,7 +110,7 @@ public class SRECustomRoleGameMode extends SREMurderGameMode {
             Harpymodloader.FORCED_MODDED_MODIFIER.clear();
         }
         Harpymodloader.FORCED_MODDED_ROLE.clear();
-        FactionCardForcing.settleRound(serverWorld);
+        PlayerRoleWeightManager.ForcePlayerTeam.clear();
     }
 
     /**

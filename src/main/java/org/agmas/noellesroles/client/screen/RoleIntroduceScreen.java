@@ -60,6 +60,7 @@ import net.minecraft.world.item.TooltipFlag;
 import org.agmas.harpymodloader.SREDisableManager;
 import org.agmas.harpymodloader.Harpymodloader;
 import org.agmas.harpymodloader.component.WorldModifierComponent;
+import org.agmas.noellesroles.game.modifier.NRModifiers;
 import org.agmas.harpymodloader.modded_murder.PlayerRoleWeightManager;
 import org.agmas.harpymodloader.modifiers.HMLModifiers;
 import org.agmas.harpymodloader.modifiers.SREModifier;
@@ -327,10 +328,14 @@ public class RoleIntroduceScreen extends Screen {
                     .map(t -> t.identifier()).toList());
         }
         if (SREClient.modifierComponent != null) {
-            for (Set<SREModifier> value : SREClient.modifierComponent.getModifiers().values()) {
-                NOW_ROUND_MODIFIERS.addAll(value.stream()
-                        .map(t -> t.identifier()).toList());
-            }
+            Player self = Minecraft.getInstance().player;
+            SREClient.modifierComponent.getModifiers().forEach((owner, modifiers) -> {
+                for (SREModifier modifier : modifiers) {
+                    if (modifier == NRModifiers.FAKE_STEVE_VIRUS && self != null && owner.equals(self.getUUID()))
+                        continue;
+                    NOW_ROUND_MODIFIERS.add(modifier.identifier());
+                }
+            });
         }
     }
 
@@ -723,6 +728,8 @@ public class RoleIntroduceScreen extends Screen {
             case FILTER -> matchesFlagFilter(mod);
             case CURRENT -> {
                 if (this.minecraft.player == null || SREClient.modifierComponent == null)
+                    yield false;
+                if (mod == NRModifiers.FAKE_STEVE_VIRUS)
                     yield false;
                 if ((GameUtils.isPlayerAliveAndSurvival(this.minecraft.player)
                         || DeathPenaltyComponent.hasStrictPenalty(this.minecraft.player))) {

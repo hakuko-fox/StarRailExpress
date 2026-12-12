@@ -72,7 +72,8 @@ public abstract class MobEffectKeyMixin {
                 return true;
             }
         }
-        if (player.hasEffect(ModEffects.MOVE_BANED) || player.hasEffect(ModEffects.GHOST_CURSE)) {
+        if (player.hasEffect(ModEffects.MOVE_BANED) || player.hasEffect(ModEffects.GHOST_CURSE)
+                || org.agmas.noellesroles.role_data.vtuber.NineMuiRoleData.isPetrified(player)) {
             if (this.same(options.keyJump) || this.same(options.keyLeft) || this.same(options.keyRight)
                     || this.same(options.keyUp) || this.same(options.keyShift) || this.same(options.keyDown))
                 return true;

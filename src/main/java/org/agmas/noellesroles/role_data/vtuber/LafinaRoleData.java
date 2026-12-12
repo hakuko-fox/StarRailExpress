@@ -13,10 +13,6 @@ public final class LafinaRoleData extends SimpleRoleData {
     public UUID killer;
     public ResourceLocation reason;
     public LafinaRoleData(RoleDataContext context) { super(context); }
-    @Override public void clear() {
-        var speed = player.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED);
-        if (speed != null) speed.removeModifier(org.agmas.noellesroles.role.vtuber.LafinaRole.SPEED_ID);
-    }
     @Override public void writeToSyncNbt(CompoundTag tag, HolderLookup.Provider provider) {}
     @Override public void readFromSyncNbt(CompoundTag tag, HolderLookup.Provider provider) {}
 }

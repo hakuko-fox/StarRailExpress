@@ -14,6 +14,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.player.Player;
+import org.agmas.noellesroles.game.roles.vtuber.FoxCorpsePrivacy;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.phys.EntityHitResult;
 import org.agmas.noellesroles.role.ModRoles;
@@ -51,25 +52,25 @@ public class BaiyuRole extends NormalRole {
             return false;
         }
         body.addEffect(new net.minecraft.world.effect.MobEffectInstance(MobEffects.GLOWING, -1, 0, false, false, false));
-        var role = body.getComponent().playerRole;
-        Component roleText = org.agmas.noellesroles.utils.RoleUtils.getRoleName(role);
-        Component reasonText = Component.translatable("death_reason." + body.getDeathReason().replace(':', '.'));
-        if (body.hasEffect(org.agmas.noellesroles.init.ModEffects.FOX_BODY_HIDDEN)) {
-            roleText = Component.translatable("message.noellesroles.vtuber.fox_hidden");
-            reasonText = roleText;
-        }
+        var corpse = body.getComponent();
+        Component roleText = corpse.isFoxHidden() ? FoxCorpsePrivacy.hiddenText()
+                : org.agmas.noellesroles.utils.RoleUtils.getRoleName(corpse.playerRole);
         player.displayClientMessage(Component.translatable("message.noellesroles.baiyu.corpse_result",
-                body.getComponent().getOwnerName(), roleText, reasonText), false);
+                corpse.getOwnerName(), roleText, examinedDeathReason(body)), false);
         return true;
     }
 
     public static void displayBaiyuDeathReason(ServerPlayer player, PlayerBodyEntity body) {
+        player.displayClientMessage(Component.translatable(
+                "message.noellesroles.baiyu.result", examinedDeathReason(body)), false);
+    }
+
+    private static Component examinedDeathReason(PlayerBodyEntity body) {
+        if (body.getComponent().isFoxHidden()) return FoxCorpsePrivacy.hiddenText();
         String reason = body.getDeathReason();
-        Component reasonText = reason == null || reason.isBlank()
+        return reason == null || reason.isBlank()
                 ? Component.translatable("message.death_reason.null")
                 : Component.translatable("death_reason." + reason.replace(':', '.'));
-        player.displayClientMessage(Component.translatable(
-                "message.noellesroles.baiyu.result", reasonText), false);
     }
 
     @Override

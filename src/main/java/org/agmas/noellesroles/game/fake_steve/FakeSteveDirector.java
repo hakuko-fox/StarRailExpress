@@ -968,7 +968,7 @@ public final class FakeSteveDirector {
         for (UUID id : Set.copyOf(session.virusRevivals.keySet())) {
             VirusRevival revival = session.virusRevivals.get(id);
             ServerPlayer player = level.getServer().getPlayerList().getPlayer(id);
-            if (revival == null || player == null || player.serverLevel() != level || !player.isSpectator()) {
+            if (revival == null || player == null || player.serverLevel() != level || !isReallyDead(player)) {
                 session.virusRevivals.remove(id);
                 continue;
             }
@@ -979,8 +979,12 @@ public final class FakeSteveDirector {
             session.virusRevivals.remove(id);
             GameUtils.revivePlayer(player, revival.deathPosition.x(), revival.deathPosition.y(),
                     revival.deathPosition.z());
+            if (!GameUtils.isPlayerAliveAndSurvival(player)) continue;
+            clearPlayerBodies(level, player);
             if (replace(player, ReplacementCause.VIRUS_REVIVAL)) {
                 session.virusRevivalLogs.put(id, player.getGameProfile().getName());
+                player.sendSystemMessage(Component.translatable("message.noellesroles.fake_steve.virus_revival_log",
+                        player.getDisplayName()));
             }
         }
     }

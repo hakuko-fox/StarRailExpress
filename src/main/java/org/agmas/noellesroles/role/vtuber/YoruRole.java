@@ -7,15 +7,16 @@ import io.wifi.starrailexpress.api.SRERole.MoodType;
 import io.wifi.starrailexpress.game.GameUtils;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.player.Player;
 import org.agmas.noellesroles.game.roles.vtuber.VtuberRoleRuntime;
 import org.agmas.noellesroles.role.ModRoles;
+import org.agmas.noellesroles.role_data.vtuber.LunaYoruPairData;
 
 public class YoruRole extends NormalRole {
     public YoruRole(ResourceLocation id, int color, boolean innocent, boolean killer,
             MoodType mood, int sprint, boolean seeTime) {
         super(id, color, innocent, killer, mood, sprint, seeTime);
+        setRoleData(LunaYoruPairData::new);
     }
 
     @Override

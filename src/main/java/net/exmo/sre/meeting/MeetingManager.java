@@ -77,6 +77,7 @@ import net.minecraft.world.phys.Vec3;
 
 import org.agmas.noellesroles.game.roles.innocence.fool.TarotAssemblyManager;
 import org.agmas.noellesroles.init.ModEffects;
+import org.agmas.noellesroles.game.modifier.UnstablePersonModifier;
 import org.agmas.noellesroles.utils.DisguisedBodyUtils;
 import org.agmas.noellesroles.utils.RoleUtils;
 import org.jetbrains.annotations.Nullable;
@@ -285,6 +286,7 @@ public final class MeetingManager {
 
     /** 尸体被右键：满足条件则召开会议。返回是否已消费该交互。 */
     public static boolean tryReportBody(ServerPlayer reporter, PlayerBodyEntity body) {
+        if (UnstablePersonModifier.blockAction(reporter)) return false;
         // SRE.LOGGER.info("[MEETING] Try report body");
 
         ServerLevel serverLevel = reporter.serverLevel();

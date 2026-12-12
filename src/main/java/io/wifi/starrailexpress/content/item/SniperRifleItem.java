@@ -222,6 +222,7 @@ public class SniperRifleItem extends Item implements HeldLikeRevolver {
         return SniperProjectileUtil.getSniperHitResult(user,
                 entity -> io.wifi.starrailexpress.event.TargetingEvents.ALLOW_GUN_TARGET.invoker().allow(user, entity)
                         && (entity instanceof Player player && GameUtils.isPlayerAliveAndSurvival(player)
+                        || org.agmas.noellesroles.content.entity.PuppeteerBodyEntity.isActiveHalicDecoy(entity)
                         || entity instanceof RainbowHorseEntity
                         || entity instanceof CanyuesaHorseEntity
                         || entity instanceof SuperPigHorseEntity

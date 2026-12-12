@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import static io.wifi.starrailexpress.progression.ProgressionState.FactionCardType.KILLER;
+import static io.wifi.starrailexpress.progression.ProgressionState.FactionCardType.CUSTOM;
 import static org.junit.jupiter.api.Assertions.*;
 
 class BackpackCacheEntryTest {
@@ -23,6 +24,41 @@ class BackpackCacheEntryTest {
     @TempDir
     Path journal;
     private final UUID player = UUID.randomUUID();
+
+    @Test
+    void exactTargetSurvivesRestartAndDatabaseRefreshThenRefundsOnceWhileOffline() {
+        BackpackSavedData store = open(new CompoundTag());
+        BackpackCacheEntry entry = restore(store);
+        BackpackState remote = backpack(20, 0);
+        remote.cards.put(CUSTOM, 1);
+        remote.markUsed(CUSTOM, 100L);
+        entry.receive(store, player, Map.of(BACKPACK, record(remote, 1)));
+        assertTrue(entry.state.reserveCustomRole("test:doctor", 1, 500L));
+        entry.changed(store, player);
+
+        store = open(new CompoundTag());
+        entry = restore(store);
+        assertEquals(0, entry.state.cards.get(CUSTOM));
+        assertEquals("test:doctor", entry.state.pendingCustomRoleId);
+        assertEquals(CUSTOM, entry.state.pendingFactionCard);
+        remote.vtuberCoins += 12;
+        entry.receive(store, player, Map.of(BACKPACK, record(remote, 2)));
+        assertEquals(32, entry.state.vtuberCoins);
+        assertEquals("test:doctor", entry.state.pendingCustomRoleId);
+        assertEquals(500L, entry.state.lastUsedAt(CUSTOM));
+        assertEquals(0, entry.state.cards.get(CUSTOM));
+
+        var reserved = CardSettlement.Reservation.capture(entry.state);
+        assertNotNull(reserved);
+        assertEquals(CardSettlement.Result.FACTION_REFUNDED, reserved.settleIfCurrent(entry.state, null, -1));
+        entry.changed(store, player);
+        entry = restore(open(new CompoundTag()));
+        assertEquals(CardSettlement.Result.NONE, reserved.settleIfCurrent(entry.state, null, -1));
+        assertEquals(1, entry.state.cards.get(CUSTOM));
+        assertEquals(100L, entry.state.lastUsedAt(CUSTOM));
+        assertNull(CardSettlement.Reservation.capture(entry.state));
+        assertTrue(entry.state.pendingCustomRoleId.isEmpty());
+    }
 
     @Test
     void reconcilesTwoOfflinePurchasesAndAWebsiteGrantAfterLostCommitReplyAndRestart() {

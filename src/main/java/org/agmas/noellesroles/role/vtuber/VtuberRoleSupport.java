@@ -6,6 +6,9 @@ import io.wifi.starrailexpress.api.data.RoleData;
 import io.wifi.starrailexpress.cca.SREAbilityPlayerComponent;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import io.wifi.starrailexpress.cca.SREPlayerMoodComponent;
+import io.wifi.starrailexpress.content.item.KnifeItem;
+import io.wifi.starrailexpress.content.item.api.SREItemProperties.TrainWeapon;
+import io.wifi.starrailexpress.event.ItemGameplayEvents;
 import io.wifi.starrailexpress.game.GameUtils;
 import io.wifi.starrailexpress.game.ShopContent;
 import io.wifi.starrailexpress.index.TMMItems;
@@ -13,12 +16,19 @@ import io.wifi.starrailexpress.index.tag.TMMItemTags;
 import io.wifi.starrailexpress.util.ShopEntry;
 import java.util.ArrayList;
 import java.util.List;
+import net.fabricmc.fabric.api.event.Event;
+import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
+import net.fabricmc.fabric.api.event.player.UseItemCallback;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.InteractionResultHolder;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import org.agmas.noellesroles.init.ModItems;
 import org.agmas.noellesroles.role.ModRoles;
 import org.agmas.noellesroles.role_data.vtuber.VtuberRoleData;
 import org.agmas.noellesroles.utils.MoneyUtils;
@@ -28,11 +38,45 @@ public final class VtuberRoleSupport {
     private VtuberRoleSupport() {}
 
     public static boolean isWeapon(Item item) {
-        return item.builtInRegistryHolder().is(TMMItemTags.GUNS)
+        if (item == ModItems.FAKE_REVOLVER || item == ModItems.FAKE_KNIFE
+                || item == ModItems.FAKE_BAT || item == ModItems.FAKE_GRENADE || item == ModItems.FAKE_PSYCHO_MODE) {
+            return false;
+        }
+        return item instanceof TrainWeapon || ModItems.isRegisteredWeapon(item)
+                || item.builtInRegistryHolder().is(TMMItemTags.GUNS)
+                || item.builtInRegistryHolder().is(TMMItemTags.BOWS)
+                || item == TMMItems.SNIPER_RIFLE
                 || item == TMMItems.KNIFE || item == TMMItems.BAT
                 || item == TMMItems.GRENADE || item == TMMItems.STICKY_GRENADE
                 || item == TMMItems.TIMED_GRENADE || item == TMMItems.FIRECRACKER
                 || item == TMMItems.NUNCHUCK;
+    }
+
+    public static boolean blocksWeaponUse(Player player, ItemStack stack) {
+        if (!(player instanceof ServerPlayer) || stack.isEmpty() || !GameUtils.isGameRunning(player)) return false;
+        var role = SREGameWorldComponent.KEY.get(player.level()).getRole(player);
+        if (role == null || !role.getFlags().contains("vtuber") || !isWeapon(stack.getItem())) return false;
+        return stack.getItem() instanceof KnifeItem ? !role.onUseKnife(player) : !role.onUseGun(player);
+    }
+
+    public static void registerWeaponRules() {
+        var phase = SRE.id("vtuber_weapon_permissions");
+        UseItemCallback.EVENT.addPhaseOrdering(phase, Event.DEFAULT_PHASE);
+        AttackEntityCallback.EVENT.addPhaseOrdering(phase, Event.DEFAULT_PHASE);
+        UseItemCallback.EVENT.register(phase, (player, level, hand) -> {
+            var stack = player.getItemInHand(hand);
+            return blocksWeaponUse(player, stack) ? InteractionResultHolder.fail(stack) : InteractionResultHolder.pass(stack);
+        });
+        AttackEntityCallback.EVENT.register(phase, (player, level, hand, target, hit) ->
+                blocksWeaponUse(player, player.getItemInHand(hand)) ? InteractionResult.FAIL : InteractionResult.PASS);
+        ItemGameplayEvents.ALLOW_GUN_FIRE.register((player, target) -> {
+            var stack = player.getMainHandItem();
+            return (target < 0 || !stack.is(ModItems.FAKE_REVOLVER)) && !blocksWeaponUse(player, stack);
+        });
+        ItemGameplayEvents.ALLOW_KNIFE_ATTACK.register((player, target) -> {
+            var stack = player.getMainHandItem();
+            return !stack.is(ModItems.FAKE_KNIFE) && !blocksWeaponUse(player, stack);
+        });
     }
 
     public static java.util.List<ShopEntry> killerShopWithCrowbar() {

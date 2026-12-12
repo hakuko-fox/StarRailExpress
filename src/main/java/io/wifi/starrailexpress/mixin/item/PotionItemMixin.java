@@ -28,6 +28,7 @@ import net.minecraft.world.item.alchemy.PotionContents;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.gameevent.GameEvent;
 
+import org.agmas.noellesroles.component.FoodDrinkGlowComponent;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -48,6 +49,7 @@ public class PotionItemMixin {
         Player player = livingEntity instanceof Player ? (Player) livingEntity : null;
         if (player instanceof ServerPlayer sp) {
             CriteriaTriggers.CONSUME_ITEM.trigger(sp, itemStack);
+            FoodDrinkGlowComponent.playerDrink(sp, itemStack);
         }
 
         if (!level.isClientSide) {

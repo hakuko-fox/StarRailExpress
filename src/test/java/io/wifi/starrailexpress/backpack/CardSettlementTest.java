@@ -6,6 +6,54 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class CardSettlementTest {
     @Test
+    void customTargetChecksExactRoleEvenInSameFactionAndRestoresCooldownOnFailure() {
+        for (String actual : new String[] {"test:target", "test:other", null}) {
+            BackpackState state = BackpackState.createDefault();
+            var custom = FactionCardType.CUSTOM;
+            state.cards.put(custom, 1);
+            assertTrue(state.reserveCustomRole("test:target", 4, 200L));
+            var reservation = CardSettlement.Reservation.capture(state);
+            boolean delivered = "test:target".equals(actual);
+            assertEquals(delivered ? CardSettlement.Result.SUCCESS : CardSettlement.Result.FACTION_REFUNDED,
+                    reservation.settleIfCurrent(state, actual, 4));
+            assertEquals("", state.pendingCustomRoleId);
+            assertEquals(delivered ? 0 : 1, state.cards.get(custom));
+            assertEquals(delivered ? 200L : 0L, state.lastUsedAt(custom));
+            assertEquals(0, state.roleChoiceCards);
+            assertEquals(CardSettlement.Result.NONE, reservation.settleIfCurrent(state, actual, 4));
+        }
+    }
+
+    @Test
+    void storedReservationsAreExclusiveWithoutAnInMemoryForceMap() {
+        for (var card : FactionCardType.values()) {
+            if (!card.isSelectableTarget()) continue;
+            BackpackState state = BackpackState.createDefault();
+            state.cards.put(card, 1);
+            state.cards.put(FactionCardType.CUSTOM, 1);
+            assertTrue(state.reserveFactionCard(card, 200L));
+            assertFalse(state.reserveCustomRole("test:role", 4, 300L));
+            assertEquals(card, state.pendingFactionCard);
+            assertEquals(1, state.cards.get(FactionCardType.CUSTOM));
+            assertEquals(0L, state.lastUsedAt(FactionCardType.CUSTOM));
+        }
+    }
+
+    @Test
+    void canceledOrReplacedTargetsDoNotGetSettledByAnEarlierRound() {
+        BackpackState state = BackpackState.createDefault();
+        state.cards.put(FactionCardType.CUSTOM, 1);
+        assertTrue(state.reserveCustomRole("test:old", 1, 100L));
+        var old = CardSettlement.Reservation.capture(state);
+        assertTrue(state.refundFactionCard(FactionCardType.CUSTOM));
+        assertTrue(state.reserveCustomRole("test:new", 1, 200L));
+        assertEquals(CardSettlement.Result.NONE, old.settleIfCurrent(state, "test:old", 1));
+        assertEquals("test:new", state.pendingCustomRoleId);
+        assertEquals(200L, state.lastUsedAt(FactionCardType.CUSTOM));
+        assertEquals(0, state.cards.get(FactionCardType.CUSTOM));
+    }
+
+    @Test
     void everyFactionOnlyConsumesMatchingRolesAndRefundsOthersOnce() {
         for (FactionCardType card : FactionCardType.values()) {
             if (card == FactionCardType.NONE) continue;

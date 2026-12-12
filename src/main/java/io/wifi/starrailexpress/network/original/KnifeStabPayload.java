@@ -46,6 +46,7 @@ import org.agmas.noellesroles.content.entity.PuppeteerBodyEntity;
 import org.agmas.noellesroles.game.roles.special.variant_loose_end.VariantLooseEndRole;
 import org.agmas.noellesroles.content.item.ThrowingKnife;
 import org.agmas.noellesroles.init.ModEffects;
+import org.agmas.noellesroles.init.ModItems;
 import org.agmas.noellesroles.role.TraitorAndModifiers;
 import org.agmas.noellesroles.role.touhou.THMiscRoles;
 import org.agmas.noellesroles.utils.RoleUtils;
@@ -122,6 +123,8 @@ public record KnifeStabPayload(int target) implements CustomPacketPayload {
                     return;
 
                 ItemStack knife = player.getMainHandItem();
+                if (bodyEntity.isHalicDecoy() && (!(knife.getItem() instanceof io.wifi.starrailexpress.content.item.KnifeItem)
+                        || knife.is(ModItems.FAKE_KNIFE) || player.getCooldowns().isOnCooldown(knife.getItem()))) return;
                 boolean halicDurabilityKnife = bodyEntity.isHalicDecoy()
                         && KillerKnifeDurability.isDurabilityModeEnabled(player.level())
                         && KillerKnifeDurability.isMarkedKnife(knife);
@@ -149,7 +152,9 @@ public record KnifeStabPayload(int target) implements CustomPacketPayload {
                 if (!player.isCreative()
                         && !SREGameWorldComponent.KEY.get(player.level()).isRole(player, TMMRoles.LOOSE_END)
                         && !VariantLooseEndRole.isVariant(player)) {
-                    applyKnifeCooldown(player.getCooldowns(), TMMItems.KNIFE, getKnifeCooldown(player), player, targetId);
+                    org.agmas.noellesroles.role.vtuber.VtuberWeaponCooldowns.afterHit(player.getUUID(),
+                            bodyEntity.isHalicDecoy(), () -> applyKnifeCooldown(player.getCooldowns(),
+                                    TMMItems.KNIFE, getKnifeCooldown(player), player, targetId));
                 }
                 return;
             }

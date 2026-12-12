@@ -372,7 +372,7 @@ public class SREVolunteerOpenSelectGameMode extends SREMurderGameMode {
         SREGameTimeComponent.KEY.get(world).setTimeFrozen(false);
         Harpymodloader.FORCED_MODDED_ROLE.clear();
         Harpymodloader.FORCED_MODDED_MODIFIER.clear();
-        io.wifi.starrailexpress.backpack.FactionCardForcing.settleRound(world);
+        PlayerRoleWeightManager.ForcePlayerTeam.clear();
     }
 
     private void completeRoleSelection(ServerLevel world, SREGameWorldComponent gameComp,

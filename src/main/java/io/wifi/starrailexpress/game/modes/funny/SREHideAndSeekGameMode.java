@@ -19,7 +19,6 @@ import io.wifi.starrailexpress.SRE;
 import io.wifi.starrailexpress.SREConfig;
 import io.wifi.starrailexpress.api.SRERole;
 import io.wifi.starrailexpress.api.TMMRoles;
-import io.wifi.starrailexpress.backpack.FactionCardForcing;
 import io.wifi.starrailexpress.cca.SREGameTimeComponent;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import io.wifi.starrailexpress.cca.SREPlayerShopComponent;
@@ -257,44 +256,17 @@ public class SREHideAndSeekGameMode extends SREMurderGameMode {
         }
         // 分配修饰符（修饰符放在职业分配后）
         Harpymodloader.FORCED_MODDED_ROLE.clear();
-        FactionCardForcing.settleRound(serverWorld);
+        PlayerRoleWeightManager.ForcePlayerTeam.clear();
     }
 
     private static Map<Player, SRERole> assignRolesToPlayers(ServerLevel serverWorld, List<ServerPlayer> players) {
         Map<Player, SRERole> roleAssignments = new HashMap<>();
         for (Player player : players) {
-            roleAssignments.put(player, null);
+            roleAssignments.put(player, Harpymodloader.FORCED_MODDED_ROLE.get(player.getUUID()));
         }
-
-        // 第一步：处理强制分配的角色
-        Map<UUID, SRERole> forcedRoles = new HashMap<>(Harpymodloader.FORCED_MODDED_ROLE);
-        int killerCount = RoleCountManager.getKillerCount(players.size());
-        int vigilanteCount = RoleCountManager.getVigilanteCount(players.size());
-        int neutralsCount = 0;
-
-        // 处理强制分配的角色，减少对应角色类型的数量需求
-        for (Map.Entry<UUID, SRERole> entry : forcedRoles.entrySet()) {
-            Player player = serverWorld.getPlayerByUUID(entry.getKey());
-            if (player != null && players.contains(player)) {
-                SRERole role = entry.getValue();
-                if (role != null) {
-                    roleAssignments.put(player, role);
-
-                    // 根据角色类型减少对应的数量需求
-                    if (role.canUseKiller()) {
-                        killerCount--;
-                    } else if (role.isVigilanteTeam()) {
-                        vigilanteCount--;
-                    } else if (!role.isInnocent()) {
-                        neutralsCount--;
-                    }
-                }
-            }
-        }
-
-        // 确保数量不为负数
-        killerCount = Math.max(0, killerCount);
-        vigilanteCount = Math.max(0, vigilanteCount);
+        List<SRERole> assignedForcedRoles = roleAssignments.values().stream().filter(Objects::nonNull).toList();
+        int killerCount = remainingFactionSlots(RoleCountManager.getKillerCount(players.size()), assignedForcedRoles, 4);
+        int vigilanteCount = remainingFactionSlots(RoleCountManager.getVigilanteCount(players.size()), assignedForcedRoles, 5);
 
         RoleAssignmentPool killerPool = RoleAssignmentPool.createUnlimited("Killer",
                 role -> role.identifier() == SpecialGameModeRoles.SEEKER.identifier());
@@ -319,8 +291,7 @@ public class SREHideAndSeekGameMode extends SREMurderGameMode {
                         role.isInnocent() &&
                         role != TMMRoles.CIVILIAN);
 
-        List<SRERole> assignedForcedRoles = roleAssignments.values().stream().filter(Objects::nonNull).toList();
-        List<RoleInstance> expandedRoles = getAllRoles(killerCount, vigilanteCount, neutralsCount, players.size(),
+        List<RoleInstance> expandedRoles = getAllRoles(killerCount, vigilanteCount, 0, players.size(),
                 assignedForcedRoles.size(), killerPool,
                 neutralsPool, vigilantePool, civilianPool, false, assignedForcedRoles);
 

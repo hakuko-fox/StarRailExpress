@@ -63,6 +63,7 @@ import org.agmas.noellesroles.content.entity.WheelchairEntity;
 import org.agmas.noellesroles.game.modifier.NRModifiers;
 import org.agmas.noellesroles.game.roles.neutral.priest.PriestHeavenManager;
 import org.agmas.noellesroles.init.ModEffects;
+import org.agmas.noellesroles.role.vtuber.VtuberTraits;
 import org.agmas.noellesroles.utils.RoleUtils;
 import org.jetbrains.annotations.NotNull;
 import org.spongepowered.asm.mixin.Mixin;
@@ -129,7 +130,8 @@ public abstract class PlayerEntityMixin extends LivingEntity implements PlayerSt
 
         final var player = (Player) (Object) this;
         if (GameUtils.isPlayerAliveAndSurvivalIgnoreShitSplit(player)) {
-            float speedModifier = 1.0f;
+            // 本局移速从步行/疾跑基准重新计算，角色及减速倍率只在这里叠加一次。
+            float speedModifier = VtuberTraits.movementMultiplier(player);
 
             SREPlayerMoodComponent srePlayerMoodComponent = SREPlayerMoodComponent.KEY.get(player);
             if (srePlayerMoodComponent.isLowerThanDepressed()) {

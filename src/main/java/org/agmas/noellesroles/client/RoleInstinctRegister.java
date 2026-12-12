@@ -121,7 +121,7 @@ public class RoleInstinctRegister {
         RoleInstinctEvents.OBSERVER_HIGHLIGHT_EVENT.register(ModRoles.LUNA_ID,
                 (client, self, target, hasInstinct) -> {
                     if (target instanceof Player targetPlayer
-                            && SREClient.gameComponent.isRole(targetPlayer, ModRoles.YORU)) {
+                            && org.agmas.noellesroles.role_data.vtuber.LunaYoruPairData.isPartner(self, targetPlayer)) {
                         return TrueFalseAndCustomResult.custom(ModRoles.YORU.color());
                     }
                     return TrueFalseAndCustomResult.pass();
@@ -129,7 +129,7 @@ public class RoleInstinctRegister {
         RoleInstinctEvents.OBSERVER_HIGHLIGHT_EVENT.register(ModRoles.YORU_ID,
                 (client, self, target, hasInstinct) -> {
                     if (target instanceof Player targetPlayer
-                            && SREClient.gameComponent.isRole(targetPlayer, ModRoles.LUNA)) {
+                            && org.agmas.noellesroles.role_data.vtuber.LunaYoruPairData.isPartner(self, targetPlayer)) {
                         return TrueFalseAndCustomResult.custom(ModRoles.LUNA.color());
                     }
                     return TrueFalseAndCustomResult.pass();
@@ -889,7 +889,7 @@ public class RoleInstinctRegister {
     private static void registerTargetHighlights() {
         RoleInstinctEvents.TARGET_HIGHLIGHT_EVENT.register(ModRoles.XIANMIAO_ID,
                 (client, self, target, hasInstinct) -> target instanceof Player player
-                        && player.hasEffect(MobEffects.INVISIBILITY)
+                        && player.isInvisible()
                         ? TrueFalseAndCustomResult.disallow() : TrueFalseAndCustomResult.pass());
 
         RoleInstinctEvents.TARGET_HIGHLIGHT_EVENT.register(ModRoles.SEPTEMBER_ONE_ID,

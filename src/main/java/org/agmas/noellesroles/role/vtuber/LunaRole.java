@@ -3,23 +3,33 @@ package org.agmas.noellesroles.role.vtuber;
 import io.wifi.starrailexpress.SRE;
 import io.wifi.starrailexpress.api.NormalRole;
 import io.wifi.starrailexpress.api.RoleSkill;
+import io.wifi.starrailexpress.api.SRERole;
 import io.wifi.starrailexpress.api.SRERole.MoodType;
-import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import io.wifi.starrailexpress.game.GameUtils;
 import java.util.Set;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import org.agmas.noellesroles.game.roles.vtuber.VtuberRoleRuntime;
 import org.agmas.noellesroles.role.ModRoles;
+import org.agmas.noellesroles.role_data.vtuber.LunaYoruPairData;
 
 public class LunaRole extends NormalRole {
     public LunaRole(ResourceLocation id, int color, boolean innocent, boolean killer,
             MoodType mood, int sprint, boolean seeTime) {
         super(id, color, innocent, killer, mood, sprint, seeTime);
+        setRoleData(LunaYoruPairData::new);
+    }
+
+    public static SRERole yoruCompanion(SRERole role) {
+        if (role instanceof LunaRole) {
+            for (var companion : role.occupationRoles) {
+                if (companion instanceof YoruRole) return companion;
+            }
+        }
+        return null;
     }
 
     @Override
@@ -41,12 +51,8 @@ public class LunaRole extends NormalRole {
     }
 
     public static boolean usePairSkill(ServerPlayer caster) {
-        SREGameWorldComponent game = SREGameWorldComponent.KEY.get(caster.level());
-        var counterpartRole = game.isRole(caster, ModRoles.LUNA) ? ModRoles.YORU : ModRoles.LUNA;
-        ServerPlayer counterpart = caster.serverLevel().players().stream()
-                .filter(player -> GameUtils.isPlayerAliveAndSurvival(player) && game.isRole(player, counterpartRole))
-                .findFirst().orElse(null);
-        if (counterpart == null) {
+        ServerPlayer counterpart = LunaYoruPairData.findPartner(caster);
+        if (counterpart == null || !GameUtils.isPlayerAliveAndSurvival(counterpart)) {
             caster.displayClientMessage(Component.translatable("message.noellesroles.luna_yoru.missing_pair"), true);
             return false;
         }

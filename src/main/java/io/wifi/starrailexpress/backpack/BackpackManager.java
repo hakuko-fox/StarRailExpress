@@ -93,7 +93,7 @@ public final class BackpackManager {
     private static volatile long nextCatalogSyncAt = 0L;
     private static volatile String lastPublishedCatalogFingerprint = "";
     private static final Map<UUID, Entry> ENTRIES = new ConcurrentHashMap<>();
-    private static final Map<ResourceLocation, Set<UUID>> ROUND_PARTICIPANTS = new HashMap<>();
+    private static final Map<ResourceLocation, Map<UUID, CardSettlement.Reservation>> ROUND_RESERVATIONS = new HashMap<>();
     private static final Map<UUID, SRERole> ROLE_CHOICE_RESERVATIONS = new HashMap<>();
 
     private BackpackManager() {
@@ -110,14 +110,13 @@ public final class BackpackManager {
             }
         });
         OnGameTrueStarted.EVENT.register(BackpackManager::settleAssignedCards);
-        OnGameTrueStarted.EVENT.register(FactionCardForcing::settlePending);
-        OnGameEnd.EVENT.register((world, game) -> clearRoleChoiceReservations());
+        OnGameEnd.EVENT.register((world, game) -> cancelRoundRoleChoices(world));
         ServerLifecycleEvents.SERVER_STOPPING.register(BackpackManager::flushPending);
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
             ENTRIES.clear();
             pendingRestored = false;
             nextSyncAt = 0;
-            ROUND_PARTICIPANTS.clear();
+            ROUND_RESERVATIONS.clear();
             clearRoleChoiceReservations();
             FactionCardForcing.clearAll();
             lastPublishedCatalogFingerprint = "";
@@ -129,33 +128,44 @@ public final class BackpackManager {
 
     private static void settleAssignedCards(net.minecraft.server.level.ServerLevel world) {
         var game = SREGameWorldComponent.KEY.get(world);
-        Set<UUID> participants = ROUND_PARTICIPANTS.remove(world.dimension().location());
-        if (participants == null) return;
-        for (ServerPlayer player : world.players()) {
-            if (!participants.contains(player.getUUID())) continue;
-            Entry entry = ENTRIES.get(player.getUUID());
-            if (entry != null && entry.loaded) {
-                SRERole actualRole = game.getRole(player);
-                var result = CardSettlement.settle(entry.state,
+        var reservations = ROUND_RESERVATIONS.remove(world.dimension().location());
+        if (reservations == null) return;
+        for (var request : reservations.entrySet()) {
+            UUID id = request.getKey();
+            Entry entry = ENTRIES.get(id);
+            clearCardRequest(id);
+            if (entry == null || !entry.loaded) continue;
+            try {
+                ServerPlayer player = world.getServer().getPlayerList().getPlayer(id);
+                SRERole actualRole = player != null && player.serverLevel() == world ? game.getRole(player) : null;
+                var result = request.getValue().settleIfCurrent(entry.state,
                         actualRole == null ? null : actualRole.identifier().toString(),
                         actualRole == null ? -1 : PlayerRoleWeightManager.getRoleType(actualRole));
                 if (result == CardSettlement.Result.NONE) continue;
-                var forced = PlayerRoleWeightManager.ForcePlayerTeam.get(player.getUUID());
-                if (forced != null && forced.type() == ForceTeamType.CARD) {
-                    PlayerRoleWeightManager.ForcePlayerTeam.remove(player.getUUID());
-                }
-                PlayerRoleWeightManager.clearCardFactionBoost(player.getUUID());
                 markDirty(player, entry);
+                if (player == null) continue;
                 sendPendingCard(player);
-                Component message = Component.translatable(switch (result) {
+                String targetId = request.getValue().customRole();
+                Component message = result == CardSettlement.Result.FACTION_REFUNDED && !targetId.isBlank()
+                        ? customRefundMessage(targetId) : Component.translatable(switch (result) {
                     case SUCCESS -> "message.sre.backpack.assignment_success";
                     case FACTION_REFUNDED -> "message.sre.backpack.faction_mismatch_refund";
                     default -> "message.sre.backpack.role_mismatch_refund";
                 });
                 player.sendSystemMessage(message);
                 player.displayClientMessage(message, true);
+            } finally {
+                releaseIfIdle(entry);
             }
         }
+    }
+
+    private static Component customRefundMessage(String targetId) {
+        ResourceLocation id = ResourceLocation.tryParse(targetId);
+        SRERole role = id == null ? null : TMMRoles.getRole(id);
+        return Component.translatable(FactionCardForcing.REFUND_MESSAGE_KEY + ".role",
+                Component.translatable(FactionCardType.CUSTOM.displayName),
+                role == null ? Component.literal(targetId) : role.getName());
     }
 
     public static Map<FactionCardType, Integer> getCards(ServerPlayer player) {
@@ -448,16 +458,18 @@ public final class BackpackManager {
         if (role == null || !dailyRolePool(player).contains(role.identifier().toString())) {
             return ActivateResult.ROLE_NOT_IN_DAILY_POOL;
         }
-        if (PlayerRoleWeightManager.ForcePlayerTeam.containsKey(player.getUUID())
+        if (entry.state.pendingFactionCard != FactionCardType.NONE
+                || PlayerRoleWeightManager.ForcePlayerTeam.containsKey(player.getUUID())
                 || FactionCardForcing.hasPending(player.getUUID()) || !entry.state.pendingRoleId.isBlank()) {
             return ActivateResult.ALREADY_ACTIVE;
         }
         if (FactionCardCooldown.isOnCooldown(entry.state, consumed)) {
             return ActivateResult.ON_COOLDOWN;
         }
-        FactionCardForcing.registerRole(player.getUUID(), consumed, role);
-        entry.state.cards.put(consumed, current - 1);
-        entry.state.markUsed(consumed, System.currentTimeMillis());
+        if (!entry.state.reserveCustomRole(role.identifier().toString(),
+                PlayerRoleWeightManager.getRoleType(role), System.currentTimeMillis())) {
+            return ActivateResult.INVALID;
+        }
         markDirty(player, entry);
         sendPendingCard(player);
         Component message = Component.translatable("message.sre.progression.custom_card_role_activated",
@@ -606,10 +618,15 @@ public final class BackpackManager {
 
     /** Refund only the outstanding reservation, including its previous cooldown. */
     public static boolean refundFactionCard(ServerPlayer player, FactionCardType type) {
-        Entry entry = ENTRIES.get(player.getUUID());
+        return refundFactionCard(player.getUUID(), player, type, null);
+    }
+
+    static boolean refundFactionCard(UUID id, ServerPlayer player, FactionCardType type, ResourceLocation target) {
+        Entry entry = ENTRIES.get(id);
         if (entry == null || !entry.loaded) {
             return false;
         }
+        if (!entry.state.pendingCustomRoleId.equals(target == null ? "" : target.toString())) return false;
         if (entry.state.pendingFactionCard == FactionCardType.CUSTOM
                 && type == FactionCardType.fromRoleType(entry.state.pendingFactionCardRoleType())) {
             type = FactionCardType.CUSTOM;
@@ -617,14 +634,18 @@ public final class BackpackManager {
         if (!entry.state.refundFactionCard(type)) {
             return false;
         }
-        var forced = PlayerRoleWeightManager.ForcePlayerTeam.get(player.getUUID());
-        if (forced != null && forced.type() == ForceTeamType.CARD) {
-            PlayerRoleWeightManager.ForcePlayerTeam.remove(player.getUUID());
-        }
-        PlayerRoleWeightManager.clearCardFactionBoost(player.getUUID());
         markDirty(player, entry);
-        sendPendingCard(player);
+        clearCardRequest(id);
+        if (player != null) sendPendingCard(player);
         return true;
+    }
+
+    private static void clearCardRequest(UUID id) {
+        var forced = PlayerRoleWeightManager.ForcePlayerTeam.get(id);
+        if (forced != null && forced.type() == ForceTeamType.CARD) {
+            PlayerRoleWeightManager.ForcePlayerTeam.remove(id);
+        }
+        FactionCardForcing.unregister(id);
     }
 
     public static ChoiceResult selectRole(ServerPlayer player, String rawRoleId) {
@@ -641,7 +662,7 @@ public final class BackpackManager {
         }
 
         Entry entry = getEntry(player.getUUID());
-        if (FactionCardForcing.hasRoleTarget(player.getUUID())
+        if (!entry.state.pendingCustomRoleId.isBlank()
                 || (PlayerRoleWeightManager.ForcePlayerTeam.containsKey(player.getUUID())
                         && entry.state.pendingFactionCard == FactionCardType.NONE)) {
             return ChoiceResult.ALREADY_FORCED;
@@ -652,11 +673,13 @@ public final class BackpackManager {
             }
             entry.state.roleChoiceCards--;
         }
-        if (entry.state.pendingFactionCard != FactionCardType.NONE) {
-            refundFactionCard(player, entry.state.pendingFactionCard);
-        }
+        boolean replaced = entry.state.refundFactionCard(entry.state.pendingFactionCard);
         entry.state.pendingRoleId = role.identifier().toString();
         markDirty(player, entry);
+        if (replaced) {
+            clearCardRequest(player.getUUID());
+            sendPendingCard(player);
+        }
         return ChoiceResult.SUCCESS;
     }
 
@@ -668,24 +691,38 @@ public final class BackpackManager {
             return ChoiceResult.GAME_RUNNING;
         }
         Entry entry = getEntry(player.getUUID());
-        boolean changed = false;
-        if (FactionCardForcing.hasRoleTarget(player.getUUID())) {
-            FactionCardForcing.handleRoleFailure(player, player.getUUID());
-            changed = true;
-        }
+        boolean changed = entry.state.refundFactionCard(entry.state.pendingFactionCard);
         if (!entry.state.pendingRoleId.isBlank()) {
             entry.state.pendingRoleId = "";
             entry.state.roleChoiceCards = (int) Math.min(Integer.MAX_VALUE, (long) entry.state.roleChoiceCards + 1L);
             changed = true;
         }
-        if (entry.state.pendingFactionCard != FactionCardType.NONE) {
-            changed |= refundFactionCard(player, entry.state.pendingFactionCard);
-        }
         if (!changed) {
             return ChoiceResult.NO_SELECTION;
         }
         markDirty(player, entry);
+        clearCardRequest(player.getUUID());
+        sendPendingCard(player);
         return ChoiceResult.SUCCESS;
+    }
+
+    /** Rebuild the role-pool weights for this round before GameInitializeEvent computes role maxima. */
+    public static void prepareCardTargets(net.minecraft.server.level.ServerLevel world, List<ServerPlayer> players) {
+        Map<UUID, CardSettlement.Reservation> reservations = new HashMap<>();
+        ROUND_RESERVATIONS.put(world.dimension().location(), reservations);
+        for (ServerPlayer player : players) {
+            UUID id = player.getUUID();
+            Entry entry = ENTRIES.get(id);
+            if (entry == null || !entry.loaded) continue;
+            var reservation = CardSettlement.Reservation.capture(entry.state);
+            if (reservation == null) continue;
+            reservations.put(id, reservation);
+            if (reservation.customRole().isBlank() || Harpymodloader.FORCED_MODDED_ROLE.containsKey(id)
+                    || PlayerRoleWeightManager.ForcePlayerTeam.containsKey(id)) continue;
+            ResourceLocation roleId = ResourceLocation.tryParse(reservation.customRole());
+            SRERole role = roleId == null ? null : TMMRoles.getRole(roleId);
+            if (isSelectableForCustomCard(role)) FactionCardForcing.registerRole(id, reservation.card(), role);
+        }
     }
 
     /** Resolve persistent role choices after the map and mode are finalized. */
@@ -714,12 +751,10 @@ public final class BackpackManager {
                 || modeId.equals(SREGameModes.CUSTOM_SELECTED_MODE_ID);
         String requiredFlag = modeId.equals(SREGameModes.HK_VTUBER_MODE_ID) ? "hkvtuber"
                 : modeId.equals(SREGameModes.VTUBER_MODE_ID) ? "vtuber" : null;
-        ROUND_PARTICIPANTS.put(world.dimension().location(), players.stream()
-                .map(ServerPlayer::getUUID).collect(java.util.stream.Collectors.toSet()));
         for (ServerPlayer player : players) {
             Entry entry = ENTRIES.get(player.getUUID());
             if (entry == null || !entry.loaded || entry.state.pendingFactionCard == FactionCardType.NONE
-                    || !entry.state.pendingRoleId.isBlank()) {
+                    || !entry.state.pendingRoleId.isBlank() || !entry.state.pendingCustomRoleId.isBlank()) {
                 continue;
             }
             var forced = PlayerRoleWeightManager.ForcePlayerTeam.get(player.getUUID());
@@ -840,7 +875,14 @@ public final class BackpackManager {
     }
 
     public static void cancelRoundRoleChoices(net.minecraft.server.level.ServerLevel world) {
-        ROUND_PARTICIPANTS.remove(world.dimension().location());
+        var reservations = ROUND_RESERVATIONS.remove(world.dimension().location());
+        if (reservations != null) {
+            for (UUID id : reservations.keySet()) {
+                clearCardRequest(id);
+                Entry entry = ENTRIES.get(id);
+                if (entry != null) releaseIfIdle(entry);
+            }
+        }
         clearRoleChoiceReservations();
     }
 
@@ -924,14 +966,9 @@ public final class BackpackManager {
         BackpackState backpack = getEntry(player.getUUID()).state;
         FactionCardType target = FactionCardType.fromRoleType(backpack.pendingFactionCardRoleType());
         long stamp = nextCardPartStamp();
-        PendingCardState state = target == FactionCardType.NONE
+        PendingCardState state = backpack.pendingFactionCard == FactionCardType.NONE
                 ? PendingCardState.none(stamp)
-                : PendingCardState.of(backpack.pendingFactionCard, target, stamp);
-        var exact = FactionCardForcing.pending(player.getUUID());
-        if (exact != null && exact.roleTargeted()) {
-            state = PendingCardState.of(exact.card(), FactionCardType.fromRoleType(exact.targetRoleType()),
-                    exact.targetRole().toString(), stamp);
-        }
+                : PendingCardState.of(backpack.pendingFactionCard, target, backpack.pendingCustomRoleId, stamp);
         state.dailyPool = dailyRolePool(player.getUUID());
         ServerPlayNetworking.send(player,
                 new PlayerDataPartSyncPayload(player.getUUID(), CARD_PART, GSON.toJson(state), stamp));
@@ -1075,6 +1112,7 @@ public final class BackpackManager {
                         if (entry.online && player != null) {
                             send(player, entry);
                             if (!wasLoaded || previous.pendingFactionCard != entry.state.pendingFactionCard
+                                    || !previous.pendingCustomRoleId.equals(entry.state.pendingCustomRoleId)
                                     || previous.pendingFactionCardRoleType() != entry.state.pendingFactionCardRoleType()) {
                                 sendPendingCard(player);
                             }
@@ -1094,7 +1132,8 @@ public final class BackpackManager {
     }
 
     private static void releaseIfIdle(Entry entry) {
-        if (!entry.online && !entry.dirty && !entry.loadInFlight && entry.write == null) {
+        if (!entry.online && !entry.dirty && !entry.loadInFlight && entry.write == null
+                && ROUND_RESERVATIONS.values().stream().noneMatch(round -> round.containsKey(entry.id))) {
             ENTRIES.remove(entry.id, entry);
         }
     }
@@ -1236,14 +1275,14 @@ public final class BackpackManager {
     }
 
     private static void markDirty(ServerPlayer player, Entry entry) {
-        BackpackSavedData storage = BackpackSavedData.get(player.serverLevel().getServer());
+        BackpackSavedData storage = BackpackSavedData.get(entry.server);
         if (entry.replicaMode) {
             entry.changed(storage, entry.id);
         } else {
             entry.updatedAt = Math.max(System.currentTimeMillis(), entry.updatedAt + 1L);
             storage.put(entry.id, toJson(entry.state, entry.updatedAt));
         }
-        send(player, entry);
+        if (player != null) send(player, entry);
     }
 
     private static void send(ServerPlayer player, Entry entry) {

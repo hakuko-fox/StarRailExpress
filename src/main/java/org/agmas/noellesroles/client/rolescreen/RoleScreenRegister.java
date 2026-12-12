@@ -41,7 +41,6 @@ public final class RoleScreenRegister {
         ModMeetingRoles.MISSIONARY.setInventoryScreenExtensionFactory(MissionaryRoleScreenExtension::new);
         ModRoles.MORPHLING.setInventoryScreenExtensionFactory(MorphlingRoleScreenExtension::new);
         ModRoles.PARTY_KILLER.setInventoryScreenExtensionFactory(PartyKillerRoleScreenExtension::new);
-        ModRoles.KANA.setInventoryScreenExtensionFactory(KanaRoleScreenExtension::new);
         ModRoles.YUYUE.setInventoryScreenExtensionFactory(YuyueRoleScreenExtension::new);
         THMiscRoles.SHIKIEIKI.setInventoryScreenExtensionFactory(ShikieikiRoleScreenExtension::new);
         ModRoles.SILENCER.setInventoryScreenExtensionFactory(SilencerRoleScreenExtension::new);

@@ -147,6 +147,7 @@ public record GunShootPayload(int target) implements CustomPacketPayload {
                 io.wifi.starrailexpress.traindummy.TrainDummyCombat.applyLethal(dummy, player, dummyReason);
                 return;
             }
+            boolean hitHalicDecoy = PuppeteerBodyEntity.isActiveHalicDecoy(hitEntity);
             if (mainHandStack.is(TMMItemTags.GUNS)
                     && hitEntity instanceof ServerPlayer target
                     && target.distanceToSqr(player) < 30 * 30) {
@@ -224,6 +225,11 @@ public record GunShootPayload(int target) implements CustomPacketPayload {
                 }
                 OnRevolverUsed.EVENT.invoker().onPlayerShoot(player, target);
 
+            } else if (hitHalicDecoy && hitEntity instanceof PuppeteerBodyEntity decoy) {
+                if (!mainHandStack.is(TMMItemTags.GUNS) || mainHandStack.is(ModItems.FAKE_REVOLVER)
+                        || decoy.distanceTo(player) > 65.0) return;
+                decoy.playerHurt(player);
+                OnRevolverUsed.EVENT.invoker().onPlayerShoot(player, null);
             } else if (hitEntity instanceof PuppeteerBodyEntity bodyEntity) {
                 // 检查目标是否是傀儡本体实体
                 if (bodyEntity.distanceTo(player) > 65.0)
@@ -317,6 +323,11 @@ public record GunShootPayload(int target) implements CustomPacketPayload {
             for (ServerPlayer tracking : PlayerLookup.tracking(player))
                 PacketTracker.sendToClient(tracking, new ShootMuzzleS2CPayload(player.getId()));
             PacketTracker.sendToClient(player, new ShootMuzzleS2CPayload(player.getId()));
+            org.agmas.noellesroles.role.vtuber.VtuberWeaponCooldowns.afterHit(player.getUUID(), hitHalicDecoy,
+                    () -> finishShot(player, mainHandStack, killedUndead));
+        }
+
+        private static void finishShot(ServerPlayer player, ItemStack mainHandStack, boolean killedUndead) {
             if (!killedUndead && !player.isCreative() && mainHandStack.is(TMMItemTags.COOLDOWN_GUNS)) {
                 // 冷却被外部接管（例如对立双刃的切枪规则）时，这里不再写入原版长冷却。
                 if (!isItemOnCooldown(player, mainHandStack.getItem())) {

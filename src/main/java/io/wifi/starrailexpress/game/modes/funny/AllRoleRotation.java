@@ -204,8 +204,9 @@ public final class AllRoleRotation {
         return group.size() <= availableSlots
                 && group.stream().filter(EggRoleInterface.class::isInstance).count() <= 1
                 && group.stream().allMatch(member -> canPlay(member, level)
-                        && Harpymodloader.ROLE_MAX.getOrDefault(member.identifier(),
-                                member instanceof EggRoleInterface ? 0 : 1) > 0
+                        && ((member == ModRoles.YORU && role == ModRoles.LUNA)
+                                || Harpymodloader.ROLE_MAX.getOrDefault(member.identifier(),
+                                        member instanceof EggRoleInterface ? 0 : 1) > 0)
                         && (!HarpyModLoaderConfig.HANDLER.instance().useCustomRoleWeights
                                 || ModdedWeights.getRoleWeight(member) > 0
                                 || Harpymodloader.MAP_FORCED_ROLES.contains(member.identifier())));
@@ -321,7 +322,8 @@ public final class AllRoleRotation {
     private static void reserveFactionSeats(Set<SRERole> group, Map<Integer, Integer> available) {
         for (SRERole role : group) {
             int faction = rotationFaction(role);
-            int occupied = faction == 1 ? Math.max(1, role.getOccupiedRoleCount()) : role.getOccupiedRoleCount();
+            int occupied = role == ModRoles.LUNA && group.contains(ModRoles.YORU) ? 1
+                    : faction == 1 ? Math.max(1, role.getOccupiedRoleCount()) : role.getOccupiedRoleCount();
             if (occupied <= 0) {
                 available.merge(1, -1, Integer::sum);
             } else {

@@ -1,9 +1,30 @@
 package org.agmas.noellesroles.game.roles.vtuber;
 
+import java.util.Set;
+
 /** v2.1 的纯数值规则，供运行逻辑和边界测试共用。 */
 public final class VtuberV21Rules {
     public static final int MAX_STONE_ENERGY = 2000;
+    private static final Set<String> CATS = Set.of("xianmiao", "mochen", "meowlen", "yozora", "yoru", "ziyuan");
+
     private VtuberV21Rules() {}
+    public static float movementMultiplier(String role, boolean sprinting, boolean gabingSlow, boolean decoySlow) {
+        float multiplier = switch (role) {
+            case "ziyuan" -> 0.2F;
+            case "lavanaii" -> sprinting ? 2F : 0.75F;
+            default -> 1F;
+        };
+        if (gabingSlow) multiplier *= 0.13F;
+        if (decoySlow) multiplier *= 0.5F;
+        return multiplier;
+    }
+    public static float staminaMultiplier(boolean demon, int boostAmplifier) {
+        return Math.max(demon ? 1.2F : 1F, 1F + 0.35F * (boostAmplifier + 1));
+    }
+    public static boolean isCat(String role) { return CATS.contains(role); }
+    public static int taskReward(String role, int base) { return isCat(role) ? base + base / 2 : base; }
+    public static boolean isKnifeDeath(String path) { return path.contains("knife") || path.equals("katana"); }
+
     public static int stoneEnergy(int energy, boolean petrified, int ticks) {
         return (int) Math.max(0L, Math.min(MAX_STONE_ENERGY, (long) energy + (petrified ? -4L : 1L) * ticks));
     }

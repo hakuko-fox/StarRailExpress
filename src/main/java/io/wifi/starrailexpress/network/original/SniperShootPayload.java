@@ -144,7 +144,9 @@ public record SniperShootPayload(Action action, int targetOrShooterId, @Nullable
                     Entity hitEntity = serverHit instanceof EntityHitResult entityHit
                             ? entityHit.getEntity() : null;
                     boolean killedUndead = UndeadEntity.destroyByGun(hitEntity, player, 200.0D);
-                    if (killedUndead) {
+                    boolean hitHalicDecoy = hitEntity instanceof org.agmas.noellesroles.content.entity.PuppeteerBodyEntity decoy
+                            && decoy.isHalicDecoy() && !decoy.isRemoved() && decoy.playerHurt(player);
+                    if (killedUndead || hitHalicDecoy) {
                         player.getCooldowns().removeCooldown(mainHandStack.getItem());
                     } else if (!player.isCreative()) {
                         int cooldown = SREGameWorldComponent.KEY.get(player.level()).isRole(player,
@@ -165,6 +167,7 @@ public record SniperShootPayload(Action action, int targetOrShooterId, @Nullable
 
                     for (ServerPlayer tracking : PlayerLookup.tracking(player))
                         PacketTracker.sendToClient(tracking, new ShootMuzzleS2CPayload(player.getId()));
+                    if (hitHalicDecoy) return;
 
                     // 处理方块命中（列车标靶）
                     if (serverHit instanceof BlockHitResult blockHit && player.serverLevel() != null
@@ -185,7 +188,8 @@ public record SniperShootPayload(Action action, int targetOrShooterId, @Nullable
                         }
                         io.wifi.starrailexpress.traindummy.TrainDummyCombat.applyLethal(dummy, player,
                                 GameConstants.DeathReasons.SNIPER_RIFLE);
-                    } else if (hitEntity instanceof Player target && target.distanceTo(player) < 200.0) {
+                    }
+                    if (hitEntity instanceof Player target && target.distanceTo(player) < 200.0) {
                         var game = SREGameWorldComponent.KEY.get(player.level());
 
                         final var role = game.getRole(player);

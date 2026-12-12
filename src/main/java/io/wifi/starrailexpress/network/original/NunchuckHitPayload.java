@@ -33,8 +33,9 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.Vec3;
+import org.agmas.noellesroles.content.entity.PuppeteerBodyEntity;
 import org.jetbrains.annotations.NotNull;
 
 public record NunchuckHitPayload(int targetId, int direction) implements CustomPacketPayload {
@@ -63,7 +64,7 @@ public record NunchuckHitPayload(int targetId, int direction) implements CustomP
         }
 
         // 获取目标
-        if (target == null || target == attacker) {
+        if (direction_ < 0 || direction_ > 3 || target == attacker || !NunchuckItem.canHitLivingTarget(target)) {
             return;
         }
 
@@ -75,16 +76,11 @@ public record NunchuckHitPayload(int targetId, int direction) implements CustomP
 
         SREGameWorldComponent game = SREGameWorldComponent.KEY.get(attacker.level());
         final var role = game.getRole(attacker);
+        if (attacker.isSpectator() || (role != null && !role.onUseGun(attacker))) return;
         if (target instanceof ServerPlayer playerTarget) {
             if (role != null && !role.onGunHit(attacker, playerTarget)) {
                 return;
             }
-            if (!GameUtils.isPlayerAliveAndSurvival(playerTarget)) {
-                return;
-            }
-        } else if (!(target instanceof io.wifi.starrailexpress.traindummy.TrainDummyEntity dummy)
-                || !dummy.canReceiveHits()) {
-            return;
         }
 
         // 获取攻击者的双节棍组件
@@ -94,6 +90,14 @@ public record NunchuckHitPayload(int targetId, int direction) implements CustomP
         // 检查该招式是否在7秒冷却中
         if (attackerComponent.isMoveOnCooldown(direction_, 140)) {
             return; // 招式在冷却中，不允许使用
+        }
+
+        if (target instanceof PuppeteerBodyEntity decoy) {
+            if (decoy.playerHurt(attacker)) {
+                attacker.level().playSound(null, attacker.getX(), attacker.getEyeY(), attacker.getZ(),
+                        TMMSounds.ITEM_REVOLVER_CLICK, SoundSource.PLAYERS, 1.0f, 1.0f);
+            }
+            return;
         }
 
         boolean shouldApplyCooldown = false;
@@ -193,7 +197,11 @@ public record NunchuckHitPayload(int targetId, int direction) implements CustomP
                 }
                 return;
             }
-            if (target instanceof LivingEntity living && (living instanceof Player || living instanceof io.wifi.starrailexpress.traindummy.TrainDummyEntity)) {
+            if (PuppeteerBodyEntity.isActiveHalicDecoy(target)
+                    && (!(NunchuckItem.findTarget(context.player()) instanceof EntityHitResult hit) || hit.getEntity() != target)) {
+                return;
+            }
+            if (target instanceof LivingEntity living) {
                 onHurt(context.player(), living, payload.direction);
             }
         }

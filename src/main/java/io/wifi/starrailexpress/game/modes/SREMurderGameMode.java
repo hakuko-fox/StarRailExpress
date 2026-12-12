@@ -193,7 +193,7 @@ public class SREMurderGameMode extends GameMode {
 
         Harpymodloader.FORCED_MODDED_ROLE.clear();
         Harpymodloader.FORCED_MODDED_MODIFIER.clear();
-        FactionCardForcing.settleRound(serverWorld);
+        PlayerRoleWeightManager.ForcePlayerTeam.clear();
     }
 
     // 执行指定函数的辅助方法
@@ -245,8 +245,15 @@ public class SREMurderGameMode extends GameMode {
     public static void assignModifiers(int desiredModifierCount, ServerLevel serverWorld,
             SREGameWorldComponent gameWorldComponent,
             List<ServerPlayer> players) {
+        assignModifiers(desiredModifierCount, serverWorld, gameWorldComponent, players, true);
+    }
+
+    protected static void assignModifiers(int desiredModifierCount, ServerLevel serverWorld,
+            SREGameWorldComponent gameWorldComponent, List<ServerPlayer> players, boolean startingRound) {
         WorldModifierComponent worldModifierComponent = WorldModifierComponent.KEY.get(serverWorld);
-        worldModifierComponent.clearAll();
+        if (startingRound) {
+            worldModifierComponent.clearAll();
+        }
 
         // 使用临时映射存储要添加的修饰符，避免在遍历过程中修改数据结构
         Map<UUID, HashSet<SREModifier>> tempModifierAssignments = new HashMap<>();
@@ -255,6 +262,9 @@ public class SREMurderGameMode extends GameMode {
         int killerMods = (int) allModifiers.stream().filter(modifier -> modifier.killerOnly).count();
         Collections.shuffle(allModifiers);
         ModifierRotationSavedData modifierRotation = ModifierRotationSavedData.get(serverWorld);
+        if (startingRound) {
+            modifierRotation.advanceRound();
+        }
         if (modifierRotation.isEnabled()) {
             allModifiers.sort(Comparator
                     .comparingInt((SREModifier modifier) -> {
@@ -287,7 +297,7 @@ public class SREMurderGameMode extends GameMode {
         }
         ArrayList<ServerPlayer> shuffledPlayers = new ArrayList<>(players);
         for (var mod : allModifiers) {
-            if (modifierRotation.isEnabled() && !isModifierRotationEligible(mod, serverWorld)) {
+            if (SREDisableManager.isModifierDisabled(mod, serverWorld)) {
                 continue;
             }
             Collections.shuffle(shuffledPlayers);
@@ -312,10 +322,6 @@ public class SREMurderGameMode extends GameMode {
                     }
                 }
             }
-            if (SREDisableManager.isModifierDisabled(mod, serverWorld)) {
-                continue;
-            }
-
             // 名单只决定修饰符是否启用（上面的过滤），数量始终沿用 MODIFIER_MAX，名单不再接管数量。
             int m_max = Harpymodloader.MODIFIER_MAX.getOrDefault(mod.identifier(), 1);
             int targetAssignments = specificDesiredRoleCount;
@@ -380,13 +386,13 @@ public class SREMurderGameMode extends GameMode {
         worldModifierComponent.syncNow();
 
         if (modifierRotation.isEnabled()) {
-            Set<SREModifier> assignedThisRound = tempModifierAssignments.values().stream()
+            Set<SREModifier> assignedThisRound = players.stream()
+                    .map(worldModifierComponent::getModifiers)
                     .flatMap(Collection::stream)
-                    .filter(modifier -> isModifierRotationEligible(modifier, serverWorld))
+                    .filter(modifier -> !SREDisableManager.isModifierDisabled(modifier, serverWorld))
                     .collect(Collectors.toSet());
             for (SREModifier modifier : assignedThisRound)
                 modifierRotation.markPlayed(modifier.identifier().toString());
-            modifierRotation.advanceRound();
         }
 
         for (ServerPlayer player : players) {

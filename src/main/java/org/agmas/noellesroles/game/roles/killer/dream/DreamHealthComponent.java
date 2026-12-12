@@ -334,7 +334,8 @@ public class DreamHealthComponent implements RoleComponent {
         if (!(player instanceof ServerPlayer sp) || damage <= 0) {
             return false;
         }
-        if (!GameUtils.isPlayerAliveAndSurvival(sp)) {
+        if (!GameUtils.isPlayerAliveAndSurvival(sp)
+                || org.agmas.noellesroles.role_data.vtuber.NineMuiRoleData.isPetrified(sp)) {
             return false;
         }
         if (attacker != null && !org.agmas.noellesroles.game.command_block.CommandBlockCombat.allowsHimStrike(attacker, sp)) {

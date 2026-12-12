@@ -9,6 +9,21 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** 无需启动游戏的职业生命周期接入回归检查。 */
 class RoleTransitionRegressionTest {
+    @Test
+    void refusedEverlyRevivalPreservesTheBodyAndIsExcludedFromTheRestoredCount() throws Exception {
+        String source = read("org/agmas/noellesroles/game/roles/vtuber/VtuberRoleRuntime.java");
+        int start = source.indexOf("private static boolean restoreSnapshot(");
+        String restore = source.substring(start, source.indexOf("\n    }", start));
+        int revive = restore.indexOf("GameUtils.revivePlayer(");
+        int refused = restore.indexOf("if (GameUtils.isPlayerEliminated(player)) return false;");
+        assertTrue(revive >= 0 && refused > revive);
+        assertTrue(restore.indexOf("body.discard()") > refused);
+        assertTrue(restore.indexOf("player.teleportTo(") > refused);
+        assertTrue(restore.indexOf("player.setHealth(") > refused);
+        int skip = source.indexOf("if (!restoreSnapshot(player, snapshot, wasDead)) continue;");
+        assertTrue(skip >= 0 && source.indexOf("restored++") > skip);
+    }
+
     private static String read(String path) throws Exception {
         return Files.readString(Path.of("src/main/java/" + path)).replace("\r\n", "\n");
     }

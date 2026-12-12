@@ -48,18 +48,18 @@ public class LaozhangRole extends NormalRole {
     @Override
     public void serverTick(ServerPlayer player) {
         ConnectionData data = RoleData.getNullable(ConnectionData.class, player);
-        if (data == null || !GameUtils.isPlayerAliveAndSurvival(player)) {
+        if (data == null) {
             return;
         }
         long now = player.level().getGameTime();
-        if (now >= data.rewindAt) {
-            data.rewindAt = Long.MAX_VALUE;
+        boolean alive = GameUtils.isPlayerAliveAndSurvival(player);
+        if (data.consumeRewind(now, alive)) {
             VtuberRoleRuntime.rewindLivingPlayer(player, REWIND_SECONDS);
         }
-        if (now >= data.nextConnectionCheck) {
+        if (alive && now >= data.nextConnectionCheck) {
             data.nextConnectionCheck = now + CONNECTION_INTERVAL;
             if (player.getRandom().nextFloat() < 0.3F) {
-                data.rewindAt = now + CONNECTION_LOSS_TICKS;
+                data.scheduleRewind(now);
                 player.addEffect(new MobEffectInstance(ModEffects.MOVE_BANED, CONNECTION_LOSS_TICKS, 0));
                 player.addEffect(new MobEffectInstance(ModEffects.VOICE_SILENCE, CONNECTION_LOSS_TICKS, 0));
                 player.addEffect(new MobEffectInstance(ModEffects.DEAFNESS, CONNECTION_LOSS_TICKS, 0));
@@ -67,13 +67,29 @@ public class LaozhangRole extends NormalRole {
         }
     }
 
-    private static final class ConnectionData extends SimpleRoleData {
+    static final class ConnectionData extends SimpleRoleData {
         private long nextConnectionCheck;
         private long rewindAt = Long.MAX_VALUE;
 
-        private ConnectionData(RoleDataContext context) {
+        ConnectionData(RoleDataContext context) {
             super(context);
+        }
+
+        @Override
+        public void init() {
             nextConnectionCheck = player.level().getGameTime() + CONNECTION_INTERVAL;
+            rewindAt = Long.MAX_VALUE;
+        }
+
+        void scheduleRewind(long now) {
+            rewindAt = now + CONNECTION_LOSS_TICKS;
+        }
+
+        boolean consumeRewind(long now, boolean alive) {
+            if (now < rewindAt) return false;
+            boolean due = now == rewindAt && alive;
+            rewindAt = Long.MAX_VALUE;
+            return due;
         }
 
         @Override public void writeToSyncNbt(CompoundTag tag, HolderLookup.Provider provider) {}

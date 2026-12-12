@@ -170,6 +170,17 @@ public class RoleAssignmentManager {
         List<RoleInstance> expandedRoles = new ArrayList<>(roles);
         List<SRERole> companionRoles = new ArrayList<>();
         List<SRERole> companedRoles = new ArrayList<>();
+        // Natural Luna/Yoru draws already occupy two seats. Keep both safe while
+        // other linked roles replace candidates and expand only unmatched Luna draws.
+        int pairedYorus = 0;
+        for (var instance : roles) {
+            if (instance.role() instanceof org.agmas.noellesroles.role.vtuber.YoruRole) {
+                pairedYorus++;
+                companedRoles.add(instance.role());
+            } else if (instance.role() instanceof org.agmas.noellesroles.role.vtuber.LunaRole) {
+                companedRoles.add(instance.role());
+            }
+        }
         for (var role : oldRoles) {
             ArrayList<SRERole> companions = getCompanionRoles(role.role());
             if (!expandedRoles.contains(role)) {
@@ -181,6 +192,11 @@ public class RoleAssignmentManager {
             }
             for (var companion : companions) {
                 if (companion == null) {
+                    continue;
+                }
+                if (pairedYorus > 0 && role.role() instanceof org.agmas.noellesroles.role.vtuber.LunaRole
+                        && companion instanceof org.agmas.noellesroles.role.vtuber.YoruRole) {
+                    pairedYorus--;
                     continue;
                 }
                 int slotsToFree = Math.max(1, companion.getOccupiedRoleCount());
