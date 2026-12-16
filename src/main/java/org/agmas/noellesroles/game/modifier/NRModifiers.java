@@ -26,6 +26,7 @@ import org.agmas.harpymodloader.events.ResetPlayerEvent;
 import org.agmas.harpymodloader.modifiers.HMLModifiers;
 import org.agmas.harpymodloader.modifiers.SREModifier;
 import org.agmas.noellesroles.Noellesroles;
+import org.agmas.noellesroles.content.effects.TrueDreamPolicy;
 import org.agmas.noellesroles.game.modifier.expedition.ExpeditionComponent;
 import org.agmas.noellesroles.game.modifier.fatskinny.FatSkinnyModifier;
 import org.agmas.noellesroles.game.modifier.coward.CowardModifier;
@@ -107,6 +108,24 @@ public class NRModifiers {
             .setDefaultEnableChance(2000)
             .setDefaultEnableNeededPlayerCount(6)
             .setAddedVersion("4.4");
+    /** 迷途修饰符：仅分配给船长（隐藏修饰符），标记其属于杀手阵营。 */
+    public static final SREModifier LOST_WAY = HMLModifiers.registerModifier(new SREModifier(
+            Noellesroles.id("lost_way"),
+            0x4A6FA5,
+            null,
+            null,
+            false,
+            false) {
+        @Override
+        public int getRoundMaxCount(net.minecraft.server.level.ServerLevel level,
+                SREGameWorldComponent game, List<ServerPlayer> players, String mapName) {
+            return 0;
+        }
+    }).setHidden(true)
+            .setCanSetSpawnInfoInConfig(false)
+            .setDefaultEnableChance(0)
+            .setDefaultMax(0)
+            .setAddedVersion("4.5");
 
     /** 远征队修饰符 */
     public static SREModifier EXPEDITION = HMLModifiers.registerModifier(new SREModifier(
@@ -253,7 +272,7 @@ public class NRModifiers {
             false))
             .setDefaultMax(0)
             .setDefaultEnableChance(0)
-            .setAddedVersion("4.4");
+            .setAddedVersion("4.5");
 
     /** 瘦子修饰符：模型左右压扁变瘦，并被周围玩家挤压移动 */
     public static SREModifier SKINNY = HMLModifiers.registerModifier(new SREModifier(
@@ -273,6 +292,17 @@ public class NRModifiers {
             .setServerGameTickEvent(UnstablePersonModifier::serverTick)
             .setDefaultMax(1)
             .setDefaultEnableChance(2000);
+    /** 梦者修饰符：仅平民 5% 概率获得，睡觉任务权重提升 75%，睡觉有概率进入梦乡，醒来瞬间有概率坠入真实梦境 */
+    public static final SREModifier DREAMER = HMLModifiers.registerModifier(new SREModifier(
+            Noellesroles.id("dreamer"),
+            0x9E86FF,
+            null,
+            null,
+            false,
+            false))
+            .setDefaultMax(1)
+            .setDefaultEnableChance(TrueDreamPolicy.DREAMER_MODIFIER_CHANCE)
+            .setAddedVersion("4.5");
 
     /**
      * 初始化修饰符系统
@@ -286,6 +316,7 @@ public class NRModifiers {
         INTROVERTED.civilianOnly = true;
         // 胆小鬼只出现在平民身上（平民：好人阵营且不属于警长阵营，见 RoleTeam.CIVILIAN）
         COWARD.setCanOnlyBeAppliedToTeam(RoleTeam.CIVILIAN);
+        DREAMER.setCanOnlyBeAppliedToTeam(RoleTeam.CIVILIAN);
         // 胖子与瘦子互斥：同一名玩家身上不会共存（生成时排除 + 运行时兜底），
         // 介绍页也会显示在「互斥修饰符」分组（原 addBothRelatedModifier 的关联展示已被其取代）
         FAT.addTwoWayOpposingModifier(SKINNY);
@@ -296,6 +327,9 @@ public class NRModifiers {
         // 只关联钟表匠：神父由转职产生，不能进关联扩展/名单刷新
         GODS_MISSION.addBothRelatedRole(ModRoles.CLOCKMAKER);
         ModRoles.PRIEST.addRelatedModifier(GODS_MISSION);
+        LOST_WAY.canOnlyBeAppliedTo = new HashSet<>(List.of(ModRoles.CONDUCTOR));
+        LOST_WAY.addBothRelatedRole(ModRoles.CONDUCTOR);
+        LOST_WAY.addBothRelatedRole(ModRoles.NAVIGATOR);
         excludeLeonFromAllModifiers();
         assignModifierComponents();
         TaxedModifier.init();

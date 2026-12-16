@@ -81,19 +81,25 @@ public class CustomItem extends Item implements SREItemProperties.LeftClickHurta
                 && !CustomItemRuntime.ensureCanUse(serverPlayer, data)) {
             return InteractionResultHolder.fail(stack);
         }
+        if (data.enableSneakUse && player.isShiftKeyDown()) {
+            if (player instanceof ServerPlayer serverPlayer && !CustomItemRuntime.executeSneakUse(serverPlayer, stack, data)) {
+                return InteractionResultHolder.fail(stack);
+            }
+            return InteractionResultHolder.consume(stack);
+        }
         switch (data.kind()) {
             case BASIC -> {
                 // 没有任何可用行为（没配指令 / 冷却 / 消耗），或正在冷却中：不给反馈（不摆臂）
                 if (data.basicDoesNothing() || CustomItemRuntime.isOnCooldown(player, stack)) {
                     return InteractionResultHolder.pass(stack);
                 }
-                if (!world.isClientSide() && player instanceof ServerPlayer serverPlayer) {
-                    CustomItemRuntime.executeBasic(serverPlayer, stack, data);
+                if (player instanceof ServerPlayer serverPlayer && !CustomItemRuntime.executeBasic(serverPlayer, stack, data)) {
+                    return InteractionResultHolder.fail(stack);
                 }
                 return InteractionResultHolder.consume(stack);
             }
             case CHARGE -> {
-                if (CustomItemRuntime.isOnCooldown(player, stack)) {
+                if (player instanceof ServerPlayer serverPlayer && !ActiveItemUse.check(serverPlayer, stack, data)) {
                     return InteractionResultHolder.fail(stack);
                 }
                 player.startUsingItem(hand);
@@ -140,8 +146,8 @@ public class CustomItem extends Item implements SREItemProperties.LeftClickHurta
                 if (data.weaponDoesNothing() || CustomItemRuntime.isOnCooldown(player, stack)) {
                     return InteractionResultHolder.pass(stack);
                 }
-                if (!world.isClientSide() && player instanceof ServerPlayer serverPlayer) {
-                    CustomItemRuntime.useVanillaWeapon(serverPlayer, stack, data);
+                if (player instanceof ServerPlayer serverPlayer && !CustomItemRuntime.useVanillaWeapon(serverPlayer, stack, data)) {
+                    return InteractionResultHolder.fail(stack);
                 }
                 return InteractionResultHolder.consume(stack);
             }
@@ -166,7 +172,7 @@ public class CustomItem extends Item implements SREItemProperties.LeftClickHurta
             }
             case FOOD -> {
                 // 冷却中（含开局安全时间的强制冷却）：不能食用
-                if (CustomItemRuntime.isOnCooldown(player, stack)) {
+                if (player instanceof ServerPlayer serverPlayer && !ActiveItemUse.check(serverPlayer, stack, data)) {
                     return InteractionResultHolder.fail(stack);
                 }
                 if (data.isDrink || player.canEat(false)) {
@@ -193,8 +199,21 @@ public class CustomItem extends Item implements SREItemProperties.LeftClickHurta
     public InteractionResult interactLivingEntity(ItemStack stack, Player user, LivingEntity entity,
             InteractionHand hand) {
         CustomItemData data = CustomItemLoader.getData(stack);
-        if (data == null || data.kind() != CustomItemData.Kind.CUFF) {
+        if (data == null) {
             return InteractionResult.PASS;
+        }
+        if (data.kind() != CustomItemData.Kind.CUFF) {
+            if (!data.enableEntityInteract || !(entity instanceof Player)) {
+                return InteractionResult.PASS;
+            }
+            if (user.level().isClientSide()) {
+                return InteractionResult.SUCCESS;
+            }
+            if (!(user instanceof ServerPlayer serverPlayer) || !(entity instanceof Player target)) {
+                return InteractionResult.PASS;
+            }
+            return CustomItemRuntime.executeEntityInteract(serverPlayer, stack, data, target)
+                    ? InteractionResult.SUCCESS : InteractionResult.FAIL;
         }
         if (user.level().isClientSide()) {
             // 客户端只负责挥手反馈，实际铐人在服务端做；目标不是玩家就不给反馈（服务端也不会做事）
@@ -299,6 +318,8 @@ public class CustomItem extends Item implements SREItemProperties.LeftClickHurta
         }
         return switch (data.kind()) {
             case FOOD -> {
+                // 吃完时条件、背包、经验可能已变化。拒绝时连原版食物数值也不结算。
+                if (!ActiveItemUse.begin(player, stack, data)) yield stack;
                 if (data.consumeOnEat) {
                     // 原版路径：施加食物数值并消耗 1 个
                     ItemStack result = super.finishUsingItem(stack, level, entity);
@@ -414,6 +435,12 @@ public class CustomItem extends Item implements SREItemProperties.LeftClickHurta
     @Override
     public int getBarColor(ItemStack stack) {
         return CustomItemRuntime.durabilityBarColor(stack);
+    }
+
+    @Override
+    public boolean isFoil(ItemStack stack) {
+        CustomItemData data = CustomItemLoader.getData(stack);
+        return (data != null && data.enchantmentGlint) || super.isFoil(stack);
     }
 
     // ==================== tooltip ====================

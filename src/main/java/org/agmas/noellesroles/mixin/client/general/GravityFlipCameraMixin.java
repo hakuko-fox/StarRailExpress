@@ -50,6 +50,14 @@ public abstract class GravityFlipCameraMixin {
         if (client.player != null && GravityFlipEffect.isFlipped(client.player)) {
             matrix.rotateZ((float) Math.PI);
         }
+        // 「禁用屏幕抖动」/「防止晕 3D」：梦境状态的持续倾斜不再叠加（重力颠倒属玩法，保留）。
+        if (!io.wifi.starrailexpress.SREClientConfig.screenShakeDisabled()) {
+            float dreamRoll = org.agmas.noellesroles.client.dream.TrueDreamClient.getCameraRollRadians(
+                    client.getTimer().getGameTimeDeltaPartialTick(false));
+            if (Math.abs(dreamRoll) > 1.0E-4F) {
+                matrix.rotateZ(dreamRoll);
+            }
+        }
         return matrix;
     }
 }

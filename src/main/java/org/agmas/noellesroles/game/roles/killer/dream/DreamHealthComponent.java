@@ -23,6 +23,7 @@ import io.wifi.starrailexpress.cca.SREWeakArmorPlayerComponent;
 import io.wifi.starrailexpress.game.GameUtils;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
@@ -108,7 +109,9 @@ public class DreamHealthComponent implements RoleComponent {
         });
         // 伤害被护盾格挡抵消后，若虚拟血量已清零则恢复回到 1/8
         OnShieldBroken.EVENT.register((victim, killer) -> {
-            if (victim instanceof ServerPlayer sp) {
+            // 双刃决斗的盾层已折算进血量，扣至零时不能再通过破盾事件回血。
+            if (victim instanceof ServerPlayer sp
+                    && !org.agmas.noellesroles.game.roles.neutral.rival_blades.RivalBladesRole.isDueling(sp)) {
                 KEY.get(sp).restoreToAtLeastEighth();
             }
         });
@@ -338,6 +341,7 @@ public class DreamHealthComponent implements RoleComponent {
                 || org.agmas.noellesroles.role_data.vtuber.NineMuiRoleData.isPetrified(sp)) {
             return false;
         }
+        if (org.agmas.noellesroles.game.roles.neutral.cockroach.CockroachPounce.protects(sp, attacker)) return false;
         if (attacker != null && !org.agmas.noellesroles.game.command_block.CommandBlockCombat.allowsHimStrike(attacker, sp)) {
             return false;
         }
@@ -579,6 +583,35 @@ public class DreamHealthComponent implements RoleComponent {
         bonusMaxHealth = Math.max(0, RoleComponent.getIntTagOrDefault(tag, "bonusMaxHealth", 0));
         baseHealth = RoleComponent.getIntTagOrDefault(tag, "baseHealth", effectiveMaxHealth());
         lastHurtGameTime = RoleComponent.getLongTagOrDefault(tag, "lastHurt", 0);
+    }
+
+    /**
+     * 回溯快照里的捕获时刻（原版世界 tick）。亡命徒回溯不会回退原版世界时间，
+     * 因此恢复后需要按经过的 tick 平移懒回血基线，否则残血会被立刻重算成满血。
+     */
+    private static final String REWIND_CAPTURE_TICK = "rewindCaptureTick";
+
+    @Override
+    public void writeToRewindNbt(CompoundTag tag, HolderLookup.Provider lookup) {
+        writeToSyncNbt(tag, lookup);
+        // 只记录受伤态的基线：从未受伤（lastHurtGameTime == 0）时无需平移。
+        if (lastHurtGameTime > 0 && player != null) {
+            tag.putLong(REWIND_CAPTURE_TICK, player.level().getGameTime());
+        }
+    }
+
+    @Override
+    public void readFromRewindNbt(CompoundTag tag, HolderLookup.Provider lookup) {
+        readFromSyncNbt(tag, lookup);
+        if (lastHurtGameTime <= 0 || player == null || !tag.contains(REWIND_CAPTURE_TICK, Tag.TAG_LONG)) {
+            return;
+        }
+        // 把受伤基线按「回溯窗口内流逝的世界 tick」前移，保持 (当前时刻 - 受伤时刻) 不变，
+        // 这样懒回血算出的有效血量与捕获节点完全一致。旧快照没有该字段时保持原样。
+        long elapsed = player.level().getGameTime() - tag.getLong(REWIND_CAPTURE_TICK);
+        if (elapsed > 0) {
+            lastHurtGameTime += elapsed;
+        }
     }
 
     @Override

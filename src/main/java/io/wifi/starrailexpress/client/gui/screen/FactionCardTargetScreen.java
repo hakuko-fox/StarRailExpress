@@ -17,7 +17,6 @@ package io.wifi.starrailexpress.client.gui.screen;
 
 import io.wifi.starrailexpress.api.SRERole;
 import io.wifi.starrailexpress.api.TMMRoles;
-import io.wifi.starrailexpress.backpack.CustomCardRolePool;
 import io.wifi.starrailexpress.client.data.ClientPlayerDataCache;
 import io.wifi.starrailexpress.client.ui.SRETheme;
 import io.wifi.starrailexpress.progression.ProgressionState.FactionCardType;
@@ -41,13 +40,8 @@ import static io.wifi.starrailexpress.client.gui.screen.CardTargetLayout.*;
  *
  * <h2>与旧版的区别</h2>
  * 旧版是「选一个阵营」（杀手 / 平民 / 中立 / 杀手中立）；现在改成在当前玩家
- * <b>今日的个人职业池</b>里选一个具体职业（池子一天一刷新，按日 + UUID 生成，见
- * {@link CustomCardRolePool}）。
- *
- * <p>
- * 选定后并不写死结果：卡只是把这个职业的抽取概率大幅拉高（类似 {@code forceRole} 的效果），
- * 职业能不能进本局职业池仍受地图禁用 / 职业启用 / 数量上限限制，抽不到就在局末退卡
- * （统一裁决在 {@code io.wifi.starrailexpress.backpack.FactionCardForcing}）。
+ * <b>今日的个人职业池</b>里选一个具体职业（以服务端下发为准）。
+ * 合法目标在下一局优先分配，分不到则退卡。
  *
  * <p>
  * 这里只负责「选哪个职业、把命令发出去」：选中后走
@@ -106,7 +100,7 @@ public class FactionCardTargetScreen extends Screen {
         for (String id : ids) {
             ResourceLocation roleId = ResourceLocation.tryParse(id);
             SRERole role = roleId == null ? null : TMMRoles.getRole(roleId);
-            if (role != null) {
+            if (role != null && !org.agmas.harpymodloader.SREDisableManager.isRoleDisabled(role)) {
                 pool.add(role);
             }
         }
@@ -249,6 +243,12 @@ public class FactionCardTargetScreen extends Screen {
                 int row = i / COLUMNS;
                 if (inside(mouseX, mouseY, colX(col), rowY(row), colW, ROW_H)) {
                     SRERole role = pool.get(poolIndex);
+                    if (displayedPool == null || !displayedPool.contains(role.identifier().toString())
+                            || org.agmas.harpymodloader.SREDisableManager.isRoleDisabled(role)) {
+                        displayedPool = null;
+                        refreshPool();
+                        return true;
+                    }
                     sendCommand("sre:pass activate " + FactionCardType.CUSTOM.questKey + " "
                             + role.identifier());
                     onClose();

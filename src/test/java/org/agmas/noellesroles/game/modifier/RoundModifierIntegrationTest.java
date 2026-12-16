@@ -13,7 +13,11 @@ class RoundModifierIntegrationTest {
     @Test
     void otherClientsReceiveTheRiftAndTheReportShortcutCannotStartAMeeting() throws Exception {
         assertTrue(source("org/agmas/noellesroles/init/ModEffects").contains("EffectBroadcastSync.register(UNSTABLE_SHIFT)"));
-        assertTrue(source("org/agmas/noellesroles/init/EffectBroadcastSync").contains("PlayerLookup.tracking(player)"));
+        String sync = source("org/agmas/noellesroles/init/EffectBroadcastSync");
+        assertTrue(sync.contains("HiddenEffectBroadcaster.register(effect"));
+        assertTrue(sync.contains("HiddenEffectBroadcaster.syncNow(player, effect)"));
+        assertTrue(source("io/wifi/starrailexpress/network/traffic/HiddenEffectBroadcaster")
+                .contains("PlayerLookup.tracking(subject)"));
         String prompt = source("net/exmo/sre/meeting/client/MeetingReportClientHandler");
         assertTrue(prompt.substring(prompt.indexOf("public static boolean canPromptBodyMeeting("))
                 .contains("UnstablePersonModifier.isShifted(client.player)"));

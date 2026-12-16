@@ -16,6 +16,8 @@
 package org.agmas.harpymodloader.modded_murder;
 
 import io.wifi.starrailexpress.api.SRERole;
+import io.wifi.starrailexpress.backpack.FactionCardForcing;
+import net.minecraft.server.level.ServerPlayer;
 import io.wifi.starrailexpress.api.TMMRoles;
 import net.minecraft.resources.ResourceLocation;
 import org.agmas.harpymodloader.Harpymodloader;
@@ -47,6 +49,24 @@ public class RoleAssignmentPool {
     private final boolean allowUnlimitedRepeats;
     private Set<SRERole> drawnRoles;
     public boolean ignoreeRoleOccupiedCount = false;
+    private final Map<ResourceLocation, Integer> cardRequests = new java.util.LinkedHashMap<>();
+
+    /** Only actual participants' requests, never administrator force-role requests. */
+    public void prioritizeCards(List<ServerPlayer> players) {
+        cardRequests.clear();
+        players.stream().sorted(java.util.Comparator.comparing(ServerPlayer::getUUID)).forEach(player -> {
+            var id = player.getUUID();
+            if (Harpymodloader.FORCED_MODDED_ROLE.containsKey(id)) return;
+            SRERole role = FactionCardForcing.targetRole(id);
+            if (!FactionCardForcing.isRoundTargetAllowed(role, player.serverLevel(), players.size())
+                    || !roleWeights.getKeys().contains(role)) return;
+            cardRequests.merge(role.identifier(), 1, Integer::sum);
+        });
+    }
+
+    public boolean isCardRequested(SRERole role) {
+        return cardRequests.containsKey(role.identifier());
+    }
 
     RoleAssignmentPool(String poolName, WeightedUtil<SRERole> roleWeights,
             Map<ResourceLocation, Integer> roleCountMap,
@@ -108,9 +128,6 @@ public class RoleAssignmentPool {
         // 构建权重映射
         HashMap<SRERole, Float> roleWeights = new HashMap<>();
         HashMap<SRERole, Float> forcedRoles = new HashMap<>();
-        // 本局「指定角色卡」请求的职业：只抬权重，不保证进池（禁用 / 未启用 / 模式专属仍会被过滤掉）
-        var cardRoleBoosts = PlayerRoleWeightManager.cardRoleBoosts();
-        HashMap<SRERole, Float> boostedRoles = new HashMap<>();
         for (SRERole role : availableRoles) {
             boolean forced = isMapForced(role);
             float weight = 1f;
@@ -127,12 +144,7 @@ public class RoleAssignmentPool {
             if (forced) {
                 forcedRoles.put(role, weight);
             }
-            Float boost = cardRoleBoosts.get(role.identifier());
-            if (boost != null && boost > 1f) {
-                boostedRoles.put(role, boost);
-            }
         }
-        applyCardRoleBoosts(roleWeights, boostedRoles);
         applyForcedWeights(roleWeights, forcedRoles);
 
         // 构建计数映射
@@ -188,26 +200,6 @@ public class RoleAssignmentPool {
     }
 
     /**
-     * 按「指定角色卡」的倍率抬高目标职业在池内的权重。
-     *
-     * <p>
-     * 与 {@link #applyForcedWeights} 的区别：这里<b>不是</b>必选，只是把该职业的抽取概率
-     * 放大若干倍，本局职业池里仍可能出现别的职业；也不会把被禁用 / 未启用的职业强行塞进池
-     * （它们在建池的过滤阶段就已经被排除了）。
-     */
-    private static void applyCardRoleBoosts(HashMap<SRERole, Float> roleWeights,
-            HashMap<SRERole, Float> boostedRoles) {
-        if (boostedRoles.isEmpty())
-            return;
-        for (var entry : boostedRoles.entrySet()) {
-            Float current = roleWeights.get(entry.getKey());
-            if (current == null || current <= 0f) {
-                continue;
-            }
-            roleWeights.put(entry.getKey(), current * entry.getValue());
-        }
-    }
-    /**
      * 从池中选择一个角色
      * 
      * @return 选中的角色，如果池为空则返回null
@@ -236,50 +228,26 @@ public class RoleAssignmentPool {
     }
 
     public List<SRERole> selectRoles(int count, Predicate<SRERole> condition) {
-        final int maxTrial = 3;
         int needCount = count;
         List<SRERole> selected = new ArrayList<>();
         for (int i = 0; i < needCount; i++) {
-            for (int j = 0; j < maxTrial; j++) {
-                int remainingSlots = needCount - i;
-                // Luna and Yoru consume two physical civilian seats, even in pools that
-                // otherwise ignore occupied-role counts. Never borrow a different faction's seat.
-                Predicate<SRERole> eligible = remainingSlots >= 2 ? condition
-                        : condition.and(candidate -> LunaRole.yoruCompanion(candidate) == null);
-                SRERole role = selectRole(drawnRoles == null || ignoreeRoleOccupiedCount ? eligible
-                        : eligible.and(candidate -> candidate.getOccupiedRoleCount() <= remainingSlots));
-                if (role != null) {
-                    SRERole companion = LunaRole.yoruCompanion(role);
-                    if (companion != null) {
-                        selected.add(role);
-                        selected.add(companion);
-                        i++;
-                        break;
-                    }
-                    int roleOccupiedCount = role.getOccupiedRoleCount();
-                    // 额外逻辑：occupiedRoleCount <= 0 表示不占用角色槽位（如迷失杀手）
-                    // 选中此角色但 needCount 不变，使其不占用正常杀手名额
-                    if (roleOccupiedCount <= 0) {
-                        selected.add(role);
-                        break;
-                    }
-                    if (ignoreeRoleOccupiedCount)
-                        roleOccupiedCount = 1;
-                    if (i + roleOccupiedCount <= needCount) {
-                        selected.add(role);
-                        needCount = needCount - (roleOccupiedCount - 1);
-                        break;
-                    } else {
-                        if (selected.size() > roleOccupiedCount - 1) {
-                            for (int k = 0; k < roleOccupiedCount - 1; k++) {
-                                selected.remove(0);
-                            }
-                            selected.add(role);
-                            break;
-                        }
-                    }
-                }
+            int remainingSlots = needCount - i;
+            // Never draw a role that cannot fit; the old replacement branch could evict
+            // a previously selected card target and consume counts for discarded draws.
+            Predicate<SRERole> fits = r -> condition.test(r)
+                    && (remainingSlots >= 2 || LunaRole.yoruCompanion(r) == null)
+                    && (ignoreeRoleOccupiedCount || r.getOccupiedRoleCount() <= remainingSlots);
+            SRERole role = selectRole(fits);
+            if (role == null) break;
+            selected.add(role);
+            SRERole companion = LunaRole.yoruCompanion(role);
+            if (companion != null) {
+                selected.add(companion);
+                i++;
+                continue;
             }
+            int occupied = ignoreeRoleOccupiedCount ? 1 : Math.max(1, role.getOccupiedRoleCount());
+            needCount -= occupied - 1;
         }
         return selected;
     }
@@ -316,11 +284,22 @@ public class RoleAssignmentPool {
         if (isEmpty()) {
             return null;
         }
-        SRERole selectedRole = drawnRoles == null ? null : roleWeights
-                .filter(condition.and(role -> !drawnRoles.contains(role))).selectRandomKeyBasedOnWeights();
-        if (selectedRole == null) {
-            selectedRole = roleWeights.filter(condition).selectRandomKeyBasedOnWeights();
+        var roleWeights2 = roleWeights.filter(r -> condition.test(r)
+                && roleCountMap.getOrDefault(r.identifier(), 1) > 0);
+        SRERole selectedRole = null;
+        for (var request : cardRequests.entrySet()) {
+            if (request.getValue() <= 0) continue;
+            selectedRole = roleWeights2.getKeys().stream()
+                    .filter(r -> request.getKey().equals(r.identifier())).findFirst().orElse(null);
+            if (selectedRole != null) {
+                request.setValue(request.getValue() - 1);
+                break;
+            }
         }
+        if (selectedRole == null && drawnRoles != null) {
+            selectedRole = roleWeights2.filter(role -> !drawnRoles.contains(role)).selectRandomKeyBasedOnWeights();
+        }
+        if (selectedRole == null) selectedRole = roleWeights2.selectRandomKeyBasedOnWeights();
         if (selectedRole == null) {
             return null;
         }
@@ -372,5 +351,24 @@ public class RoleAssignmentPool {
             drawnRoles.add(role);
         }
         addRoleCount(role, -i);
+    }
+
+    /**
+     * 把职业彻底从池子里剔除：不管它还能生成几个，之后都不会再被抽中。
+     *
+     * <p>用于两种场景：
+     * <ul>
+     * <li>与强制职业互斥的职业（不能和强制职业同局出现）；</li>
+     * <li>绑定生成出来的职业（已经随主职业进池，不能再从池子里自然抽到一份）。</li>
+     * </ul>
+     *
+     * <p>与 {@link #removeRoleCount(SRERole, int)} 的区别：后者只是扣名额，
+     * 名额还有剩余时职业仍可被抽中。
+     */
+    public void excludeRole(SRERole role) {
+        if (role == null)
+            return;
+        roleCountMap.put(role.identifier(), 0);
+        roleWeights.removeKey(role);
     }
 }

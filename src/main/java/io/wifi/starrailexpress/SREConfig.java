@@ -14,6 +14,7 @@
  */
 
 package io.wifi.starrailexpress;
+import io.wifi.utils.SreI18n;
 
 import io.wifi.ConfigCompact.ConfigClassHandler;
 import io.wifi.ConfigCompact.annotation.ConfigSync;
@@ -51,7 +52,7 @@ public class SREConfig implements ConfigData {
         } catch (IOException ex) {
             halloweenConfigReady = false;
             org.slf4j.LoggerFactory.getLogger(SREConfig.class).error(
-                    "[HalloweenOnline] 南瓜币配置迁移失败；保留原文件并禁止本次运行写回主配置，请修复后重启。同步失败关闭。");
+                    SreI18n.tr("sre.auto.d8d01aab83f1"));
         }
         // 仅为 SRE 主配置跳过构造时的自动 save，避免丢失未知字段或覆盖迁移失败的原文件。
         // 不改变通用 ConfigClassHandler；正常的后续手动保存仍沿用原 API。
@@ -384,6 +385,18 @@ public class SREConfig implements ConfigData {
     public boolean minigameTaskParallelMode = true;
     // 轮换模式下小游戏任务完成时的额外金币奖励
     public int minigameRotationCoinBonus = 0;
+    // 仅刷新小游戏任务：开启后常规任务仅刷出小游戏任务，并自动禁用依赖普通/特殊任务的职业与修饰符
+    @Tooltip
+    @ConfigSync(shouldSync = true)
+    public boolean minigameOnlyTasks = false;
+    // 完成小游戏任务发放的游戏代币数量
+    @Tooltip
+    @ConfigSync(shouldSync = true)
+    public int minigameTaskTokenReward = 2;
+    // 小游戏作为 Mood 任务完成时在基础任务金币之外额外奖励的金币
+    @Tooltip
+    @ConfigSync(shouldSync = true)
+    public int minigameMoodExtraCoins = 25;
     public int moneyPerKill = 100;
     public int grenadeMoneyPerKill = 80;
     public int grenadeMaxMoneyReward = 375;
@@ -755,6 +768,16 @@ public class SREConfig implements ConfigData {
     @Tooltip(count = 3)
     @ConfigEntry.BoundedDiscrete(min = 1, max = 10)
     public int trafficParticleFrequencyDivisor = 1;
+
+    /** 是否阻止玩家通过 Ponderer 功能页或命令新建自己的思索场景。 */
+    @ConfigEntry.Category(value = "ponderer")
+    @Tooltip
+    public boolean blockPondererCreateScene = true;
+
+    /** 是否阻止 Ponderer 已创建场景对应的物品触发按 W 的物品思索。 */
+    @ConfigEntry.Category(value = "ponderer")
+    @Tooltip
+    public boolean blockPondererItemPonder = true;
 
     public static boolean isUltraPerfMode() {
         return SREClientConfig.instance().ultraPerfMode;

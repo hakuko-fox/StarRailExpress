@@ -54,6 +54,7 @@ import org.agmas.noellesroles.content.effects.DeathReactionHandler;
 import org.agmas.noellesroles.content.effects.StatusAilmentHandler;
 import org.agmas.noellesroles.content.effects.TimeStopEffect;
 import org.agmas.noellesroles.content.effects.TomatoFormMobEffect;
+import org.agmas.noellesroles.content.effects.WeaponPassEffect;
 import org.agmas.noellesroles.game.backworld.BackworldOutlineEffectSync;
 import org.agmas.noellesroles.game.roles.killer.nostalgist.NostalgistBackworldEffectSync;
 import org.agmas.noellesroles.game.roles.killer.wraith_assassin.WraithDimensionEffectSync;
@@ -332,6 +333,27 @@ public class ModEffects {
             new VirtualHealthRestoreEffect(MobEffectCategory.BENEFICIAL, 0xFF6B9D));
 
     /**
+     * 武器通行证
+     * - 有益效果，金色
+     * - 1 级：可使用特殊原版武器（对他人虚拟血量造成伤害与击杀）
+     * - 2 级：在 1 级基础上追加弓 / 弩
+     * - 3 级：在 2 级基础上追加三叉戟
+     * - 效果本身不做 tick 逻辑，判定入口见 {@link WeaponPassEffect} 的静态方法；
+     * 与职业开关取「或」的关系：职业本来就有资格时不重复生效。
+     */
+    public static final Holder<MobEffect> WEAPON_PASS = register("weapon_pass", new WeaponPassEffect());
+
+    /**
+     * 攀爬
+     * - 有益效果，木棕色
+     * - 效果期间玩家可以空手对着紧贴的墙面右键开始攀爬，走的是侦察兵 / 冒险家同一套攀爬管线
+     * （判定入口 {@code ScoutRole#roleAllowsClimb(Player)}，客户端预判与服务端校验都会放行）；
+     * 仍然遵守空手抓墙、按空格或潜行松手、耗体力等既有规则
+     */
+    public static final Holder<MobEffect> CLIMB = register("climb",
+            new SimpleMobEffect(MobEffectCategory.BENEFICIAL, 0x7A5B34));
+
+    /**
      * 同级透视
      * - 正面（BENEFICIAL）效果，白色
      * - 仅作为「客户端渲染标记」：持有该效果的玩家之间，<b>药水等级相同</b>时互相透视
@@ -560,6 +582,9 @@ public class ModEffects {
     public static final Holder<MobEffect> INK_WASH_FILTER = register("ink_wash_filter",
             new SimpleMobEffect(MobEffectCategory.NEUTRAL, 0xD4D1C8));
 
+    public static final Holder<MobEffect> QINGXI_RED_SUN = register("qingxi_red_sun",
+            new SimpleMobEffect(MobEffectCategory.NEUTRAL, 0xC74332));
+
     /**
      * 玩家隔离：看不见/听不见其他玩家
      */
@@ -689,8 +714,22 @@ public class ModEffects {
      */
     public static final Holder<MobEffect> CHAT_BAN = register("chat_ban",
             new SimpleMobEffect(MobEffectCategory.HARMFUL, 0x666666));
+    /**
+     * 黑白领域（狂暴前奏）：<b>全场</b>生效的机制效果。
+     * <p>
+     * 包含移速 -20%、无法打开背包，以及领域内的黑白场景（视野附近的方块替换为黑白混凝土）。
+     */
     public static final Holder<MobEffect> MONOKUMA_FRENZY = register("monokuma_frenzy",
             new org.agmas.noellesroles.game.roles.neutral.monokuma.MonokumaFrenzyEffect());
+
+    /**
+     * 黑白滤镜（纯视觉）：驱动客户端全屏黑白（水墨）滤镜。
+     * <p>
+     * 这是<b>通用</b>效果：任何持有它的玩家都会看到黑白画面，客户端只按效果判定，不判断职业。
+     * 服务端目前只在黑白触发狂暴前奏时给黑白本人施加，其它玩家不会拿到这个效果。
+     */
+    public static final Holder<MobEffect> MONOKUMA_INK_FILTER = register("monokuma_ink_filter",
+            new SimpleMobEffect(MobEffectCategory.HARMFUL, 0x808080));
 
     /**
      * 伪装效果
@@ -751,9 +790,10 @@ public class ModEffects {
      * 领域标记（本模组各领域共享同一个效果，以等级区分领域）：
      * - 中性效果，幽紫色
      * - amplifier 0 = 愚者开会（1 级），1 = 咒术师角斗场（2 级），2 = 冒险家游记（3 级），
-     *   3 = 祈月者吞月（4 级），4 = 祈月者水中镜（5 级），5 = 轮盘恶魔轮盘决斗（6 级）
+     *   3 = 祈月者吞月（4 级），4 = 祈月者水中镜（5 级），5 = 轮盘恶魔轮盘决斗（6 级），
+     *   6 = 对立双刃竞技场（7 级，见 {@code RivalBladesArena#DOMAIN_MARK_LEVEL}）
      * - 规范：一个领域对应一个等级的领域标记药水效果，同等级领域标记药水效果不应当指代多个领域。
-     *   0~5 已全部分配，新增领域只能使用 6 及以上未占用等级，禁止复用已有等级。
+     *   0~6 已全部分配，新增领域只能使用 7 及以上未占用等级，禁止复用已有等级。
      * - 拥有此效果的玩家正处于某个领域中，无法被拉入另一个领域；
      * 由各领域在进入时授予对应等级，离场时移除。
      */
@@ -1026,6 +1066,17 @@ public class ModEffects {
     public static final Holder<MobEffect> GLITCH = register("glitch",
             new SimpleMobEffect(MobEffectCategory.HARMFUL, 0xE23CFF));
 
+    /**
+     * 真实梦境：间歇迷糊后沉浸在客户端幻境，外界躯体躺卧在床或地上。
+     */
+    public static final Holder<MobEffect> TRUE_DREAM = register("true_dream",
+            new SimpleMobEffect(MobEffectCategory.HARMFUL, 0x7B5CFF) {
+                @Override
+                public void onEffectEnded(ServerPlayer player) {
+                    org.agmas.noellesroles.content.effects.TrueDreamManager.onEffectEnded(player);
+                }
+            });
+
     /** 视野迷雾：根据效果等级计算雾的可见距离（格）。1 级=2 格，每升 1 级多看 3 格。 */
     public static float getVisionFogDistance(int amplifier) {
         return 2.0f + Math.max(0, amplifier) * 3.0f;
@@ -1224,7 +1275,7 @@ public class ModEffects {
 
     /**
      * 领域标记：返回玩家所处领域的 amplifier 等级（0=愚者开会，1=咒术师角斗场，2=冒险家游记，
-     * 3=祈月者吞月，4=祈月者水中镜，5=轮盘恶魔轮盘决斗）；不在任何领域返回 -1。
+     * 3=祈月者吞月，4=祈月者水中镜，5=轮盘恶魔轮盘决斗，6=对立双刃竞技场）；不在任何领域返回 -1。
      * 规范：一个领域对应一个等级的领域标记药水效果，同等级领域标记药水效果不应当指代多个领域，
      * 因此本返回值可直接作为领域身份判定，不会有一个等级指向两个领域的情况。
      */
@@ -1251,7 +1302,8 @@ public class ModEffects {
         var uuid = player.getUUID();
         if (WarlockDomainManager.isInDomain(uuid) || PoolerDomainManager.isInDomain(uuid)
                 || GroselleJourneyManager.isBanished(uuid)
-                || org.agmas.noellesroles.game.roles.neutral.roulette_devil.RouletteDevilSessions.inDuel(uuid)) return true;
+                || org.agmas.noellesroles.game.roles.neutral.roulette_devil.RouletteDevilSessions.inDuel(uuid)
+                || org.agmas.noellesroles.game.roles.neutral.rival_blades.RivalBladesArena.inDomain(uuid)) return true;
         for (ServerPlayer candidate : player.serverLevel().players()) {
             FoolRoleData fool = RoleData.getNullable(FoolRoleData.class, candidate);
             if (fool != null && fool.inMeeting && fool.meetingOriginalPositions.containsKey(uuid)) return true;
@@ -1298,6 +1350,7 @@ public class ModEffects {
         });
         StatusAilmentHandler.register();
         DeathReactionHandler.register();
+        org.agmas.noellesroles.content.effects.TrueDreamManager.register();
         // 把说话者侧的语音效果（重金属/回响）同步给所有客户端，
         // 否则听者客户端查不到说话者的效果，OpenAL 语音处理无法生效。
         org.agmas.noellesroles.voice.VoiceEffectSync.init();

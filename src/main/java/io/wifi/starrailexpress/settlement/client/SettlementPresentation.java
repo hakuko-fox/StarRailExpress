@@ -12,7 +12,7 @@ public final class SettlementPresentation {
     public static final int POSTER_TICKS=118;
     public static final int ENTRANCE_START=POSTER_TICKS+26, ENTRANCE_TICKS=30, ENTRANCE_STAGGER=6;
     public static final int ENTRANCE_END=ENTRANCE_START+ENTRANCE_TICKS+ENTRANCE_STAGGER;
-    public static final double ENTRANCE_HEIGHT=3.8;
+    public static final double ENTRANCE_HEIGHT=1.95;
     public static final int MAX_NAME_MARKERS=3, NAME_MARKER_WIDTH=78, NAME_MARKER_HEIGHT=12;
     public enum Action { STILL, PURCHASE, INTERACT, STRIKE, THROW, CAST, TRANSFORM }
     public enum Category { PURCHASE, INTERACTION, CONFLICT, CHANGE, STORY }
@@ -35,8 +35,8 @@ public final class SettlementPresentation {
     }
     public record Layout(int width, int height, float ui, Rect safe, Rect caption, Rect identity, Rect data, boolean stacked) { }
     public record HeroLayout(Rect portrait, Rect info, boolean stacked) { }
-    public record HeroText(Rect award, Rect name, Rect role, Rect stats, Rect statLabels, Rect victory,
-                           float roleScale, float victoryScale) { }
+    public record HeroText(Rect award, Rect name, Rect role, Rect score, Rect breakdown, Rect victory,
+                           float roleScale, float victoryScale, float scoreScale) { }
     public record Motion(double windup, double hit, double recover) { }
     public record Bounds(double x0, double y0, double z0, double x1, double y1, double z1) {
         public Bounds union(Bounds b) {
@@ -82,15 +82,23 @@ public final class SettlementPresentation {
         };
     }
 
-    /** 只预编排关键镜头，所有事件仍按原时间线播放；镜头间隔至少 40 tick。 */
+    /** 只预编排关键镜头，所有事件仍按原时间线播放；镜头间隔至少 40 tick，且优先保底最帅高潮事件。 */
     public static List<Cue> cues(SettlementSnapshot snapshot) {
         List<Cue> result = new ArrayList<>();
+        int climaxIdx = SettlementComic.selectFeature(snapshot, null).climaxEventIndex();
         int last = -1000;
         for (int i = 0; i < snapshot.events().size(); i++) {
             var event = snapshot.events().get(i);
             Category category = category(event.type());
             int tick = SettlementSnapshot.INTRO_TICKS + i * snapshot.eventTicks();
-            if ((category != Category.CONFLICT && category != Category.CHANGE) || tick - last < 40) continue;
+            if (category != Category.CONFLICT && category != Category.CHANGE) continue;
+            boolean isClimax = i == climaxIdx;
+            if (tick - last < 40) {
+                if (!isClimax || result.isEmpty()) continue;
+                int prevLast = result.size() >= 2 ? result.get(result.size() - 2).tick() : -1000;
+                if (tick - prevLast < 40) continue;
+                result.remove(result.size() - 1);
+            }
             // 优先聚焦仍站立的胜者，后台目标最多作为第二构图点，不飞向空中的尸体。
             UUID primary = winner(snapshot, event.source()) ? event.source()
                     : winner(snapshot, event.target()) ? event.target() : snapshot.mvp();
@@ -141,9 +149,11 @@ public final class SettlementPresentation {
         double detail = time < 320 ? hero : .94;
         UUID primary = snapshot.mvp(), secondary = null;
         Category category = Category.STORY;
-        double impact = pulse(time,ENTRANCE_END,13)*.45 + pulse(time,18,16)*.90;
-        double orbit = -.13*(1-smooth((stageTime(time)-18)/65));
-        double roll = -.018*hero;
+        double impact = pulse(time,ENTRANCE_END,12)*.42 + pulse(time,18,16)*.75;
+        double st = stageTime(time);
+        double orbit = time < POSTER_TICKS ? -.08
+                : time < SettlementSnapshot.INTRO_TICKS ? -.11 * (1 - smooth(st / 64)) : 0;
+        double roll = -.012*hero;
         // 二分查找，不在每帧遍历大量回放。
         int low = 0, high = cues.size();
         while (low < high) { int mid = (low+high)>>>1; if (cues.get(mid).tick() <= time) low=mid+1; else high=mid; }
@@ -172,23 +182,27 @@ public final class SettlementPresentation {
                 new Rect(width*.055,height*.25,width*.36,height*.64),false);
     }
 
-    /** 职业与胜负文案占独立轨道；窄屏也保留获胜文字，字号扩大后不会挤到贡献统计。 */
+    /** 最终分数独占大字轨道，明细放在分数下方，避免和姓名、职业挤在同一行。 */
     public static HeroText heroText(HeroLayout poster, float ui) {
-        Rect r=poster.info();
+        Rect r = poster.info();
         if (poster.stacked()) {
-            Rect role=new Rect(r.x+r.w*.52,r.y+r.h*.15,r.w*.48,r.h*.14);
-            Rect victory=new Rect(r.x,r.y+r.h*.76,r.w,r.h*.20);
-            return new HeroText(new Rect(r.x,r.y,r.w,r.h*.13),
-                    new Rect(r.x,r.y+r.h*.15,r.w*.48,r.h*.14),role,
-                    new Rect(r.x,r.y+r.h*.36,r.w,r.h*.22),new Rect(r.x,r.y+r.h*.59,r.w,r.h*.12),victory,
-                    (float)Math.min(1.20*ui,role.h/9),(float)Math.min(1.35*ui,victory.h/9));
+            Rect role = new Rect(r.x, r.y + r.h * .22, r.w, r.h * .13);
+            Rect score = new Rect(r.x, r.y + r.h * .37, r.w, r.h * .28);
+            Rect victory = new Rect(r.x, r.y + r.h * .86, r.w, r.h * .13);
+            return new HeroText(new Rect(r.x, r.y, r.w, r.h * .10),
+                    new Rect(r.x, r.y + r.h * .11, r.w, r.h * .10), role, score,
+                    new Rect(r.x, r.y + r.h * .66, r.w, r.h * .18), victory,
+                    (float) Math.min(1.12 * ui, role.h / 9), (float) Math.min(1.12 * ui, victory.h / 9),
+                    (float) Math.min(3.2 * ui, score.h / 9));
         }
-        Rect role=new Rect(r.x,r.y+r.h*.40,r.w,r.h*.15);
-        Rect victory=new Rect(r.x,r.y+r.h*.91,r.w,r.h*.09);
-        return new HeroText(new Rect(r.x,r.y,r.w,r.h*.19),
-                new Rect(r.x,r.y+r.h*.26,r.w,r.h*.12),role,
-                new Rect(r.x,r.y+r.h*.65,r.w,r.h*.15),new Rect(r.x,r.y+r.h*.80,r.w,r.h*.07),victory,
-                (float)Math.min(1.55*ui,role.h/9),(float)Math.min(1.55*ui,victory.h/9));
+        Rect role = new Rect(r.x, r.y + r.h * .30, r.w, r.h * .10);
+        Rect score = new Rect(r.x, r.y + r.h * .42, r.w, r.h * .24);
+        Rect victory = new Rect(r.x, r.y + r.h * .90, r.w, r.h * .09);
+        return new HeroText(new Rect(r.x, r.y, r.w, r.h * .12),
+                new Rect(r.x, r.y + r.h * .15, r.w, r.h * .12), role, score,
+                new Rect(r.x, r.y + r.h * .68, r.w, r.h * .18), victory,
+                (float) Math.min(1.35 * ui, role.h / 9), (float) Math.min(1.25 * ui, victory.h / 9),
+                (float) Math.min(4.6 * ui, score.h / 9));
     }
 
     /** 近景屏风只在纵向升起，位置不依赖当前焦点，切换人物不再拖动整块背板。 */
@@ -209,7 +223,7 @@ public final class SettlementPresentation {
     /** 正文字号固定，旁白高度按行数增长并封顶，超出部分由调用方裁剪滚动。 */
     public static Layout layout(int width, int height, boolean hero, boolean replay, int lines) {
         float ui = (float) clamp(Math.min(width/720.0, height/405.0), .72, 1.5);
-        double margin = Math.max(10, 22*ui), top = (hero||replay?32:62)*ui, footer = 22*ui;
+        double margin = Math.max(10, 22*ui), top = (hero||replay?28:44)*ui, footer = 20*ui;
         double captionW = Math.min(width-margin*2, 580*ui);
         double captionH = replay ? Math.min(height*.16, (24+Math.max(1, lines)*12)*ui) : 0;
         Rect caption = new Rect((width-captionW)/2, height-footer-captionH, captionW, captionH);
@@ -240,7 +254,7 @@ public final class SettlementPresentation {
     /** 以八个包围盒角点在机位基底中的范围拟合取景；道具、皇冠和双臂均由调用方纳入包围盒。 */
     public static Camera camera(Bounds bounds, Layout layout, Frame frame) {
         double aspect = layout.width/(double)layout.height;
-        double pitch = lerp(frame.detail, .17, -.018), yaw = frame.orbit;
+        double pitch = lerp(frame.detail, .016, -.010), yaw = frame.orbit;
         Vector3d forward = new Vector3d(Math.sin(yaw)*Math.cos(pitch),-Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch));
         Vector3d right = new Vector3d(forward).cross(0,1,0).normalize();
         Vector3d up = new Vector3d(right).cross(forward).normalize();
@@ -253,8 +267,8 @@ public final class SettlementPresentation {
             depth=Math.max(depth,Math.abs(d.dot(forward)));
         }
         // 取消大片职业面板预留，人物更充分填充实际安全画格。
-        double safeW=layout.safe.w/layout.width*.90, safeH=layout.safe.h/layout.height*.86;
-        double fov=lerp(frame.detail,46,32), tan=Math.tan(Math.toRadians(fov/2));
+        double safeW=layout.safe.w/layout.width*.88, safeH=layout.safe.h/layout.height*.82;
+        double fov=lerp(frame.detail,38,30), tan=Math.tan(Math.toRadians(fov/2));
         double distance=Math.max(3.3,depth+Math.max(extentX/(tan*aspect*safeW),extentY/(tan*safeH)));
         double maxDistance=Math.min(14.0,(center.z+13.5)/forward.z);
         if (distance > maxDistance) {
@@ -266,6 +280,32 @@ public final class SettlementPresentation {
         double sy=(layout.safe.cy()/layout.height-.5)*2*distance*tan;
         Vector3d look=new Vector3d(center).fma(-sx,right).fma(sy,up);
         Vector3d eye=new Vector3d(look).fma(-distance,forward);
+        if (eye.y < SettlementBackdropRenderer.FLOOR_Y + .25) {
+            double minPitch = Math.asin(clamp((SettlementBackdropRenderer.FLOOR_Y + .25 - center.y) / Math.max(.5, distance), -.5, .5));
+            pitch = Math.max(pitch, minPitch + .04);
+            forward = new Vector3d(Math.sin(yaw)*Math.cos(pitch),-Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch));
+            right = new Vector3d(forward).cross(0,1,0).normalize();
+            up = new Vector3d(right).cross(forward).normalize();
+            extentX=0; extentY=0; depth=0;
+            for (Vector3d corner : bounds.corners()) {
+                Vector3d d=corner.sub(center);
+                extentX=Math.max(extentX,Math.abs(d.dot(right)));
+                extentY=Math.max(extentY,Math.abs(d.dot(up)));
+                depth=Math.max(depth,Math.abs(d.dot(forward)));
+            }
+            tan = Math.tan(Math.toRadians(fov/2));
+            distance = Math.max(3.3,depth+Math.max(extentX/(tan*aspect*safeW),extentY/(tan*safeH)));
+            maxDistance = Math.min(14.0,(center.z+13.5)/forward.z);
+            if (distance > maxDistance) {
+                distance=maxDistance;
+                tan=Math.max(extentX/(Math.max(.5,distance-depth)*aspect*safeW),extentY/(Math.max(.5,distance-depth)*safeH));
+                fov=Math.min(128,Math.toDegrees(2*Math.atan(tan))); tan=Math.tan(Math.toRadians(fov/2));
+            }
+            sx=(layout.safe.cx()/layout.width-.5)*2*distance*tan*aspect;
+            sy=(layout.safe.cy()/layout.height-.5)*2*distance*tan;
+            look=new Vector3d(center).fma(-sx,right).fma(sy,up);
+            eye=new Vector3d(look).fma(-distance,forward);
+        }
         return new Camera(eye,look,fov,frame.roll);
     }
 

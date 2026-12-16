@@ -37,7 +37,14 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.item.ItemStack;
 import org.agmas.noellesroles.Noellesroles;
+import org.agmas.noellesroles.content.item.FilmItem;
+import org.agmas.noellesroles.game.roles.neutral.agent47.Agent47Role;
+import org.agmas.noellesroles.game.roles.neutral.director.DirectorOpeningManager;
+import org.agmas.noellesroles.game.roles.neutral.director.DirectorRole;
+import org.agmas.noellesroles.game.roles.neutral.director.DirectorWeaponType;
 import org.agmas.noellesroles.role_data.neutral.CandleBearerRoleData;
+import org.agmas.noellesroles.api.visual.SouthernCockroachVisualState;
+import org.agmas.noellesroles.role_data.neutral.CockroachRoleData;
 import org.agmas.noellesroles.game.roles.neutral.eagle.EagleRole;
 import org.agmas.noellesroles.role_data.neutral.DaywalkerRoleData;
 import org.agmas.noellesroles.role_data.neutral.GodfatherRoleData;
@@ -102,6 +109,9 @@ public final class LeaderFollowerEffects {
 
     /** 追随者逐日者立即获得的金币数 */
     private static final int DAYWALKER_FOLLOWER_COINS = 50;
+
+    /** 追随者南方大蟑螂立即获得的金币数 */
+    private static final int COCKROACH_FOLLOWER_COINS = 50;
 
     /** 森近霖之助 / 河城荷取（金币依附角色） */
     public static boolean isCoinDependentRole(SRERole role) {
@@ -182,7 +192,8 @@ public final class LeaderFollowerEffects {
         String path = followerRole.identifier().getPath();
 
         // 禁止释放（不应走到这里，仅防御）
-        if (path.equals("loose_end") || VariantLooseEndRole.isVariant(followerRole) || path.equals("leader")) {
+        if (path.equals("loose_end") || VariantLooseEndRole.isVariant(followerRole)
+                || path.equals("leader") || path.equals("lead_actor")) {
             return;
         }
 
@@ -220,6 +231,9 @@ public final class LeaderFollowerEffects {
             case "daywalker" -> applyDaywalker(leader, follower);
 
             case "rival_blades" -> applyRivalBlades(leader, follower);
+            case "director" -> applyDirector(leader, follower);
+            case "southern_cockroach" -> applySouthernCockroach(leader, follower);
+            case "agent47" -> applyAgent47(leader, follower);
             default -> applyGeneric(leader, follower);
         }
     }
@@ -599,6 +613,89 @@ public final class LeaderFollowerEffects {
                 Component.translatable("message.noellesroles.leader.daywalker_bonus"), false);
     }
 
+    /**
+     * 追随者：南方大蟑螂——蟑螂立即获得 50 金币、永久速度 2 与体积翻倍；领袖则伪装成大蟑螂（体积不变）。
+     */
+    private static void applySouthernCockroach(ServerPlayer leader, ServerPlayer follower) {
+        // 蟑螂：立即获得 50 金币
+        MoneyUtils.addToBalance(follower, COCKROACH_FOLLOWER_COINS);
+        // 蟑螂：永久速度 2（amplifier = 1 即速度 II），持续至游戏结束
+        permanentEffect(follower, MobEffects.MOVEMENT_SPEED, 1);
+        // 蟑螂：体积翻倍（走蟑螂自身的体型路线：体型步数翻倍 + SCALE_ID 修饰符刷新）
+        if (RoleData.getNullable(follower) instanceof CockroachRoleData cockroach) {
+            cockroach.doubleSizeByLeader(follower);
+        }
+
+        // 领袖：伪装成大蟑螂（仅外观，体积不变）
+        SouthernCockroachVisualState.setRoleEnabled(leader, true);
+
+        follower.displayClientMessage(
+                Component.translatable("message.noellesroles.leader.cockroach_bonus_follower",
+                        COCKROACH_FOLLOWER_COINS),
+                false);
+        leader.displayClientMessage(
+                Component.translatable("message.noellesroles.leader.cockroach_bonus"),
+                false);
+    }
+
+    /** 追随者：导演——导演获得 100 金币与 (目标数/3，至少 1) 个随机胶片，其主演永久速度 1；领袖获刀与一次性手枪。 */
+    private static void applyDirector(ServerPlayer leader, ServerPlayer follower) {
+        MoneyUtils.addToBalance(follower, 100);
+        int required = DirectorRole.resolveRequiredFilmCount(follower);
+        int filmCount = Math.max(1, required / 3);
+        DirectorWeaponType[] types = DirectorWeaponType.values();
+        for (int i = 0; i < filmCount; i++) {
+            DirectorWeaponType chosen = types[follower.getRandom().nextInt(types.length)];
+            ItemStack film = FilmItem.createFor(chosen);
+            if (!RoleUtils.insertStackInFreeSlot(follower, film)) {
+                spawnAtFeet(follower, film);
+            }
+        }
+        DirectorOpeningManager.onDirectorBecameFollower(follower);
+        giveItem(leader, TMMItems.KNIFE.getDefaultInstance());
+        giveItem(leader, ModItems.ONCE_REVOLVER.getDefaultInstance());
+        follower.displayClientMessage(
+                Component.translatable("message.noellesroles.leader.director_bonus_follower", 100, filmCount),
+                false);
+        leader.displayClientMessage(
+                Component.translatable("message.noellesroles.leader.director_bonus"),
+                false);
+    }
+
+    /** 追随者：代号47——代号47的一个随机隐藏目标立即转为明确目标，领袖与追随者各获得一把刀。 */
+    private static void applyAgent47(ServerPlayer leader, ServerPlayer follower) {
+        UUID revealed = Agent47Role.revealRandomHiddenTarget(follower);
+        giveKnife(leader);
+        giveKnife(follower);
+        if (revealed != null) {
+            ServerPlayer revealedPlayer = follower.serverLevel().getServer().getPlayerList().getPlayer(revealed);
+            Component targetName = revealedPlayer != null
+                    ? revealedPlayer.getName()
+                    : Component.literal(revealed.toString());
+            follower.displayClientMessage(
+                    Component.translatable("message.noellesroles.leader.agent47_target_revealed", targetName),
+                    false);
+        } else {
+            follower.displayClientMessage(
+                    Component.translatable("message.noellesroles.leader.agent47_no_hidden_target"),
+                    false);
+        }
+        follower.displayClientMessage(
+                Component.translatable("message.noellesroles.leader.agent47_bonus_follower"),
+                false);
+        leader.displayClientMessage(
+                Component.translatable("message.noellesroles.leader.agent47_bonus"),
+                false);
+    }
+
+    /** 发一把刀：背包满时掉在脚下 */
+    private static void giveKnife(ServerPlayer player) {
+        ItemStack knife = TMMItems.KNIFE.getDefaultInstance();
+        if (!RoleUtils.insertStackInFreeSlot(player, knife)) {
+            spawnAtFeet(player, knife);
+        }
+    }
+
     /** 在玩家脚下生成物品（背包满时的兜底） */
     private static void spawnAtFeet(ServerPlayer player, ItemStack stack) {
         net.minecraft.world.entity.item.ItemEntity entity = new net.minecraft.world.entity.item.ItemEntity(
@@ -667,8 +764,9 @@ public final class LeaderFollowerEffects {
         }
         String path = role.identifier().getPath();
 
-        // 禁止：亡命徒 / 超级亡命徒 / 领袖自身
-        if (path.equals("loose_end") || VariantLooseEndRole.isVariant(role) || path.equals("leader")) {
+        // 禁止：亡命徒 / 超级亡命徒 / 领袖自身 / 主演
+        if (path.equals("loose_end") || VariantLooseEndRole.isVariant(role)
+                || path.equals("leader") || path.equals("lead_actor")) {
             return false;
         }
 

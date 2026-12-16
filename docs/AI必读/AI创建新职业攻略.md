@@ -41,6 +41,7 @@
 | ⑦ 网络包 | `packet/XxxC2SPacket.java` + 注册 `init/ModPackets.java` + 接收 `init/ModPacketsReciever.java` | 按需 |
 | ⑧ 客户端界面 | `client/screen/XxxScreen.java`；打开方式二选一：**纯客户端回调**（阴谋之书页那种，零网络包）或 `utils/OpenScreenManager.java`（统一的打开简单UI payload，避免注册新的包）+ `client/ClientOpenScreenManager.java`（**见 §7**） | 按需 |
 | ⑨ 翻译键 | 三处语言文件（见 §8） | ✅ |
+| ⑩ 标记为测试中职业 | 职业类构造器里 `TestRoleHelper.markAsTestRole(this);` | ✅ |
 | ⑩ 编译 | `./gradlew compileJava --offline` 或 `./gradlew build --offline` | ✅ |
 
 > 特殊刷新池 / 自定义胜利：继承 `EggRole` / `TouhouRole` / `CustomWinnerRole`，或直接 `implements EggRoleInterface` / `TouhouRoleInterface` / `CustomWinnerRoleInterface`（**接口说明见 §12**）。
@@ -353,6 +354,21 @@ ShopContent.customEntries.put(ModRoles.MY_ROLE_ID, myShopEntries);
 
 > 价格若要可配置：优先在 `NoellesRolesConfig` 加字段；`SREConfig`（`io.wifi`）里的价格字段只读不改。
 
+### 购买即使用类条目（关灯 / 监控失灵 / 疯狂模式）
+
+关灯、监控失灵、疯狂模式在商店里都是**购买即使用**：`onBuy` 必须直接触发效果并返回是否成功，**不要**用裸 `ShopEntry` 只把道具塞进背包（那样购买后还要右键，与物品介绍文案不符）。优先调用 `io/wifi/starrailexpress/game/ShopContent.java` 里的现成工厂：
+
+- `ShopContent.getBlackoutShopEntry()`：普通关灯，内含动态加价与 `SREPlayerShopComponent.useBlackout()`；需要不同价格/加价幅度的用 `getBlackoutShopEntry(basePrice, discount, maxDiscountCount)` 或 `getBlackoutShopEntry(priceModifier)` 重载。
+- `ShopContent.getPsychoShopEntry()`：疯狂模式，内含冷却校验与 `SREPlayerShopComponent.usePsychoMode()`。
+- 监控失灵：暂无工厂，手写条目时在 `onBuy` 中调用 `SREPlayerShopComponent.useMonitorBroken(player, durationTicks)`（duration 单位为 tick，见 `SREConfig.instance().monitorBrokenDuration * 20`），并把它的返回值作为 `onBuy` 返回值。
+
+范围关灯（`ModItems.AREA_BLACKOUT`）同样购买即生效，需在 `onBuy` 中先检查 `player.getCooldowns().isOnCooldown(ModItems.AREA_BLACKOUT)` 与 `SREWorldBlackoutComponent.KEY.get(player.level()).isBlackoutActive()`，再调用 `blackout.triggerBlackout(player.blockPosition(), radius, true, SREWorldBlackoutComponent.getMaxDuration(player.level()))`，成功后给对应冷却（建议取道具冷却与 `GameConstants.getBlackoutCooldownGlobal()` 的较大值）并返回 `true`，失败返回 `false`（不扣钱）。可参考 `NatureSpiritRole`、`NiaoshoushouRole` 与 `RoleShopHandler` 中散相客商店的写法。
+
+要点：
+- 效果触发、全局冷却、回放记录统一走 `SREPlayerShopComponent` / `SREWorldBlackoutComponent` 的 API，不在商店条目里复制状态逻辑。
+- 失败时返回 `false`，购买流程不会扣钱（见下节），不要先发货再判定。
+- 商店条目 `stack()` 里的物品只是显示图标/描述；如果文案写「购买后立即生效」，就必须在 `onBuy` 里触发效果，不能依赖玩家自行右键。
+
 ### 购买流程与校验（了解即可）
 
 购买 UI 在 `client/gui/screen/ingame/LimitedInventoryScreen.java` → 发 `StoreBuyPayload` → 服务端 `SREPlayerShopComponent.tryBuy(index)`：检查安全时间、`SHOP_BANNED`、条目冷却、动态价格、余额、`canDisplay/canBuy/isSafeTime`，最后 `onBuy` 并扣钱 + 记录回放。
@@ -577,25 +593,83 @@ ServerPlayNetworking.registerGlobalReceiver(XxxC2SPacket.ID,
 
 | 键 | 放哪个文件 | 说明 |
 | --- | --- | --- |
-| `announcement.star.role.<路径>` | `assets/noellesroles/lang/zh_cn.json`（+ `zh_tw` / `en_us`） | 职业名。`<路径>` = `identifier().getPath()`，**不是**完整 id（`bouns:programmer` → `programmer`） |
+| `announcement.star.role.<路径>` | `assets/role_name_goals/lang/zh_cn.json`（+ `zh_tw` / `en_us`） | 职业名。`<路径>` = `identifier().getPath()`，**不是**完整 id（`bouns:programmer` → `programmer`） |
 | `announcement.star.goals.<路径>` | 同上 | 职业目标一句话 |
 | `announcement.star.win.<路径>` | 同上 | 胜利提示（仅自定义获胜需要）（按需） |
+| `game.win.star.<路径>` | 同上 | 结算画面副标题（自定义胜利时使用）（按需） |
 | `info.screen.roleid.<路径>` | `assets/role_modifier_intro/lang/zh_cn.json` | 职业详细介绍（`\n` 多行；可选 `.simple` 简短版） |
 | `item.<命名空间>.<id>` | `assets/noellesroles/lang/zh_cn.json` | 物品名 |
 | `item.<命名空间>.<id>.tooltip` | 同上 | 物品悬浮说明（`getDescriptionId() + ".tooltip"`）需要在 TMMItemTooltips 注册或者在Item类里手动append提示。 |
 | `item.<命名空间>.<id>.desc` | `assets/item_intro/lang/zh_cn.json` | **强制**：物品介绍面板文本 |
+| `skill.noellesroles.<职业>.<技能>.desc` | `assets/skill_intro/lang/zh_cn.json` | 技能介绍面板文本（U 键职业介绍页「技能」栏位；没写就不显示这一行） |
 | `screen.<命名空间>.<屏幕>.*` | `assets/noellesroles/lang/zh_cn.json` | 界面标题/提示（本项目界面统一放 noellesroles 语言文件） |
 | `message.noellesroles.<职业>.*` | 同上 | 运行时提示 |
 | `skill.noellesroles.<职业>.<技能>` | 同上 | 技能名 |
+| `screen.roleintroduce.flag.test_role` | 同上 | 「测试中职业」标签的显示名（由 `TestRoleHelper` 自动挂标签，一般不用手写） |
+| `screen.roleintroduce.test_role.badge` | 同上 | 介绍页顶部红色标记「(测试中职业)」 |
+| `screen.roleintroduce.test_role.tip` | 同上 | 鼠标悬停红色标记时的提醒文案 |
+
+**归位规则（重要）**：所有**职业名称 / 职业目标 / 职业胜利标语**（`announcement.star.role.*`、`announcement.star.goals.*`、`announcement.star.win.*`、`game.win.star.*`）
+统一写在 `assets/role_name_goals/lang/<语言>.json`，**不要**写在 `assets/noellesroles/lang/`。
+`noellesroles/lang` 只放物品名、界面文本、运行时提示、技能名等其余键。
+原因：`tools/ponder_*.py`、`tools/extract_ponder_role_facts.py` 等脚本只从 `role_name_goals/lang` 读取职业名与目标，
+写错文件会导致职业思索系统与ponder 场景拿不到职业名。历史上散落在 `noellesroles/lang` 的职业键已全部迁回。
 
 分区规范：`role_modifier_intro/lang/*.json` 中，**新职业介绍键（`info.screen.roleid.*`）统一写在 `"==================== 修饰符 ====================": "",` 这一行上方，新修饰符介绍键（`info.screen.modifier.*`）统一写在下方**；介绍文案按 `AGENT.md` 的「职业 / 物品介绍文案规则」写。
 
 目标文案：`announcement.star.goals.<路径>` 只写一句面向玩家的追求或氛围文案，参考已有 goals，**不要在 goals 里描述技能**（技能名、按键、具体效果都不要写）。
 
+`.simple` 简短版写法：`info.screen.roleid.<路径>.simple` **不是概括版，而是操作版**——要保留重点操作内容，
+参考 `eagle` / `roulette_devil` / `warlock` / `blood_feudist` 等已有职业，通常 6～12 行，依次覆盖：
+① 阵营首句与胜利关系 → ② 刷新 / 出现条件 → ③ **每个技能怎么用**（按键、对着谁、效果、冷却、充能）→
+④ 关键机制与数值 → ⑤ 商店与专属道具 → ⑥ 胜利条件 → ⑦ 风险与注意事项。
+只写「XX 可以 YY，ZZ 后可以 WW」这种功能概述视为不合格。
+
+**介绍里不要出现的内容**（写文案时逐条自查）：
+- **代码的表现方式**：切换动画、发光、播放音效、粒子特效、特效演出——这些是实现细节，不是职业特性；
+  只写玩家能操作、能据此决策的规则（例：写「使用开关可在正常人形与小型立体机动模式之间切换」，
+  不写「使用开关会播放切换动画」；写「每完成一次演绎后10秒分配下一件武器」，不写「会使其发光5秒」）。
+- **刷新概率 / 投票池信息**：「在投票池对局中以较低概率刷新」「以 30%% 的概率刷新」这类不写。
+- **体力上限**：「体力无限 / 无限体力」不用写（中立与杀手阵营都不必标注）。
+- **心情类型**：「假心情 / 伪装心情」属于系统内部状态，不写。
+- **术语**：项目里的修饰符一律写「修饰符」（如「迷途修饰符」），不要写成「标记 / mark」。
+
 细节坑：
 - 文案里出现**字面百分号**要写 `%%`（例：`"只有2%%的概率刷新"`）；`%s` 占位符照常写。请不要使用%d，而是使用%s + 代码端`String.format("%d", 数值)`。
 - 全部面向玩家的文本都用 `Component.translatable(key, args...)`，**禁止硬编码字符串**。
 - 三语齐全（`zh_cn` / `zh_tw` / `en_us`）是本项目规范；若某次任务只要求中文，请显式确认，别默认只写一半。请一定写中文翻译！
+
+---
+
+## 9.1 标记为「测试中职业」
+
+**所有新加入的职业均应当使用此方法将其标记为测试中职业。**
+
+工具类：`org.agmas.noellesroles.utils.TestRoleHelper`。在职业类的构造器里写一句：
+
+```java
+import org.agmas.noellesroles.utils.TestRoleHelper;
+
+public XxxRole(ResourceLocation id, ...) {
+    super(id, ...);
+    // Xxx 是新加入的职业，标记为测试中职业
+    TestRoleHelper.markAsTestRole(this);
+}
+```
+
+标记之后自动获得：
+
+| 表现 | 位置 | 说明 |
+| --- | --- | --- |
+| 「测试中职业」标签 | U 键介绍页的分类筛选 / 简介页「标签」栏 | flag 名 `test_role`，显示名 `screen.roleintroduce.flag.test_role` |
+| 红色「(测试中职业)」 | U 键介绍页**顶部**职业名左侧 | 悬停显示提醒文案（`screen.roleintroduce.test_role.tip`） |
+
+> 左侧列表里的职业名**不**加这个标记，只有点开某个职业后、上方中侧显示的职业名才有。
+
+常用方法：
+
+- `TestRoleHelper.markAsTestRole(SRERole)`：标记并挂上标签；
+- `TestRoleHelper.isTestRole(SREAbstractInfoClass)`：判断是否为测试中职业。
 
 ---
 

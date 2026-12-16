@@ -32,6 +32,7 @@ import net.minecraft.network.chat.Component;
 import org.agmas.noellesroles.game.modifier.vengeful_spirit.VengefulSpiritManager;
 import org.agmas.noellesroles.utils.ReplayEventLog;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
@@ -52,6 +53,7 @@ import org.agmas.harpymodloader.modifiers.HMLModifiers;
 import org.agmas.harpymodloader.modifiers.SREModifier;
 import org.agmas.noellesroles.Noellesroles;
 import org.agmas.noellesroles.component.DeathPenaltyComponent;
+import org.agmas.noellesroles.game.moment.MomentManager;
 import org.agmas.noellesroles.init.ModEffects;
 import org.agmas.noellesroles.packet.BroadcastMessageS2CPacket;
 import org.agmas.noellesroles.role.touhou.THLostForestRoles;
@@ -462,7 +464,7 @@ public class TraitorAndModifiers {
             LAST_GASP_TRIGGER_GAME_TIME.remove(player.getUUID());
             LAST_GASP_KILLER.remove(player.getUUID());
             LAST_GASP_DEATH_REASON.remove(player.getUUID());
-            VengefulSpiritManager.removePlayer(player.getUUID());
+            VengefulSpiritManager.removePlayer(player);
             REBEL_TRIGGERED.remove(player.getUUID());
             DESPERATE_FAITH_ACTIVATED.remove(player.getUUID());
             LAST_GIVE_COIN_TIME.remove(player.getUUID());
@@ -556,6 +558,13 @@ public class TraitorAndModifiers {
             SREGameWorldComponent gameWorld = SREGameWorldComponent.KEY.get(player.level());
             if (gameWorld == null || !gameWorld.isRunning())
                 return true;
+            // 亡命徒时刻期间死亡会在时刻结束时被整局回溯撤销，这里不能触发起义军转职：
+            // 否则回溯后职业（叛徒）与快照里的职业（平民）不一致，RoleData 复原会失败，
+            // 复活后的玩家会卡在错误的职业状态里。
+            if (player.level() instanceof ServerLevel rebelLevel
+                    && MomentManager.isDesperadoActive(rebelLevel)) {
+                return true;
+            }
 
             if (killer == null)
                 return true;
@@ -742,7 +751,7 @@ public class TraitorAndModifiers {
             LAST_STINGY_REFUND_TIME.clear();
             LAST_MANIC_TRIGGER_TIME.clear();
             MANIC_TASK_COMPLETERS.clear();
-            VengefulSpiritManager.clearAll();
+            VengefulSpiritManager.clearAll(level.getServer());
         });
 
         // 游戏结束时重置
@@ -847,14 +856,14 @@ public class TraitorAndModifiers {
         CORRUPTED.setAddedVersion("4.2");
         FLEXIBLE.setAddedVersion("4.2");
         ANTI_NEWTON.setAddedVersion("4.2");
-        STARVING.setAddedVersion("4.2");
-        PARCHED.setAddedVersion("4.2");
-        NATURE_CALLS.setAddedVersion("4.2");
-        SWEATING.setAddedVersion("4.2");
-        DEEP_THOUGHT.setAddedVersion("4.2");
-        SLEEPY.setAddedVersion("4.2");
-        VENGEFUL_SPIRIT.setAddedVersion("4.2");
-        GLUTTONY.setAddedVersion("4.2");
-        INSTANT_EAT.setAddedVersion("4.2");
+        STARVING.setAddedVersion("4.5");
+        PARCHED.setAddedVersion("4.5");
+        NATURE_CALLS.setAddedVersion("4.5");
+        SWEATING.setAddedVersion("4.5");
+        DEEP_THOUGHT.setAddedVersion("4.5");
+        SLEEPY.setAddedVersion("4.5");
+        VENGEFUL_SPIRIT.setAddedVersion("4.5");
+        GLUTTONY.setAddedVersion("4.5");
+        INSTANT_EAT.setAddedVersion("4.5");
     }
 }

@@ -24,6 +24,7 @@ import io.wifi.starrailexpress.compat.TrainVoicePlugin;
 import io.wifi.starrailexpress.content.entity.PlayerBodyEntity;
 import io.wifi.starrailexpress.game.GameConstants;
 import io.wifi.starrailexpress.game.GameUtils;
+import io.wifi.starrailexpress.game.modes.funny.SREDarkRoleGameMode;
 import io.wifi.starrailexpress.index.TMMItems;
 import io.wifi.starrailexpress.network.RemoveStatusBarPayload;
 import io.wifi.starrailexpress.network.TriggerStatusBarPayload;
@@ -56,12 +57,14 @@ import org.agmas.harpymodloader.component.WorldModifierComponent;
 import org.agmas.noellesroles.component.DeathPenaltyComponent;
 import org.agmas.noellesroles.component.DefibrillatorComponent;
 import org.agmas.noellesroles.content.item.GroselleJourneyManager;
+import org.agmas.noellesroles.game.command_block.CommandBlockDirector;
 import org.agmas.noellesroles.game.roles.innocence.fool.TarotAssemblyManager;
 import org.agmas.noellesroles.game.roles.killer.warlock.WarlockDomainManager;
 import org.agmas.noellesroles.role_data.neutral.MonokumaRoleData;
 import org.agmas.noellesroles.game.moment.MomentManager;
 import org.agmas.noellesroles.game.moment.MomentType;
 import org.agmas.noellesroles.role_data.neutral.AmonRoleData;
+import org.agmas.noellesroles.role_data.neutral.CockroachRoleData;
 import org.agmas.noellesroles.api.time.TimeRewind;
 import org.agmas.noellesroles.api.time.TimeRewindAreaResult;
 import org.agmas.noellesroles.api.time.TimeRewindAreaSnapshot;
@@ -289,6 +292,7 @@ public class RefugeeComponent implements AutoSyncedComponent, ServerTickingCompo
 
         // Change role to LOOSE_END and remove REFUGEE modifier
         RoleUtils.changeRole(player, TMMRoles.LOOSE_END, false, false);
+        SREDarkRoleGameMode.clearFollowVictory(player);
         org.agmas.noellesroles.game.modifier.refugee.RefugeeDesperadoFx.replaceStarterWeapons(player);
         org.agmas.noellesroles.game.modifier.refugee.RefugeeDesperadoFx.playSpawn(serverLevel, player);
         SRE.REPLAY_MANAGER.recordPlayerRevival(player.getUUID(), TMMRoles.LOOSE_END);
@@ -353,12 +357,19 @@ public class RefugeeComponent implements AutoSyncedComponent, ServerTickingCompo
         if (!(level instanceof ServerLevel serverLevel)) {
             return;
         }
+        // 亡命徒时刻期间的死亡会推进命令方块破坏进度，回溯时要一并还原，先记录节点前的值。
+        CommandBlockDirector.captureDestructionForLooseEnd();
         // 先关闭专属轮盘并返还背包，回溯节点不能保存已清理黑室或临时库存。
         org.agmas.noellesroles.game.roles.neutral.roulette_devil.RouletteDevilSessions
                 .cancelAllForRefugee(serverLevel.getServer());
         List<ServerPlayer> players = serverLevel.getServer().getPlayerList().getPlayers();
         players_stats.clear();
         playerTimeRewindSnapshots.clear();
+        // 先清理附着和宿主减速，避免玩家遍历顺序影响回溯快照。
+        for (ServerPlayer player : players) {
+            var cockroach = RoleData.getNullable(CockroachRoleData.class, player);
+            if (cockroach != null) cockroach.pounce.clear(player);
+        }
         suspendedAmons.clear();
         for (var player : players) {
             boolean isAlive = GameUtils.isPlayerAliveAndSurvival(player);
@@ -407,6 +418,10 @@ public class RefugeeComponent implements AutoSyncedComponent, ServerTickingCompo
                     .suspendForRefugee(player);
             org.agmas.noellesroles.game.roles.neutral.rival_blades.RivalBladesRole
                     .suspendForRefugee(player);
+            var cockroach = RoleData.getNullable(CockroachRoleData.class, player);
+            if (cockroach != null && players_stats.containsKey(player.getUUID())) {
+                cockroach.suspendForRefugee(player);
+            }
         }
         SREGameWorldComponent.KEY.get(level).sync();
     }
@@ -549,6 +564,8 @@ public class RefugeeComponent implements AutoSyncedComponent, ServerTickingCompo
         }
         suspendedAmons.clear();
         org.agmas.noellesroles.game.roles.neutral.rival_blades.RivalBladesArena.restoreAfterRefugee(serverLevel);
+        // 回溯已完成，把亡命徒时期新增的命令方块破坏进度还原回节点前的值。
+        CommandBlockDirector.restoreDestructionForLooseEnd(serverLevel);
         SREGameWorldComponent.KEY.get(level).sync();
         bodies.clear();
         ModEventsRegister.reJudgeSpectatorsPenalty(level);

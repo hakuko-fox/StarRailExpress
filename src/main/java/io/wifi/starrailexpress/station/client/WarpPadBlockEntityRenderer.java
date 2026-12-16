@@ -1,4 +1,5 @@
 package io.wifi.starrailexpress.station.client;
+import io.wifi.utils.SreI18n;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
@@ -36,6 +37,10 @@ public class WarpPadBlockEntityRenderer implements BlockEntityRenderer<WarpPadBl
             case WarpPadBlockEntity.COLOR_SILVER -> {
                 primary = new float[]{0.75f, 0.85f, 1.0f};
                 secondary = new float[]{1.0f, 1.0f, 1.0f};
+            }
+            case WarpPadBlockEntity.COLOR_GOLD -> {
+                primary = new float[]{0.94f, 0.76f, 0.42f};
+                secondary = new float[]{1.0f, 0.95f, 0.84f};
             }
             default -> {
                 primary = new float[]{0.25f, 0.86f, 1.0f};
@@ -78,10 +83,10 @@ public class WarpPadBlockEntityRenderer implements BlockEntityRenderer<WarpPadBl
         poseStack.translate(0.0, 2.35 + Mth.sin(time * 2.0f) * 0.08f, 0.0);
         poseStack.mulPose(Axis.YP.rotationDegrees(-camYaw + 180.0f));
         String title = be.isMultiZone()
-                ? "✦ 星穹跃迁阵 · 目标: " + be.getTargetLabel() + " ✦"
-                : "✦ 传送至: " + be.getTargetLabel() + " ✦";
+                ? SreI18n.tr("sre.auto.c1c4dbe6d21a") + be.getTargetLabel() + " ✦"
+                : SreI18n.tr("sre.auto.777427557957") + be.getTargetLabel() + " ✦";
         StationRenderHelper.drawCenteredText(poseStack, bufferSource, title, 0.0f, 0.026f, 0xFF9DF2FF);
-        String hint = be.isMultiZone() ? "右键切换分区 · 潜行跃迁" : "右键或站立潜行快速传送";
+        String hint = be.isMultiZone() ? SreI18n.tr("sre.auto.c05c1c57ce29") : SreI18n.tr("sre.auto.f50d0a0c4045");
         StationRenderHelper.drawCenteredText(poseStack, bufferSource, hint, -0.28f, 0.017f, 0xFFE5F1FF);
         poseStack.popPose();
 

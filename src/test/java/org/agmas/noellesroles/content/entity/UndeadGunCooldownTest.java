@@ -58,15 +58,18 @@ class UndeadGunCooldownTest {
         assertTrue(bandit.contains("if (!killedUndead && !player.isCreative())"));
 
         String custom = Files.readString(CUSTOM);
-        assertTrue(custom.contains("killedUndead = undead.shotByGun(shooter);"));
-        assertTrue(custom.contains("if (!autoMode && !killedUndead)"));
+        assertTrue(custom.contains("if (undead.shotByCustomGun())"));
+        assertTrue(custom.contains("killedUndead = true;"));
+        assertTrue(custom.contains("killedLordUndead |= undead.isLordSummoned();"));
+        assertTrue(custom.contains("else if (killedLordUndead)"));
+        assertTrue(custom.contains("else if (!killedUndead)"));
 
         String executioner = Files.readString(EXECUTIONER);
-        assertTrue(executioner.contains("if (undead.shotByGun(shooter))"));
+        assertTrue(executioner.contains("if (undead.shotByGun(shooter) && !undead.isLordSummoned())"));
         assertTrue(executioner.contains("shooter.getCooldowns().removeCooldown(mainHandStack.getItem());"));
 
         String zeroOneFive = Files.readString(ZERO_ONE_FIVE);
-        assertTrue(zeroOneFive.contains("if (undead.shotByGun(player))"));
+        assertTrue(zeroOneFive.contains("if (undead.shotByGun(player) && !undead.isLordSummoned())"));
         assertTrue(zeroOneFive.contains("player.getCooldowns().removeCooldown(mainHandStack.getItem());"));
     }
 

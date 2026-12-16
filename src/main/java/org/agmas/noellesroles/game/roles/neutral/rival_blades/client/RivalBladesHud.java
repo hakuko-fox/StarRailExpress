@@ -9,10 +9,12 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
 import org.agmas.noellesroles.client.event.RoleHudRenderCallback;
+import org.agmas.noellesroles.content.item.RivalDuelWeaponItem;
 import org.agmas.noellesroles.game.roles.neutral.rival_blades.RivalBladesRules;
 import org.agmas.noellesroles.init.ModEffects;
 import org.agmas.noellesroles.packet.RivalBladeClashStateS2CPacket;
 import org.agmas.noellesroles.role.ModRoles;
+import org.agmas.noellesroles.game.roles.killer.dream.DreamHealthComponent;
 import org.agmas.noellesroles.role_data.neutral.RivalBladesRoleData;
 
 import java.util.ArrayList;
@@ -72,9 +74,15 @@ public final class RivalBladesHud {
 
             if (data.phase == RivalBladesRoleData.Phase.DUELING) {
                 renderDuelSidebar(context, client, data);
-            } else if (data.phase == RivalBladesRoleData.Phase.WON_PENDING_FACTION) {
+            } else if (data.phase == RivalBladesRoleData.Phase.WON_PENDING_FACTION || data.isNeutralWinner()) {
                 var font = client.font;
                 Component prompt = Component.translatable("hud.noellesroles.rival_blades.pending_faction");
+                if (data.isNeutralWinner()) {
+                    long left = data.stealthReadyAt - client.player.level().getGameTime();
+                    prompt = left > 0 ? Component.translatable("hud.noellesroles.rival_blades.stealth_cd", (left + 19) / 20)
+                            : Component.translatable(client.player.isInvisible() && client.player.isShiftKeyDown()
+                                    ? "hud.noellesroles.rival_blades.hidden" : "hud.noellesroles.rival_blades.ready");
+                }
                 int x = 12;
                 int y = context.guiHeight() - font.lineHeight - 12;
                 context.fill(x - 4, y - 3, x + font.width(prompt) + 4, y + font.lineHeight + 2, 0x80101218);
@@ -127,7 +135,7 @@ public final class RivalBladesHud {
 
     private static void renderDuelSidebar(
             FakeGuiGraphics context, Minecraft client, RivalBladesRoleData data) {
-        List<HudLine> lines = new ArrayList<>(5);
+        List<HudLine> lines = new ArrayList<>(7);
 
         if (data.tournament && (data.tournamentCandidate || data.rivalUuid == null)) {
             int maxShields = Math.max(1, data.tournamentBaseShields) + data.tournamentBonusShields;
@@ -142,14 +150,24 @@ public final class RivalBladesHud {
             return;
         }
 
-        // 1. 当前目标（锦标赛与常规对局均展示）
-        if (data.rivalUuid != null) {
-            lines.add(new HudLine(
-                    Component.translatable("hud.noellesroles.rival_blades.target",
-                            resolvePlayerName(client, data.rivalUuid)),
-                    0xFFFF5555));
+        long gameTime = client.player.level().getGameTime();
+        DreamHealthComponent selfHealth = DreamHealthComponent.KEY.get(client.player);
+        lines.add(new HudLine(Component.literal("自身虚拟血量：" + selfHealth.getEffectiveHealth(gameTime)
+                + " / " + selfHealth.effectiveMaxHealth()), 0xFF66FFCC));
+
+        // 目标虚拟血量直接读取目标实体的已同步组件，避免只显示客户端默认值 0。
+        if (data.rivalUuid != null && client.level != null
+                && client.level.getPlayerByUUID(data.rivalUuid) instanceof Player rival) {
+            DreamHealthComponent rivalHealth = DreamHealthComponent.KEY.get(rival);
+            lines.add(new HudLine(Component.literal("目标虚拟血量：" + rivalHealth.getEffectiveHealth(gameTime)
+                    + " / " + rivalHealth.effectiveMaxHealth()), 0xFFFF7777));
         }
 
+        // 当前目标
+        if (data.rivalUuid != null) {
+            lines.add(new HudLine(Component.translatable("hud.noellesroles.rival_blades.target",
+                    resolvePlayerName(client, data.rivalUuid)), 0xFFFF5555));
+        }
         // 2. 锦标赛击杀与满盾上限
         if (data.tournament) {
             int maxShields = Math.max(1, data.tournamentBaseShields) + data.tournamentBonusShields;
@@ -163,6 +181,23 @@ public final class RivalBladesHud {
         Component tierLine = Component.translatable("hud.noellesroles.rival_blades.tier", data.unlockedTier, 5);
         int tierColor = data.side == 1 ? 0xFF66B2FF : 0xFFFF6677;
         lines.add(new HudLine(tierLine, tierColor));
+
+        long now = client.player.level().getGameTime();
+        var held = client.player.getMainHandItem();
+        if (RivalDuelWeaponItem.isAwakenedDuelWeapon(held)) {
+            var kind = RivalDuelWeaponItem.kindOf(held);
+            int completed = kind.progress(data.comboStep, data.comboResetAt, now);
+            String move = kind.next(completed).move().name().toLowerCase(java.util.Locale.ROOT);
+            lines.add(new HudLine(Component.translatable("hud.noellesroles.rival_blades.combo",
+                    held.getHoverName(), completed, kind.combo.size(),
+                    Component.translatable("hud.noellesroles.rival_blades.move." + move)),
+                    completed == kind.combo.size() - 1 ? 0xFFFFD166 : 0xFFE0F6FF));
+        }
+        if (now < data.heavyReadyUntil) {
+            long tenths = Math.ceilDiv(data.heavyReadyUntil - now, 2L);
+            lines.add(new HudLine(Component.translatable("hud.noellesroles.rival_blades.heavy_ready",
+                    tenths / 10 + "." + tenths % 10), tenths <= 10 ? 0xFFFF5555 : 0xFFFFD166));
+        }
 
         // 4. 战术道具累计战斗解锁进度（粘液弹 / 燃烧弹的先后顺序每局随机，因此先用占位文案）
         Component itemLine = switch (data.itemGrantStage) {

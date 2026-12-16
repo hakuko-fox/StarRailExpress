@@ -52,7 +52,8 @@ public final class FakeSteveTaskPlanner {
         CONSUME,
         HOLD_POSITION,
         CROUCH,
-        JUMP
+        JUMP,
+        PRETEND_INTERACT
     }
 
     private FakeSteveTaskPlanner() {
@@ -64,11 +65,13 @@ public final class FakeSteveTaskPlanner {
         }
         return Optional.ofNullable(switch (task) {
             case SLEEP, RAED_BOOK, CHAIR, NOTE_BLOCK, TOILET,
-                    LIGHT_STOVE, CLEAN_DUST, TRANSPORT, PRUNE_BUSH -> Strategy.BLOCK_INTERACT;
+                    LIGHT_STOVE, CLEAN_DUST, TRANSPORT, PRUNE_BUSH,
+                    BREW_TEA, DYE_CLOTH, WRITE_SCROLL, DRAW_WELL_WATER, STRIKE_GONG -> Strategy.BLOCK_INTERACT;
             case EAT, DRINK -> Strategy.CONSUME;
             case EXERCISE, BATHE, BE_ALONE, BREATHE, OUTSIDE, PRAY -> Strategy.HOLD_POSITION;
             case MEDITATE -> Strategy.CROUCH;
             case HARVEST_CROP -> Strategy.JUMP;
+            case MINIGAME, CUSTOM -> Strategy.PRETEND_INTERACT;
             default -> null;
         });
     }
@@ -79,8 +82,12 @@ public final class FakeSteveTaskPlanner {
             return false;
         }
         long now = body.serverLevel().getGameTime();
+        if (now < state.taskRetryTick) {
+            return false;
+        }
         if (state.taskType != null && component.tasks.containsKey(state.taskType)
-                && strategy(state.taskType).isPresent()) {
+                && strategy(state.taskType).isPresent()
+                && state.taskBackoffUntil.getOrDefault(state.taskType, 0L) <= now) {
             return true;
         }
         return component.tasks.keySet().stream().anyMatch(task -> strategy(task).isPresent()
@@ -116,7 +123,7 @@ public final class FakeSteveTaskPlanner {
         }
 
         if (state.taskGoal == null) {
-            TaskDestination destination = findDestination(level, body, state.taskType);
+            TaskDestination destination = findDestination(level, body, state, state.taskType);
             if (destination == null) {
                 state.taskBackoffUntil.put(state.taskType, now + RETRY_TICKS);
                 state.taskType = null;
@@ -149,8 +156,32 @@ public final class FakeSteveTaskPlanner {
                     rotation[0], rotation[1], body.blockPosition());
             case CONSUME -> consumeOrCollect(level, body, state, rotation, now);
             case BLOCK_INTERACT -> interact(level, body, state, rotation, now);
+            case PRETEND_INTERACT -> pretendInteract(level, body, state, rotation, now);
         }
         return true;
+    }
+
+    private static void pretendInteract(ServerLevel level, ServerPlayer body,
+            FakeSteveAgentState state, float[] rotation, long now) {
+        FakeSteveMotionController.hold(body, state, rotation[0], rotation[1]);
+        if (state.nextTaskInteractionTick == 0L) {
+            state.nextTaskInteractionTick = now + 60L + level.getRandom().nextInt(41);
+            body.swing(InteractionHand.MAIN_HAND, true);
+            return;
+        }
+        if (now < state.nextTaskInteractionTick) {
+            if ((state.nextTaskInteractionTick - now) % 25L == 0L) {
+                body.swing(InteractionHand.MAIN_HAND, true);
+            }
+            return;
+        }
+        if (state.taskType != null) {
+            state.taskBackoffUntil.put(state.taskType, now + 25L * 20L);
+        }
+        if (state.taskGoal != null) {
+            FakeSteveAi.recordVisitedGoal(state, state.taskGoal);
+        }
+        clear(state);
     }
 
     /** Drops the active disguise task, releasing any posture it forced on the body. */
@@ -180,7 +211,8 @@ public final class FakeSteveTaskPlanner {
                 .min().orElse(Double.MAX_VALUE);
     }
 
-    private static TaskDestination findDestination(ServerLevel level, ServerPlayer body, Task task) {
+    private static TaskDestination findDestination(ServerLevel level, ServerPlayer body,
+            FakeSteveAgentState state, Task task) {
         if (task == Task.MEDITATE) {
             return new TaskDestination(body.blockPosition(), body.blockPosition());
         }
@@ -192,27 +224,54 @@ public final class FakeSteveTaskPlanner {
             BlockPos pos = findAloneSpot(level, body);
             return new TaskDestination(pos, pos);
         }
-        BlockPos ownedBed = task == Task.SLEEP ? findOwnedRoomBed(level, body) : null;
-        int[] types = pointTypes(task, body);
         List<BlockPos> candidates = new ArrayList<>();
-        if (ownedBed != null) {
-            candidates.add(ownedBed);
-        } else {
-            GameUtils.taskBlocks.forEach((pos, type) -> {
-                if (contains(types, type)) {
-                    candidates.add(pos.immutable());
+        if (task == Task.MINIGAME || task == Task.CUSTOM) {
+            if (GameUtils.taskBlocks != null) {
+                for (BlockPos pos : GameUtils.taskBlocks.keySet()) {
+                    double d2 = body.distanceToSqr(Vec3.atCenterOf(pos));
+                    if (d2 >= 36.0D && d2 <= 48.0D * 48.0D
+                            && !FakeSteveAi.isRecentlyVisited(state, pos)) {
+                        candidates.add(pos.immutable());
+                    }
                 }
-            });
+            }
+        } else {
+            BlockPos ownedBed = task == Task.SLEEP ? findOwnedRoomBed(level, body) : null;
+            int[] types = pointTypes(task, body);
+            if (ownedBed != null) {
+                candidates.add(ownedBed);
+            } else if (GameUtils.taskBlocks != null) {
+                GameUtils.taskBlocks.forEach((pos, type) -> {
+                    if (contains(types, type)) {
+                        candidates.add(pos.immutable());
+                    }
+                });
+            }
         }
         candidates.sort(Comparator.comparingDouble(pos -> body.distanceToSqr(Vec3.atCenterOf(pos))));
+        FakeSteveNavigator.SearchWorld world = new FakeSteveNavigator.SearchWorld(level, body);
+        long now = level.getGameTime();
+        int tested = 0;
         for (BlockPos candidate : candidates) {
+            if (tested >= 5) break;
             BlockPos goal = standingGoal(level, body, task, candidate);
             if (goal == null) {
                 continue;
             }
-            var path = FakeSteveNavigator.find(level, body, goal);
-            if (body.distanceToSqr(Vec3.atCenterOf(goal)) <= INTERACT_DISTANCE_SQR
-                    || FakeSteveNavigator.reaches(path, goal)) {
+            tested++;
+            if (body.distanceToSqr(Vec3.atCenterOf(goal)) <= INTERACT_DISTANCE_SQR) {
+                return new TaskDestination(goal, candidate);
+            }
+            var result = FakeSteveNavigator.search(world, goal, true);
+            if (result.reached() && !result.path().isEmpty()) {
+                state.path.clear();
+                state.path.addAll(result.path());
+                state.pathReached = true;
+                state.pathSearchVisited = result.visited();
+                state.plannedGoal = goal.immutable();
+                state.nextPathTick = now + 25L;
+                state.navigationNode = null;
+                state.pathFailureCount = 0;
                 return new TaskDestination(goal, candidate);
             }
         }
@@ -259,8 +318,7 @@ public final class FakeSteveTaskPlanner {
     }
 
     private static boolean canStand(ServerLevel level, BlockPos feet) {
-        return level.getBlockState(feet).isAir() && level.getBlockState(feet.above()).isAir()
-                && level.getBlockState(feet.below()).isFaceSturdy(level, feet.below(), Direction.UP);
+        return FakeSteveNavigator.standable(level, feet);
     }
 
     private static void consumeOrCollect(ServerLevel level, ServerPlayer body,
@@ -326,11 +384,13 @@ public final class FakeSteveTaskPlanner {
         }
         state.nextTaskInteractionTick = now + humanInteractionDelay(level);
         if (state.taskType == Task.CLEAN_DUST && !selectItem(body, Items.BRUSH)) {
-            state.taskRetryTick = now + RETRY_TICKS;
+            state.taskBackoffUntil.put(state.taskType, now + 30L * 20L);
+            clear(state);
             return;
         }
         if (state.taskType == Task.PRUNE_BUSH && !selectItem(body, Items.SHEARS)) {
-            state.taskRetryTick = now + RETRY_TICKS;
+            state.taskBackoffUntil.put(state.taskType, now + 30L * 20L);
+            clear(state);
             return;
         }
         if (state.taskType == Task.TRANSPORT) {
@@ -437,6 +497,11 @@ public final class FakeSteveTaskPlanner {
             case PRAY -> new int[] { 20 };
             case PRUNE_BUSH -> new int[] { 21 };
             case HARVEST_CROP -> new int[] { 22 };
+            case BREW_TEA -> new int[] { 31 };
+            case DYE_CLOTH -> new int[] { 32 };
+            case WRITE_SCROLL -> new int[] { 33 };
+            case DRAW_WELL_WATER -> new int[] { 34 };
+            case STRIKE_GONG -> new int[] { 35 };
             default -> new int[0];
         };
     }

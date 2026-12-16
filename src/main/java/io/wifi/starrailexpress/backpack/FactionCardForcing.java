@@ -17,9 +17,12 @@ package io.wifi.starrailexpress.backpack;
 
 import io.wifi.starrailexpress.api.SRERole;
 import io.wifi.starrailexpress.api.TMMRoles;
+import io.wifi.starrailexpress.game.utils.RoleInstance;
+import java.util.Collection;
 import io.wifi.starrailexpress.progression.ProgressionState.FactionCardType;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import org.agmas.harpymodloader.Harpymodloader;
 import org.agmas.harpymodloader.modded_murder.ForceTeamInfo.ForceTeamType;
@@ -89,12 +92,7 @@ public final class FactionCardForcing {
     }
 
     /**
-     * 使用「指定角色」卡：登记目标职业 ID（而不是阵营），并只给这个职业本身加权。
-     *
-     * <p>
-     * 目标职业<b>不</b>写进 {@code ForcePlayerTeam}：阵营强制会连带把同阵营的其它职业也硬塞进来，
-     * 而这里要的只是「大概率抽到这一个职业」，抽不到就退卡。真正分配时由模式从本局职业池里
-     * 挑出该职业实例交给玩家（见 {@code RoleTargetForcing}）。
+     * 登记指定职业；分配阶段优先兑现合法的现有职业实例，不写管理员强制表。
      */
     public static void registerRole(UUID uuid, FactionCardType card, SRERole role) {
         if (uuid == null || card == null || card == FactionCardType.NONE || role == null) {
@@ -114,6 +112,47 @@ public final class FactionCardForcing {
     /** 该玩家本局是否在等某个具体职业（指定角色卡）。 */
     public static boolean hasRoleTarget(UUID uuid) {
         return targetRole(uuid) != null;
+    }
+
+    /** Reserve only a real instance surviving the normal pool, companion and opposing-role rules. */
+    public static RoleInstance findAvailableTarget(UUID uuid, Collection<RoleInstance> available,
+            Collection<SRERole> roster, ServerLevel level, int playerCount) {
+        Pending pending = pending(uuid);
+        if (pending == null || !pending.roleTargeted()) return null;
+        for (RoleInstance instance : available) {
+            SRERole role = instance.role();
+            if (!matchesDelivered(pending, role) || !isRoundTargetAllowed(role, level, playerCount)) continue;
+            if (Harpymodloader.ROLE_MAX.getOrDefault(role.identifier(), 1) <= 0
+                    && !Harpymodloader.MAP_ENABLED_ROLES.contains(role.identifier())) continue;
+            if (role.spawnInfo != null && role.spawnInfo.maxSpawn > 0
+                    && roster.stream().filter(role::equals).count() > role.spawnInfo.maxSpawn
+                    && !role.occupationRoles.contains(role)) continue;
+            if (hasLegalRoleRelations(role, roster)) return instance;
+        }
+        return null;
+    }
+
+    /** Deterministic map/player-count restrictions, in addition to the normal pool's round count. */
+    public static boolean isRoundTargetAllowed(SRERole role, ServerLevel level, int playerCount) {
+        if (!BackpackManager.isSelectableForCustomCard(role)) return false;
+        var areas = io.wifi.starrailexpress.cca.AreasWorldComponent.KEY.get(level);
+        if (!role.canSpawnInMap(areas.mapName, areas.areasSettings)) return false;
+        return role.spawnInfo == null || ((role.spawnInfo.map.isEmpty() || role.spawnInfo.map.contains(areas.mapName))
+                && (role.spawnInfo.minEnabledPlayer < 0 || playerCount >= role.spawnInfo.minEnabledPlayer)
+                && (role.spawnInfo.maxEnabledPlayer < 0 || playerCount <= role.spawnInfo.maxEnabledPlayer));
+    }
+
+    /** Check both directions of exclusions and the number of required companion instances. */
+    static boolean hasLegalRoleRelations(SRERole role, Collection<SRERole> roster) {
+        var required = new java.util.HashMap<SRERole, Long>();
+        required.put(role, 1L);
+        for (SRERole companion : Harpymodloader.getOccupationRoles(role)) {
+            if (companion != null) required.merge(companion, 1L, Long::sum);
+        }
+        return required.entrySet().stream().allMatch(e ->
+                roster.stream().filter(e.getKey()::equals).count() >= e.getValue()
+                        && roster.stream().noneMatch(other -> other != null &&
+                        (e.getKey().opposingRoles.contains(other) || other.opposingRoles.contains(e.getKey()))));
     }
 
     public static Pending pending(UUID uuid) {

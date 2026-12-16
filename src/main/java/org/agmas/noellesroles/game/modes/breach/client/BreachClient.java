@@ -1,0 +1,227 @@
+package org.agmas.noellesroles.game.modes.breach.client;
+
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
+import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.KeyMapping;
+import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import org.lwjgl.glfw.GLFW;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundSource;
+import org.agmas.noellesroles.game.modes.biohazard.client.BioGunClientAnimState;
+import org.agmas.noellesroles.game.modes.breach.Arsenal;
+import org.agmas.noellesroles.game.modes.breach.BreachNet.*;
+
+import java.util.Locale;
+
+public final class BreachClient {
+    static CompoundTag state;
+    static CompoundTag lineup = new CompoundTag();
+    static int[] radar = {};
+    static int[] lanes = {};
+    private static boolean using, aiming;
+    private static int sent = -1;
+    private static KeyMapping binding(String action, int code) {
+        return new KeyMapping("key.breach."+action, code, "category.noellesroles.breach");
+    }
+    private static final KeyMapping[] KEYS = {
+            binding("main", GLFW.GLFW_KEY_G), binding("first", GLFW.GLFW_KEY_C), binding("second", GLFW.GLFW_KEY_X),
+            binding("shop", GLFW.GLFW_KEY_B), binding("drop", GLFW.GLFW_KEY_Y), binding("interact", GLFW.GLFW_KEY_4),
+            binding("reload", GLFW.GLFW_KEY_R), binding("inspect", GLFW.GLFW_KEY_V), binding("gear", GLFW.GLFW_KEY_Q)
+    };
+    static boolean mainHeld() { return KEYS[0].isDown(); }
+    private static int holdSlot = -1;
+    private static boolean waitRelease;
+    static String key(int slot) { return KEYS[slot].getTranslatedKeyMessage().getString().toUpperCase(Locale.ROOT); }
+    public static boolean blade(net.minecraft.client.player.LocalPlayer p, int action) {
+        if (!active() || !p.getMainHandItem().is(org.agmas.noellesroles.game.modes.breach.BreachItems.BLADE)) return false;
+        if (action >= 0 && !using && !SmokeAim.active() && (phase() == Phase.LIVE || phase() == Phase.ARMED)) send(Action.SWING, action);
+        return true;
+    }
+    public static boolean active() { return state != null; }
+    static Phase phase() { return Phase.values()[state.getInt("phase")]; }
+    static void send(Action action, int value) { ClientPlayNetworking.send(new Input(action, value)); }
+    public static void register() {
+        BreachChat.register();
+        for (var mapping : KEYS) KeyBindingHelper.registerKeyBinding(mapping);
+        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.CLIENT_STARTED.register(mc -> KeyMapping.resetMapping());
+        BladeRenderer.register();
+        ClientPlayNetworking.registerGlobalReceiver(Update.ID, (update, ctx) -> receive(ctx.client(), update));
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> clear(client));
+        ClientTickEvents.END_CLIENT_TICK.register(BreachClient::tick);
+        HudRenderCallback.EVENT.register((g, delta) -> { if (active()) BreachHud.draw(g); });
+        AgentRenderer.register();
+        WorldRenderEvents.AFTER_ENTITIES.register(CoreRenderer::render);
+        WorldRenderEvents.AFTER_ENTITIES.register(SmokeRenderer::render);
+        WorldRenderEvents.AFTER_ENTITIES.register(TeamSight::markers);
+    }
+    private static void clear(Minecraft mc) {
+        SmokeAim.exit();
+        if (mc.screen instanceof BuyScreen || mc.screen instanceof DraftScreen) mc.setScreen(null);
+        if (active()) {
+            BioGunClientAnimState.clear();
+            state = null;
+            BreachChat.reset();
+            KeyMapping.releaseAll();
+            KeyMapping.resetMapping();
+        }
+        BladeRenderer.clear();
+        CoreRenderer.observer = null;
+        waitRelease = false;
+        lineup = new CompoundTag();
+        radar = new int[0];
+        lanes = new int[0];
+        using = aiming = false;
+        sent = -1;
+        BreachHud.reset();
+    }
+    private static SoundEvent sound(String name) {
+        return SoundEvent.createVariableRangeEvent(ResourceLocation.fromNamespaceAndPath("breach", name));
+    }
+    private static void cue(Minecraft mc, String name) {
+        mc.getSoundManager().play(SimpleSoundInstance.forUI(sound(name), 1, .78f));
+    }
+    private static void receive(Minecraft mc, Update packet) {
+        CompoundTag data = packet.data();
+        String event = packet.event();
+        switch (event) {
+            case "clear" -> clear(mc);
+            case "smoke_start" -> SmokeAim.enter(mc, data.getInt("token"));
+            case "smoke_stop" -> SmokeAim.exit();
+            case "observer_core" -> CoreRenderer.observer = data;
+            case "map" -> {
+                radar = data.getIntArray("rects");
+                lanes = data.getIntArray("lanes");
+                SmokeAim.heights = data.getIntArray("heights");
+            }
+            case "lineup" -> lineup = data;
+            case "state" -> {
+                boolean entering = !active();
+                state = data;
+                CoreRenderer.observer = null;
+                if (entering) {
+                    KeyMapping.releaseAll();
+                    KeyMapping.resetMapping();
+                }
+                if (mc.screen instanceof DraftScreen && phase() != Phase.DRAFT) mc.setScreen(null);
+                if (mc.screen instanceof BuyScreen && phase() != Phase.BUY) mc.setScreen(null);
+            }
+            case "buy" -> { BladeRenderer.clear(); BreachHud.reset(); cue(mc, event); }
+            case "purchase", "refund", "dry" -> cue(mc, event);
+            case "plant_work", "defuse_work", "swipe", "heavy_swipe" -> {
+                if (mc.player == null || mc.level == null) return;
+                var actor = data.getUUID("actor");
+                if (event.endsWith("swipe")) BladeRenderer.swing(actor, event.equals("heavy_swipe"));
+                if (actor.equals(mc.player.getUUID())) cue(mc, event);
+                else mc.level.playLocalSound(data.getDouble("x"), data.getDouble("y"), data.getDouble("z"),
+                        sound(event), SoundSource.PLAYERS, event.endsWith("work") ? 2.5f : .85f, 1, false);
+            }
+            case "shot", "reload" -> {
+                if (mc.player == null || mc.level == null) return;
+                var id = data.getUUID("actor");
+                var gun = Arsenal.values()[data.getInt("gun")];
+                boolean local = id.equals(mc.player.getUUID());
+                boolean firing = event.equals("shot");
+                if (firing) BioGunClientAnimState.onShot(id, gun.model(), local, data.getInt("chain"));
+                else BioGunClientAnimState.onReload(id, gun.model(), gun.reloadTicks());
+                String name = firing ? gun.kind.name().toLowerCase(Locale.ROOT) : event;
+                if (local) {
+                    if (firing) {
+                        float pitch = 1 + (mc.level.random.nextFloat() - .5f) * .065f;
+                        mc.getSoundManager().play(SimpleSoundInstance.forUI(sound(name), pitch, gun.automatic ? .58f : .75f));
+                        BreachHud.kick = Math.min(6, BreachHud.kick + (gun.pellets > 1 ? 5 : 2));
+                    } else cue(mc, name);
+                } else {
+                    var entity = mc.level.getPlayerByUUID(id);
+                    if (entity != null) mc.level.playLocalSound(entity.getX(), entity.getEyeY(), entity.getZ(),
+                            sound(name), SoundSource.PLAYERS, firing ? 1.8f : .6f, 1, false);
+                }
+            }
+            case "hit" -> {
+                BreachHud.hit = 9;
+                BreachHud.head = data.getBoolean("head");
+                BreachHud.damage = data.getInt("damage");
+                BreachHud.broken = data.getBoolean("broken");
+                if (BreachHud.broken) cue(mc,"armor_break");
+                if (mc.level != null) {
+                    var type = BreachHud.broken ? net.minecraft.core.particles.ParticleTypes.ELECTRIC_SPARK
+                            : BreachHud.head ? net.minecraft.core.particles.ParticleTypes.FIREWORK
+                            : net.minecraft.core.particles.ParticleTypes.CRIT;
+                    int count = BreachHud.head || BreachHud.broken ? 12 : 6;
+                    for (int i = 0; i < count; i++) {
+                        double angle = i * Math.PI * 2 / count;
+                        mc.level.addParticle(type, data.getDouble("x"),data.getDouble("y"),data.getDouble("z"),
+                                Math.cos(angle)*.13, .045+mc.level.random.nextDouble()*.12, Math.sin(angle)*.13);
+                    }
+                }
+                cue(mc, BreachHud.head ? "head" : "hit");
+            }
+            case "hurt" -> BreachHud.hurt = 6;
+            case "kill" -> {
+                boolean self = mc.player != null && mc.player.getUUID().equals(data.getUUID("actor"));
+                BreachHud.kill(data, self);
+                if (self) cue(mc, "kill" + Math.min(5, data.getInt("streak")));
+            }
+            case "live", "win", "loss" -> cue(mc, event);
+            case "pulse", "plant", "defuse", "burst" -> {
+                if (mc.level == null) return;
+                var audio = event.equals("burst") ? net.minecraft.sounds.SoundEvents.GENERIC_EXPLODE.value() : sound(event);
+                mc.level.playLocalSound(data.getDouble("x"),data.getDouble("y"),data.getDouble("z"),
+                        audio, SoundSource.PLAYERS, 2.5f, event.equals("burst") ? .68f : 1f, false);
+            }
+        }
+    }
+    public static void fire(boolean pressed) {
+        var mc = Minecraft.getInstance();
+        if (!active() || SmokeAim.active() || mc.player == null || mc.screen != null || sent == mc.player.tickCount || using
+                || (phase() != Phase.LIVE && phase() != Phase.ARMED) || state.getInt("reload") > 0) return;
+        int id = state.getInt("gun");
+        if (id < 0 || (!pressed && !Arsenal.values()[id].automatic)) return;
+        sent = mc.player.tickCount;
+        send(Action.FIRE, id);
+    }
+    public static void reload() { if (active()) send(Action.RELOAD, 0); }
+    private static void tick(Minecraft mc) {
+        if (!active() || mc.player == null) return;
+        BreachHud.tick();
+        if (phase() == Phase.DRAFT && mc.screen == null) mc.setScreen(new DraftScreen());
+        boolean shop = KEYS[3].consumeClick(), drop = KEYS[4].consumeClick();
+        boolean skill = KEYS[0].consumeClick(), first = KEYS[1].consumeClick(), second = KEYS[2].consumeClick();
+        boolean reload = KEYS[6].consumeClick(), inspect = KEYS[7].consumeClick();
+        boolean gear = KEYS[8].consumeClick();
+        while (KEYS[5].consumeClick()) { /* 交互只读长按 */ }
+        boolean ready = mc.screen == null && mc.isWindowActive() && !mc.player.isSpectator();
+        if (ready && phase() == Phase.BUY && shop) mc.setScreen(new BuyScreen());
+        boolean live = ready && (phase() == Phase.LIVE || phase() == Phase.ARMED);
+        if (SmokeAim.active()) {
+            SmokeAim.tick(mc, live, skill);
+            using = aiming = false;
+            return;
+        }
+        if (live && (skill || first || second)) send(Action.SKILL, skill ? 0 : first ? 1 : 2);
+        if (live || ready && phase() == Phase.BUY) {
+            if (drop && state.getBoolean("carrier")) send(Action.DROP, 0);
+            if (gear) send(Action.DROP_GEAR, 0);
+        }
+        if (live && reload) reload();
+        if (ready && inspect && state.getInt("gun") >= 0) BioGunClientAnimState.triggerInspect(mc.player.getUUID());
+        boolean pressed = KEYS[5].isDown();
+        if (!pressed) waitRelease = false;
+        if (using && mc.player.getInventory().selected != holdSlot) waitRelease = pressed;
+        boolean eligible = phase() == Phase.LIVE ? state.getBoolean("carrier") && state.getInt("site") != 0
+                : phase() == Phase.ARMED && !state.getBoolean("attack") && state.getBoolean("near");
+        boolean hold = live && eligible && pressed && !waitRelease;
+        if (hold && !using) holdSlot = mc.player.getInventory().selected;
+        boolean ads = live && BioGunClientAnimState.isLocalAdsHeld();
+        if (hold != using || (hold && mc.player.tickCount % 3 == 0)) send(Action.INTERACT, hold ? 1 : 0);
+        if (ads != aiming || (ads && mc.player.tickCount % 4 == 0)) send(Action.AIM, ads ? 1 : 0);
+        using = hold;
+        aiming = ads;
+    }
+}

@@ -19,6 +19,7 @@ import io.wifi.starrailexpress.customrole.CustomRoleHud;
 import org.agmas.noellesroles.client.hud.modifiers.LoversHud;
 import org.agmas.noellesroles.client.hud.modifiers.RefugeeHud;
 import org.agmas.noellesroles.client.hud.modifiers.ShitSplitHud;
+import org.agmas.noellesroles.client.hud.modifiers.VengefulSpiritHud;
 import org.agmas.noellesroles.client.hud.roles.*;
 
 public class OtherRolesHudRegister {
@@ -64,6 +65,7 @@ public class OtherRolesHudRegister {
         VultureHud.register();
         WaterGhostHud.register();
         RefugeeHud.register();
+        VengefulSpiritHud.register();
         LoversHud.register();
         BroadcasterHud.register();
         ImitatorHud.register();
@@ -84,6 +86,7 @@ public class OtherRolesHudRegister {
         MushroomScholarHud.register();
         RavenHud.register();
         EagleHud.register();
+        Agent47Hud.register();
         DaywalkerHud.register();
         DoomedSinnerHud.register();
         WraithAssassinHud.register();
@@ -105,11 +108,15 @@ public class OtherRolesHudRegister {
         ZhangAngelHud.register();
         ChinoHeadRideHud.register();
         SilverWingHud.register();
+        SouthernCockroachHud.register();
         AsatyaHud.register();
         PoolerHud.register();
         StarGathererHud.register();
         CentralControlHud.register();
         StrikerHud.register();
+        DirectorHud.register();
+        LeadActorHud.register();
+        FilmBorderHud.register();
         // 自定义职业HUD
         CustomRoleHud.register();
     }

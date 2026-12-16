@@ -14,6 +14,7 @@
  */
 
 package org.agmas.noellesroles.game.modes;
+import io.wifi.utils.SreI18n;
 
 import io.wifi.starrailexpress.api.GameMode;
 import io.wifi.starrailexpress.SRE;
@@ -108,8 +109,10 @@ public class ChairWheelRaceGame extends GameMode {
             return Optional.of(Component.translatable(MAP_POOL_I18N_KEY + "none"));
         }
         AreasWorldComponent areas = AreasWorldComponent.KEY.get(serverLevel);
-        boolean declared = areas != null && areas.gameModes != null
-                && areas.gameModes.contains(modePath());
+        // 必须显式声明（空列表不算），命名空间写法与旧 path 写法都认。
+        boolean declared = areas != null && areas.gameModes != null && !areas.gameModes.isEmpty()
+                && io.wifi.starrailexpress.api.GameModeIds.matchesAny(areas.gameModes,
+                        identifier.toString());
         if (!declared) {
             return Optional.of(Component.translatable(MAP_POOL_I18N_KEY + "not_declared",
                     currentMapName(areas)));
@@ -211,10 +214,10 @@ public class ChairWheelRaceGame extends GameMode {
                         "title @a times 5 40 5");
                 serverLevel.getServer().getCommands().performPrefixedCommand(
                         serverLevel.getServer().createCommandSourceStack(),
-                        "title @a subtitle {\"text\":\"游戏即将开始: " + secondsLeft + " 秒\",\"color\":\"yellow\"}");
+                        SreI18n.tr("sre.auto.deab3b5d8240") + secondsLeft + SreI18n.tr("sre.auto.f15136abfb6b"));
                 serverLevel.getServer().getCommands().performPrefixedCommand(
                         serverLevel.getServer().createCommandSourceStack(),
-                        "title @a title {\"text\":\"准备!\"}");
+                        SreI18n.tr("sre.auto.6131881bcd21"));
             }
         }
 
@@ -270,7 +273,7 @@ public class ChairWheelRaceGame extends GameMode {
         var player = isWin.isEmpty() ? null : isWin.getFirst();
         roundComponent.CustomWinnerSubtitle = Component.translatable("game.win.star.chair_wheel_race.subtitle");
         roundComponent.CustomWinnerTitle = Component.translatable("game.win.star.chair_wheel_race",
-                player == null ? "滚木" : player.getScoreboardName());
+                player == null ? SreI18n.tr("sre.auto.659f01e146d8") : player.getScoreboardName());
         roundComponent.setRoundEndData(serverLevel.players().stream()
                 .filter(participant -> raceParticipants.contains(participant.getUUID())).toList(),
                 GameUtils.WinStatus.CUSTOM_COMPONENT);

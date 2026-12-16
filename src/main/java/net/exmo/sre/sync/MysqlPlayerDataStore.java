@@ -14,6 +14,7 @@
  */
 
 package net.exmo.sre.sync;
+import io.wifi.utils.SreI18n;
 
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
@@ -365,7 +366,7 @@ public final class MysqlPlayerDataStore {
             clearFastFail();
             return true;
         } catch (SQLException exception) {
-            handleSqlFailure("上传装备皮肤", playerUuid, exception);
+            handleSqlFailure(SreI18n.tr("sre.auto.ee88239fc453"), playerUuid, exception);
             return false;
         }
     }
@@ -425,7 +426,7 @@ public final class MysqlPlayerDataStore {
             clearFastFail();
             return true;
         } catch (SQLException exception) {
-            handleSqlFailure("原子写入任务经济增量", playerUuid, exception);
+            handleSqlFailure(SreI18n.tr("sre.auto.51ec4619142d"), playerUuid, exception);
             return false;
         }
     }
@@ -504,7 +505,7 @@ public final class MysqlPlayerDataStore {
             tracked.record();
             clearFastFail();
         } catch (SQLException exception) {
-            handleSqlFailure("读取", playerUuid, exception);
+            handleSqlFailure(SreI18n.tr("sre.auto.0cd5db00ba2a"), playerUuid, exception);
             throw new CompletionException(exception);
         }
         return records;
@@ -564,7 +565,7 @@ public final class MysqlPlayerDataStore {
                         connection.rollback();
                         if (expectedRevision == PRESERVE_REVISION) {
                             logger.warn(
-                                    "跳过玩家 {} 的 MySQL 同步写入 {}：数据库基线版本未知，为防数据归零不覆盖已有记录，等待重新拉取后合并。",
+                                    SreI18n.tr("sre.auto.9d53ebbf7edc"),
                                     playerUuid, entry.getKey());
                         } else {
                             logRevisionConflict(connection, playerUuid, entry.getKey(), expectedRevision);
@@ -583,7 +584,7 @@ public final class MysqlPlayerDataStore {
             return true;
         } catch (SQLException exception) {
             rollbackQuietly(connection, playerUuid);
-            handleSqlFailure("写入", playerUuid, exception);
+            handleSqlFailure(SreI18n.tr("sre.auto.358e76aeaebf"), playerUuid, exception);
             throw exception;
         } finally {
             closeQuietly(connection);

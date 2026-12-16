@@ -45,6 +45,14 @@ public class NunchuckItem extends Item {
         // 左键和Shift+左键在 PlayerEntityMixin.attack 中处理
 
         if (world.isClientSide) {
+            final var gameComponent = SREGameWorldComponent.KEY.get(world);
+            if (gameComponent != null) {
+                final var role = gameComponent.getRole(user);
+                if (role != null && !role.onUseGun(user)) {
+                    return InteractionResultHolder.fail(stack);
+                }
+            }
+
             HitResult hit = findTarget(user);
             int targetId = hit instanceof EntityHitResult entityHit ? entityHit.getEntity().getId() : -1;
             if (targetId >= 0) {
@@ -71,6 +79,7 @@ public class NunchuckItem extends Item {
     public static boolean canHitLivingTarget(Entity entity) {
         return entity instanceof Player player && GameUtils.isPlayerAliveAndSurvival(player)
                 || entity instanceof io.wifi.starrailexpress.traindummy.TrainDummyEntity dummy && dummy.canReceiveHits()
+                || entity instanceof net.exmo.sre.npc.entity.SreNpcEntity npc && npc.canReceiveHits()
                 || PuppeteerBodyEntity.isActiveHalicDecoy(entity);
     }
 

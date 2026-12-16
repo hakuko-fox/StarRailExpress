@@ -19,6 +19,7 @@ import io.wifi.starrailexpress.progression.ProgressionDataManager;
 
 import io.wifi.starrailexpress.SRE;
 import io.wifi.starrailexpress.SREConfig;
+import io.wifi.starrailexpress.api.AreasSettings;
 import io.wifi.starrailexpress.api.RoleComponent;
 import io.wifi.starrailexpress.api.SRERole;
 import io.wifi.starrailexpress.content.block_entity.MinigameQuestBlockEntity;
@@ -28,14 +29,18 @@ import io.wifi.starrailexpress.game.GameUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import org.agmas.noellesroles.role.vtuber.VtuberTraits;
+import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.ladysnake.cca.api.v3.component.ComponentKey;
 import org.ladysnake.cca.api.v3.component.ComponentRegistry;
 import org.ladysnake.cca.api.v3.component.tick.ServerTickingComponent;
+import pro.fazeclan.river.stupid_express.modifier.split_personality.cca.SplitPersonalityComponent;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -61,6 +66,28 @@ public class SREPlayerMinigameTaskComponent implements RoleComponent, ServerTick
     public static final ComponentKey<SREPlayerMinigameTaskComponent> KEY = ComponentRegistry.getOrCreate(
             SRE.id("minigame_task"), SREPlayerMinigameTaskComponent.class);
 
+    public static final Set<ResourceLocation> MINIGAME_ONLY_EXCLUDED_ROLE_IDS = Set.of(
+            ResourceLocation.fromNamespaceAndPath("noellesroles", "poisoner"),
+            ResourceLocation.fromNamespaceAndPath("noellesroles", "bartender"),
+            ResourceLocation.fromNamespaceAndPath("noellesroles", "chef"),
+            ResourceLocation.fromNamespaceAndPath("noellesroles", "waiter"),
+            ResourceLocation.fromNamespaceAndPath("noellesroles", "cake_maker"),
+            ResourceLocation.fromNamespaceAndPath("noellesroles", "mushroom_scholar"),
+            ResourceLocation.fromNamespaceAndPath("noellesroles", "reasoner"),
+            ResourceLocation.fromNamespaceAndPath("bouns", "writer"));
+
+    public static final Set<ResourceLocation> MINIGAME_ONLY_EXCLUDED_MODIFIER_IDS = Set.of(
+            ResourceLocation.fromNamespaceAndPath("noellesroles", "big_eater"),
+            ResourceLocation.fromNamespaceAndPath("noellesroles", "starving"),
+            ResourceLocation.fromNamespaceAndPath("noellesroles", "parched"),
+            ResourceLocation.fromNamespaceAndPath("noellesroles", "nature_calls"),
+            ResourceLocation.fromNamespaceAndPath("noellesroles", "sweating"),
+            ResourceLocation.fromNamespaceAndPath("noellesroles", "deep_thought"),
+            ResourceLocation.fromNamespaceAndPath("noellesroles", "sleepy"),
+            ResourceLocation.fromNamespaceAndPath("noellesroles", "gluttony"),
+            ResourceLocation.fromNamespaceAndPath("noellesroles", "instant_eat"),
+            ResourceLocation.fromNamespaceAndPath("noellesroles", "vegetarian"));
+
     private final Player player;
 
     /** 当局游戏代币。 */
@@ -79,6 +106,20 @@ public class SREPlayerMinigameTaskComponent implements RoleComponent, ServerTick
     public int normalTasksSinceMinigame = 0;
     /** 轮换模式：再刷新多少个普通任务后轮换到小游戏任务（2~3 随机，0 表示未初始化）。 */
     public int nextMinigameAfter = 0;
+    /** 本局最近一次完成的小游戏 ID，仅用于降低连续抽中同类型的概率。 */
+    public transient String lastCompletedMinigameId = null;
+    /**
+     * 当前待办的小游戏任务是否可以被普通任务跳过。
+     * <p>
+     * 较难的小游戏（2048 / 点灯 / 华容道 / 扫雷）单独作为任务刷新时，
+     * 会额外再刷新一个普通任务：玩家完成该普通任务即可跳过这个小游戏任务。
+     */
+    public boolean pendingMinigameSkippable = false;
+    /**
+     * 能够跳过当前待办小游戏任务的普通任务类型（null 表示还没有指定）。
+     * 只有这一个普通任务被完成时，才会跳过该待办小游戏任务。
+     */
+    public transient SREPlayerTaskComponent.Task skippableByTaskType = null;
 
     public SREPlayerMinigameTaskComponent(Player player) {
         this.player = player;
@@ -103,6 +144,9 @@ public class SREPlayerMinigameTaskComponent implements RoleComponent, ServerTick
         this.blockCooldownUntil.clear();
         this.normalTasksSinceMinigame = 0;
         this.nextMinigameAfter = 0;
+        this.lastCompletedMinigameId = null;
+        this.pendingMinigameSkippable = false;
+        this.skippableByTaskType = null;
         this.sync();
     }
 
@@ -149,11 +193,31 @@ public class SREPlayerMinigameTaskComponent implements RoleComponent, ServerTick
     /**
      * 本玩家使用该任务点后开始复用冷却（{@link SREConfig#minigameBlockCooldownSeconds} 秒）。
      * 冷却期间该点对本玩家不可再次使用、且不显示金色任务透视（各玩家独立）。
+     * <p>
+     * 注意：冷却只在「小游戏真正完成并结算成功」后开始（见
+     * {@link #startBlockCooldownFor(ServerPlayer, BlockPos)}）。若在打开任务点时就进入冷却，
+     * 玩家中途关闭小游戏界面（任务未完成）时任务点会被锁死，再也无法重新打开界面。
      */
     public void startBlockCooldown(BlockPos pos) {
         long cooldownTicks = (long) SREConfig.instance().minigameBlockCooldownSeconds * 20;
         this.blockCooldownUntil.put(pos.asLong(), this.player.level().getGameTime() + cooldownTicks);
         this.sync();
+    }
+
+    /**
+     * 为玩家开始任务点复用冷却（小游戏完成后调用）。
+     * 双人格场景下本体与宿主本体可能不是同一个玩家，两边都写入冷却，
+     * 保证 {@link #isBlockUsed(BlockPos)} 在任意视角下都能正确判定。
+     */
+    public static void startBlockCooldownFor(ServerPlayer sp, BlockPos pos) {
+        if (sp == null || pos == null) {
+            return;
+        }
+        KEY.get(sp).startBlockCooldown(pos);
+        Player effective = resolveEffectivePlayer(sp.level(), sp);
+        if (effective != null && effective != sp) {
+            KEY.get(effective).startBlockCooldown(pos);
+        }
     }
 
     public void addTokens(int amount) {
@@ -190,8 +254,10 @@ public class SREPlayerMinigameTaskComponent implements RoleComponent, ServerTick
         SRERole role = SREGameWorldComponent.KEY.get(serverLevel).getRole(sp);
         var gameMode = SREGameWorldComponent.KEY.get(serverLevel).getGameMode();
         boolean forceIndependent = gameMode != null && gameMode.usesIndependentMinigameTasks();
-        if (isRotationModeActive(serverLevel) && !forceIndependent
-                && !(role != null && role.hasIndependentMinigameTiming())) {
+        boolean onlyMinigame = isOnlyMinigameTaskModeActive(serverLevel);
+        if (!forceIndependent && (onlyMinigame
+                || ((isRotationModeActive(serverLevel) || isMoodMinigameModeActive(serverLevel))
+                        && !(role != null && role.hasIndependentMinigameTiming())))) {
             this.minigameTaskTimer = SREConfig.instance().minigameTaskIntervalSeconds * 20;
             return;
         }
@@ -206,25 +272,324 @@ public class SREPlayerMinigameTaskComponent implements RoleComponent, ServerTick
         }
     }
 
-    /** 从地图中存在的小游戏种类中随机选取一个派发为待办任务，成功返回 true。 */
-    private boolean dispatchMinigameTask(ServerPlayer sp, ServerLevel serverLevel) {
-        var areas = AreasWorldComponent.KEY.get(serverLevel);
-        if (!areas.availableMinigameIds.isEmpty()) {
-            this.pendingMinigameTasks++;
+    /** 就近优先抽取一个小游戏 ID（优先未冷却的最近类型，全部冷却时兜底从地图可用池随机抽取）。 */
+    public static @Nullable String pickNearestMinigameId(ServerPlayer sp, ServerLevel serverLevel,
+            @Nullable String lastMinigameId) {
+        if (sp == null || serverLevel == null) {
+            return null;
+        }
+        SREPlayerMinigameTaskComponent mgComp = KEY.maybeGet(sp).orElse(null);
+        BlockPos playerPos = sp.blockPosition();
+        Map<String, Double> minDistSqById = new HashMap<>();
+
+        if (GameUtils.taskBlocks != null && !GameUtils.taskBlocks.isEmpty()) {
+            for (Map.Entry<BlockPos, Integer> entry : GameUtils.taskBlocks.entrySet()) {
+                int type = entry.getValue();
+                if (type != 14 && type != 15) {
+                    continue;
+                }
+                BlockPos pos = entry.getKey();
+                if (!serverLevel.isLoaded(pos)) {
+                    continue;
+                }
+                if (mgComp != null && mgComp.isBlockUsed(pos)) {
+                    continue;
+                }
+                if (!(serverLevel.getBlockEntity(pos) instanceof MinigameQuestBlockEntity questBe)
+                        || questBe.isSabotageTrigger()) {
+                    continue;
+                }
+                String mgId = questBe.getMinigameId();
+                if (mgId == null || mgId.isEmpty() || QuestMinigames.get(mgId) == null) {
+                    continue;
+                }
+                double distSq = pos.distSqr(playerPos);
+                minDistSqById.merge(mgId, distSq, Math::min);
+            }
+        }
+
+        if (!minDistSqById.isEmpty()) {
+            List<Map.Entry<String, Double>> sorted = new ArrayList<>(minDistSqById.entrySet());
+            sorted.sort(Map.Entry.comparingByValue());
+            double maxAllowedDist = Math.sqrt(sorted.get(0).getValue()) + 24.0;
+            List<Map.Entry<String, Double>> candidates = new ArrayList<>();
+            for (int i = 0; i < sorted.size(); i++) {
+                Map.Entry<String, Double> e = sorted.get(i);
+                if (i < 3 || Math.sqrt(e.getValue()) <= maxAllowedDist) {
+                    candidates.add(e);
+                }
+            }
+            double totalWeight = 0.0;
+            double[] weights = new double[candidates.size()];
+            for (int i = 0; i < candidates.size(); i++) {
+                Map.Entry<String, Double> e = candidates.get(i);
+                double w = 1.0 / Math.pow(Math.sqrt(e.getValue()) + 4.0, 2);
+                if (candidates.size() > 1 && lastMinigameId != null && lastMinigameId.equals(e.getKey())) {
+                    w *= 0.35;
+                }
+                weights[i] = w;
+                totalWeight += w;
+            }
+            if (totalWeight > 0.0) {
+                double roll = sp.getRandom().nextDouble() * totalWeight;
+                for (int i = 0; i < candidates.size(); i++) {
+                    roll -= weights[i];
+                    if (roll <= 0.0) {
+                        return candidates.get(i).getKey();
+                    }
+                }
+                return candidates.get(candidates.size() - 1).getKey();
+            }
+        }
+
+        AreasWorldComponent areas = AreasWorldComponent.KEY.maybeGet(serverLevel).orElse(null);
+        if (areas != null && !areas.availableMinigameIds.isEmpty()) {
             List<String> ids = new ArrayList<>(areas.availableMinigameIds);
-            this.targetMinigameId = ids.get(sp.getRandom().nextInt(ids.size()));
+            return ids.get(sp.getRandom().nextInt(ids.size()));
+        }
+        return null;
+    }
+
+    /** 从地图中存在的小游戏种类中就近优先选取一个派发为待办任务，成功返回 true。 */
+    private boolean dispatchMinigameTask(ServerPlayer sp, ServerLevel serverLevel) {
+        String picked = pickNearestMinigameId(sp, serverLevel, this.lastCompletedMinigameId);
+        if (picked != null && !picked.isEmpty()) {
+            this.pendingMinigameTasks++;
+            this.targetMinigameId = picked;
+            this.pendingMinigameSkippable = false;
+            this.skippableByTaskType = null;
             this.sync();
             return true;
         }
         // 兜底：没有可用小游戏种类则不指派特定种类
         this.targetMinigameId = null;
+        this.pendingMinigameSkippable = false;
+        this.skippableByTaskType = null;
         return false;
+    }
+
+    // ───────────────────────── 双端安全公共查询 API ─────────────────────────
+
+    public static int getMinigameTokenReward(@Nullable Level level) {
+        if (level != null) {
+            AreasWorldComponent areas = AreasWorldComponent.KEY.maybeGet(level).orElse(null);
+            if (areas != null && areas.areasSettings != null && areas.areasSettings.minigameTaskTokenReward >= 0) {
+                return areas.areasSettings.minigameTaskTokenReward;
+            }
+        }
+        return Math.max(0, SREConfig.instance().minigameTaskTokenReward);
+    }
+
+    public static int getMinigameMoodExtraCoins(@Nullable Level level) {
+        if (level != null) {
+            AreasWorldComponent areas = AreasWorldComponent.KEY.maybeGet(level).orElse(null);
+            if (areas != null && areas.areasSettings != null && areas.areasSettings.minigameMoodExtraCoins >= 0) {
+                return areas.areasSettings.minigameMoodExtraCoins;
+            }
+        }
+        return Math.max(0, SREConfig.instance().minigameMoodExtraCoins);
+    }
+
+    public static boolean isOnlyMinigameTaskModeActive(@Nullable AreasSettings settings) {
+        return settings != null
+                && settings.minigameQuestEnabled
+                && (SREConfig.instance().minigameOnlyTasks || settings.minigameOnlyTasks);
+    }
+
+    public static boolean isOnlyMinigameTaskModeActive(@Nullable Level level) {
+        if (level == null) {
+            return false;
+        }
+        AreasWorldComponent areas = AreasWorldComponent.KEY.maybeGet(level).orElse(null);
+        return areas != null && isOnlyMinigameTaskModeActive(areas.areasSettings);
+    }
+
+    public static boolean isRoleExcludedInMinigameOnlyMode(@Nullable ResourceLocation roleId) {
+        return roleId != null && MINIGAME_ONLY_EXCLUDED_ROLE_IDS.contains(roleId);
+    }
+
+    public static boolean isModifierExcludedInMinigameOnlyMode(@Nullable ResourceLocation modifierId) {
+        return modifierId != null && MINIGAME_ONLY_EXCLUDED_MODIFIER_IDS.contains(modifierId);
+    }
+
+    public static boolean isMoodMinigameModeActive(Level level) {
+        if (level == null) {
+            return false;
+        }
+        AreasWorldComponent areas = AreasWorldComponent.KEY.maybeGet(level).orElse(null);
+        return areas != null && areas.areasSettings != null
+                && areas.areasSettings.minigameQuestEnabled
+                && (areas.areasSettings.minigameInMoodTasks || isOnlyMinigameTaskModeActive(areas.areasSettings));
+    }
+
+    public static @Nullable Player resolveEffectivePlayer(Level level, Player player) {
+        if (player == null) {
+            return null;
+        }
+        SplitPersonalityComponent spc = SplitPersonalityComponent.KEY.maybeGet(player).orElse(null);
+        if (spc != null && spc.isMerged() && spc.isSecondPersonality() && spc.getMainPersonality() != null) {
+            Level lookupLevel = level != null ? level : player.level();
+            if (lookupLevel != null) {
+                Player main = lookupLevel.getPlayerByUUID(spc.getMainPersonality());
+                if (main != null) {
+                    return main;
+                }
+            }
+        }
+        return player;
+    }
+
+    public static @Nullable String getActiveMinigameTargetId(Level level, Player player) {
+        Player effective = resolveEffectivePlayer(level, player);
+        if (effective == null) {
+            return null;
+        }
+        SREPlayerTaskComponent taskComp = SREPlayerTaskComponent.KEY.maybeGet(effective).orElse(null);
+        if (taskComp != null
+                && taskComp.tasks.get(SREPlayerTaskComponent.Task.MINIGAME) instanceof SREPlayerTaskComponent.MinigameTask mt) {
+            String id = mt.getMinigameId();
+            return (id == null || id.isEmpty()) ? null : id;
+        }
+        SREPlayerMinigameTaskComponent mgComp = KEY.maybeGet(effective).orElse(null);
+        if (mgComp != null && mgComp.hasPendingTask()) {
+            String id = mgComp.targetMinigameId;
+            return (id == null || id.isEmpty()) ? null : id;
+        }
+        return null;
+    }
+
+    public static boolean hasActiveMinigameTask(Level level, Player player) {
+        Player effective = resolveEffectivePlayer(level, player);
+        if (effective == null) {
+            return false;
+        }
+        SREPlayerTaskComponent taskComp = SREPlayerTaskComponent.KEY.maybeGet(effective).orElse(null);
+        if (taskComp != null
+                && taskComp.tasks.get(SREPlayerTaskComponent.Task.MINIGAME) instanceof SREPlayerTaskComponent.MinigameTask) {
+            return true;
+        }
+        SREPlayerMinigameTaskComponent mgComp = KEY.maybeGet(effective).orElse(null);
+        return mgComp != null && mgComp.hasPendingTask();
+    }
+
+    public static boolean hasMatchingMinigameTask(Level level, BlockPos pos, Player player,
+            MinigameQuestBlockEntity questBe) {
+        if (level == null || pos == null || player == null || questBe == null || questBe.isSabotageTrigger()) {
+            return false;
+        }
+        String blockMgId = questBe.getMinigameId();
+        if (blockMgId == null || blockMgId.isEmpty()) {
+            return false;
+        }
+        SREGameWorldComponent gameWorld = SREGameWorldComponent.KEY.maybeGet(level).orElse(null);
+        if (gameWorld == null || !gameWorld.isRunning()) {
+            return false;
+        }
+        Player effective = resolveEffectivePlayer(level, player);
+        if (effective == null || effective.isSpectator() || effective.isCreative()) {
+            return false;
+        }
+        if (!hasActiveMinigameTask(level, effective)) {
+            return false;
+        }
+        String targetId = getActiveMinigameTargetId(level, effective);
+        SREPlayerMinigameTaskComponent mgComp = KEY.maybeGet(effective).orElse(null);
+        if (mgComp != null && mgComp.isBlockUsed(pos)) {
+            // 冷却期内默认不可复用该点；但若地图上已不存在其它可用的（未冷却）同类型任务点，
+            // 则放行当前点，避免玩家因冷却彻底无法打开任何任务点界面（死锁）。
+            // 放行判定只在服务端执行：服务端才是能否打开界面的权威方，
+            // 客户端仍按冷却隐藏金色标记，避免与服务端表现不一致。
+            if (level.isClientSide() || !hasOtherUsableMinigameBlock(level, pos, effective, targetId)) {
+                return false;
+            }
+        }
+        return targetId == null || targetId.isEmpty() || targetId.equals(blockMgId);
+    }
+
+    /**
+     * 判断地图上除 {@code self} 之外，是否还存在可供该玩家使用的普通小游戏任务点。
+     * <p>
+     * 「可用」= 未处于该玩家的复用冷却中、非破坏任务触发点、已配置小游戏类型，
+     * 且（{@code targetId} 为空表示任意类型时不限类型，否则类型需与目标一致）。
+     */
+    private static boolean hasOtherUsableMinigameBlock(Level level, BlockPos self, Player player,
+            @Nullable String targetId) {
+        Map<BlockPos, Integer> taskBlocks = GameUtils.taskBlocks;
+        if (taskBlocks == null || taskBlocks.isEmpty()) {
+            return false;
+        }
+        ServerLevel serverLevel = level instanceof ServerLevel sl ? sl : null;
+        SREPlayerMinigameTaskComponent mgComp = KEY.maybeGet(player).orElse(null);
+        for (Map.Entry<BlockPos, Integer> entry : taskBlocks.entrySet()) {
+            BlockPos pos = entry.getKey();
+            int type = entry.getValue();
+            if (type != 14 && type != 15) {
+                continue;
+            }
+            if (pos.equals(self)) {
+                continue;
+            }
+            if (serverLevel != null && !serverLevel.isLoaded(pos)) {
+                continue;
+            }
+            if (mgComp != null && mgComp.isBlockUsed(pos)) {
+                continue;
+            }
+            if (!(level.getBlockEntity(pos) instanceof MinigameQuestBlockEntity questBe)
+                    || questBe.isSabotageTrigger()) {
+                continue;
+            }
+            String mgId = questBe.getMinigameId();
+            if (mgId == null || mgId.isEmpty()) {
+                continue;
+            }
+            if (targetId != null && !targetId.isEmpty() && !targetId.equals(mgId)) {
+                continue;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    public static boolean canTriggerSabotage(Level level, BlockPos pos, Player player,
+            MinigameQuestBlockEntity questBe) {
+        if (level == null || pos == null || player == null || questBe == null || !questBe.isSabotageTrigger()) {
+            return false;
+        }
+        String blockMgId = questBe.getMinigameId();
+        if (blockMgId == null || blockMgId.isEmpty() || questBe.isSabotageOnCooldown(level.getGameTime())) {
+            return false;
+        }
+        SREGameWorldComponent gameWorld = SREGameWorldComponent.KEY.maybeGet(level).orElse(null);
+        if (gameWorld == null || !gameWorld.isRunning()) {
+            return false;
+        }
+        Player effective = resolveEffectivePlayer(level, player);
+        if (effective == null || effective.isSpectator() || effective.isCreative()) {
+            return false;
+        }
+        SRERole role = gameWorld.getRole(effective);
+        return role != null && (role.isKiller() || role.canUseSabotage());
+    }
+
+    public static boolean shouldShowMinigameBlock(Level level, BlockPos pos, Player player,
+            MinigameQuestBlockEntity questBe) {
+        if (level == null || pos == null || player == null || questBe == null) {
+            return false;
+        }
+        if (questBe.isSabotageTrigger()) {
+            return canTriggerSabotage(level, pos, player, questBe);
+        }
+        return hasMatchingMinigameTask(level, pos, player, questBe);
     }
 
     // ───────────────────────── 轮换模式（与 Mood 任务相互替换刷新） ─────────────────────────
 
-    /** 轮换模式是否生效：配置开启且当前地图启用小游戏任务。 */
+    /** 轮换模式是否生效：未并入 Mood 任务且配置开启且当前地图启用小游戏任务。 */
     public static boolean isRotationModeActive(ServerLevel serverLevel) {
+        if (isMoodMinigameModeActive(serverLevel)) {
+            return false;
+        }
         return SREConfig.instance().minigameTaskRotationMode
                 && AreasWorldComponent.KEY.get(serverLevel).areasSettings.minigameQuestEnabled;
     }
@@ -242,14 +607,61 @@ public class SREPlayerMinigameTaskComponent implements RoleComponent, ServerTick
         return this.pendingMinigameTasks < 1 && this.normalTasksSinceMinigame >= this.nextMinigameAfter;
     }
 
-    /** 轮换模式：在普通任务的刷新槽位上派发小游戏任务，成功后重置轮换计数。 */
+    /**
+     * 轮换模式：在普通任务的刷新槽位上派发小游戏任务，成功后重置轮换计数。
+     * <p>
+     * 若抽到的是「较难」的小游戏（2048 / 点灯 / 华容道 / 扫雷），
+     * 该待办会被标记为「可被普通任务跳过」（见 {@link #skipPendingMinigameTaskIfSkippable}），
+     * 调用方需额外给玩家刷新一个普通任务。
+     */
     public boolean dispatchRotationTask(ServerPlayer sp, ServerLevel serverLevel) {
         if (!dispatchMinigameTask(sp, serverLevel)) {
             return false;
         }
+        this.pendingMinigameSkippable = QuestMinigames.isHard(this.targetMinigameId);
+        this.skippableByTaskType = null;
         this.normalTasksSinceMinigame = 0;
         this.nextMinigameAfter = rollNextMinigameAfter(sp);
         return true;
+    }
+
+    /** 当前待办的小游戏任务是否可以被普通任务跳过。 */
+    public boolean isPendingMinigameSkippable() {
+        return this.pendingMinigameSkippable && this.pendingMinigameTasks > 0;
+    }
+
+    /**
+     * 标记当前待办的「较难」小游戏任务可被指定类型的普通任务跳过。
+     *
+     * @param taskType 能够跳过它的那个普通任务的类型
+     */
+    public void markPendingMinigameSkippable(@Nullable SREPlayerTaskComponent.Task taskType) {
+        if (!isPendingMinigameSkippable()) {
+            return;
+        }
+        this.skippableByTaskType = taskType;
+    }
+
+    /**
+     * 玩家完成了普通任务：若是指定的那一个，则跳过当前待办的「较难」小游戏任务。
+     * <p>
+     * 仅对待办中、被标记为「可跳过」且与完成的任务类型一致时生效，
+     * 其余情况不做任何处理。
+     *
+     * @param completedTaskType 刚完成的普通任务类型
+     */
+    public void skipPendingMinigameTaskIfSkippable(@Nullable SREPlayerTaskComponent.Task completedTaskType) {
+        if (!isPendingMinigameSkippable()) {
+            return;
+        }
+        if (this.skippableByTaskType == null || this.skippableByTaskType != completedTaskType) {
+            return;
+        }
+        this.pendingMinigameTasks--;
+        this.targetMinigameId = null;
+        this.pendingMinigameSkippable = false;
+        this.skippableByTaskType = null;
+        this.sync();
     }
 
     private void rollNextMinigameAfterIfNeeded(ServerPlayer sp) {
@@ -317,7 +729,8 @@ public class SREPlayerMinigameTaskComponent implements RoleComponent, ServerTick
 
     /**
      * 完成某个小游戏方块时调用：若玩家有待办小游戏任务则兑现一个任务并发放代币。
-     * 复用冷却已在打开任务点（{@link #startBlockCooldown}）时开始，此处不再处理。
+     * 复用冷却在小游戏真正完成并结算成功后才开始（见 {@link #startBlockCooldownFor(ServerPlayer, BlockPos)}），
+     * 此处不再处理。
      * <p>
      * 仅当该任务点的 minigameId 与 {@link #targetMinigameId} 匹配（或 targetMinigameId
      * 为空/任意）时才发放奖励。
@@ -339,6 +752,9 @@ public class SREPlayerMinigameTaskComponent implements RoleComponent, ServerTick
         }
         this.pendingMinigameTasks--;
         this.targetMinigameId = null; // 完成后清除目标，等待下次刷新
+        this.pendingMinigameSkippable = false;
+        this.skippableByTaskType = null;
+        this.lastCompletedMinigameId = blockMinigameId;
         addTokens(reward);
         // 暴民模式：按阵营发放金币，跳过轮换金币以免叠算
         if (sp.level() instanceof ServerLevel serverLevel

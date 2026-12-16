@@ -186,6 +186,7 @@ public class SREDarkRoleGameMode extends SRECustomRoleGameMode {
         }
         if (groupIndex < groupCount) {
             syncPickMenus(world);
+            roleSelectTimeout = Math.max(roleSelectTimeout, phaseDeadline + 20);
             super.tickServerGameLoop(world, game);
             return;
         }
@@ -311,8 +312,11 @@ public class SREDarkRoleGameMode extends SRECustomRoleGameMode {
     }
 
     private void applyRoles(ServerLevel world) {
+        List<UUID> aliveIds = world.getPlayers(GameUtils::isPlayerAliveAndSurvivalIgnoreShitSplit)
+                .stream().map(Player::getUUID).toList();
+        swapKillerFollowingGuards(assigned, targets, aliveIds, new Random(world.random.nextLong()));
         var roles = CustomRoleGameModeWorldComponent.KEY.get(world);
-        for (var entry : rolesForGameStart(world).entrySet()) {
+        for (var entry : assigned.entrySet()) {
             UUID target = entry.getKey();
             SRERole role = entry.getValue();
             if (world.getPlayerByUUID(target) instanceof ServerPlayer player) {
@@ -325,35 +329,34 @@ public class SREDarkRoleGameMode extends SRECustomRoleGameMode {
         }
     }
 
-    private Map<UUID, SRERole> rolesForGameStart(ServerLevel world) {
+    static void swapKillerFollowingGuards(Map<UUID, SRERole> assigned, Map<UUID, UUID> targets,
+            Collection<UUID> eligiblePlayers, Random random) {
         List<UUID> guards = new ArrayList<>();
         List<UUID> partners = new ArrayList<>();
-        for (ServerPlayer player : world.getPlayers(GameUtils::isPlayerAliveAndSurvivalIgnoreShitSplit)) {
-            UUID id = player.getUUID();
+        for (UUID id : eligiblePlayers) {
             SRERole role = assigned.get(id);
             SRERole targetRole = assigned.get(targets.get(id));
             if (role == null || targetRole == null) continue;
-            if (role.isVigilanteTeam() && targetRole.winWithKiller()) {
+            if (role.isVigilanteTeam() && role.winWithInnocent() && followsKillerVictory(role, targetRole)) {
                 guards.add(id);
-            } else if (role.isInnocent() && followsInnocentVictory(role, targetRole)) {
+            } else if (role.isInnocent() && !role.isVigilanteTeam() && followsInnocentVictory(role, targetRole)) {
                 partners.add(id);
             }
         }
-        if (guards.isEmpty() || partners.isEmpty()) return assigned;
+        if (guards.isEmpty() || partners.isEmpty()) return;
 
-        // 海选记录仍用于提示与结算，只交换实际发放的职业。
-        Map<UUID, SRERole> startingRoles = new HashMap<>(assigned);
-        while (!guards.isEmpty() && !partners.isEmpty()) {
-            UUID guard = guards.remove(world.random.nextInt(guards.size()));
+        // 仅在开局落定前就地互换身份，确保后续发放、播报提示与阵营统计保持一致。
+        Collections.shuffle(guards, random);
+        Collections.shuffle(partners, random);
+        int pairCount = Math.min(guards.size(), partners.size());
+        for (int i = 0; i < pairCount; i++) {
+            UUID guard = guards.get(i);
+            UUID partner = partners.get(i);
             SRERole guardRole = assigned.get(guard);
-            var candidates = partners.stream().filter(id -> !guardRole.equals(assigned.get(id))).toList();
-            if (candidates.isEmpty()) continue;
-            UUID partner = candidates.get(world.random.nextInt(candidates.size()));
-            partners.remove(partner);
-            startingRoles.put(guard, assigned.get(partner));
-            startingRoles.put(partner, guardRole);
+            SRERole partnerRole = assigned.get(partner);
+            assigned.put(guard, partnerRole);
+            assigned.put(partner, guardRole);
         }
-        return startingRoles;
     }
 
     private void closePickMenus(ServerLevel world) {
@@ -366,6 +369,16 @@ public class SREDarkRoleGameMode extends SRECustomRoleGameMode {
     public void finalizeGame(ServerLevel world, SREGameWorldComponent game) {
         closePickMenus(world);
         super.finalizeGame(world, game);
+    }
+
+    public static void clearFollowVictory(ServerPlayer player) {
+        if (player == null) return;
+        if (SREGameWorldComponent.KEY.get(player.serverLevel()).getGameMode() instanceof SREDarkRoleGameMode dark
+                && dark.roleSelectTimeout < 0) {
+            dark.targets.remove(player.getUUID());
+            var comp = CustomRoleGameModeTeamsPlayerComponent.KEY.get(player);
+            if (comp.getDarkGoal() != null) comp.setDarkGoal(null);
+        }
     }
 
     public static boolean hasDropOnlyPenalty(Player player) {
@@ -418,9 +431,11 @@ public class SREDarkRoleGameMode extends SRECustomRoleGameMode {
     }
 
     private boolean pairVictory(UUID chooser) {
+        UUID target = targets.get(chooser);
+        if (target == null) return false;
         SRERole own = assigned.get(chooser);
-        SRERole other = assigned.get(targets.get(chooser));
-        return own.winWithKiller() && neutral(other);
+        SRERole other = assigned.get(target);
+        return own != null && other != null && own.winWithKiller() && neutral(other);
     }
 
     private static boolean followsKillerVictory(SRERole own, SRERole other) {
@@ -478,8 +493,11 @@ public class SREDarkRoleGameMode extends SRECustomRoleGameMode {
     }
 
     private boolean factionWinner(UUID chooser, WinStatus status) {
+        UUID target = targets.get(chooser);
+        if (target == null) return false;
         SRERole own = assigned.get(chooser);
-        SRERole other = assigned.get(targets.get(chooser));
+        SRERole other = assigned.get(target);
+        if (own == null || other == null) return false;
         return (status == WinStatus.TIME || status == WinStatus.PASSENGERS) && followsInnocentVictory(own, other)
                 || status == WinStatus.KILLERS && followsKillerVictory(own, other);
     }
@@ -501,7 +519,7 @@ public class SREDarkRoleGameMode extends SRECustomRoleGameMode {
         for (ServerPlayer player : world.players()) {
             UUID id = player.getUUID();
             if (!assigned.containsKey(id)) continue;
-            if (neutral(assigned.get(id))) {
+            if (!targets.containsKey(id) || neutral(assigned.get(id))) {
                 if (super.isPlayerWinning(world, player, game.getRole(player), end, game)) result.add(id);
             } else if (factionWinner(id, end.getWinStatus())) {
                 result.add(id);

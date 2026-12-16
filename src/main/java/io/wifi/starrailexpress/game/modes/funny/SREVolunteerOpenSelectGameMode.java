@@ -344,7 +344,7 @@ public class SREVolunteerOpenSelectGameMode extends SREMurderGameMode {
 
     private void forceFinishDraft(ServerLevel world, SREGameWorldComponent gameComp) {
         if (draftState != null) {
-            draftState.forceFillRemaining();
+            draftState.forceFillRemaining(world);
             draftState.confirmCountdown = -1;
         }
         finishDraftPhase(world, gameComp);
@@ -372,7 +372,8 @@ public class SREVolunteerOpenSelectGameMode extends SREMurderGameMode {
         });
         OnGameTrueStarted.EVENT.invoker().onGameTrueStarted(world);
         SREGameTimeComponent.KEY.get(world).setTimeFrozen(false);
-        Harpymodloader.FORCED_MODDED_ROLE.clear();
+        Harpymodloader.clearAllForcedRoles();
+        Harpymodloader.clearAllForcedModifiers();
         PlayerRoleWeightManager.ForcePlayerTeam.clear();
     }
 

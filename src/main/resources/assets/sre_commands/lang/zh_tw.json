@@ -165,9 +165,9 @@
   "sre_commands.changemodifier.name": "改變修飾符",
   "sre_commands.changemodifier.desc": "為玩家添加、移除或切換修飾符。",
   "sre_commands.forcerole.name": "強制職業",
-  "sre_commands.forcerole.desc": "每回合強制出現此角色，由系統分配給符合條件的玩家，直到重置。",
+  "sre_commands.forcerole.desc": "每回合強制出現此角色，直到重設。啟用 safe 時，地圖或領袖條件不符便會跳過。",
   "sre_commands.forcemodifier.name": "強制修飾符",
-  "sre_commands.forcemodifier.desc": "為玩家強制分配修飾符。",
+  "sre_commands.forcemodifier.desc": "為玩家強制分配修飾符，可選 safe 模式讓玩家陣營或職業不符時不生效。",
   "sre_commands.setrolecount.name": "設置職業數量",
   "sre_commands.setrolecount.desc": "覆蓋自動計算的殺手/警長/中立數量, 或重置為自動。",
   "sre_commands.setroleweight.name": "設置職業權重",
@@ -253,5 +253,7 @@
   "sre.reload.custom_blocks.name": "重載自定義方塊",
   "sre.reload.custom_blocks.desc": "只重載自定義方塊配置並同步給客戶端。",
   "sre.reload.name": "一鍵重載自定義內容",
-  "sre.reload.desc": "不帶子命令時重載全部自定義內容（列車物品 / 方塊 / 職業 / 修飾符）；也可以只重載其中一類。"
+  "sre.reload.desc": "不帶子命令時重載全部自定義內容（列車物品 / 方塊 / 職業 / 修飾符）；也可以只重載其中一類。",
+  "sre_commands.biohazard.name": "生化狂潮管理指令",
+  "sre_commands.biohazard.desc": "檢視生化對局狀態、發放進化三選一、強制觸發列車危機、增加怒氣或發放專用槍械。"
 }

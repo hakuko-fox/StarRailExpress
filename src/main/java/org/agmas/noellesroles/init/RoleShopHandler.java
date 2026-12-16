@@ -24,6 +24,7 @@ import io.wifi.starrailexpress.cca.*;
 import io.wifi.starrailexpress.content.item.KnifeItem;
 import io.wifi.starrailexpress.content.item.SniperRifleItem;
 import io.wifi.starrailexpress.content.item.component.SREWrittenBookContent;
+import io.wifi.starrailexpress.event.ShopEvents;
 import io.wifi.starrailexpress.game.GameConstants;
 import io.wifi.starrailexpress.game.GameUtils;
 import io.wifi.starrailexpress.game.KillerKnifeShopEntry;
@@ -65,6 +66,7 @@ import org.agmas.noellesroles.content.item.TimeStopClock;
 import org.agmas.noellesroles.content.item.ToxinShopEntry;
 import org.agmas.noellesroles.role_data.innocence.AccountantRoleData;
 import org.agmas.noellesroles.role_data.innocence.SingerRoleData;
+import org.agmas.noellesroles.role_data.killer.ScattererRoleData;
 import org.agmas.noellesroles.role_data.innocence.FirefighterRoleData;
 import org.agmas.noellesroles.role_data.killer.ExecutionerRoleData;
 import org.agmas.noellesroles.role_data.killer.MaChenXuRoleData;
@@ -105,6 +107,29 @@ public class RoleShopHandler {
 
     /** 破法者商店：破法药剂的价格（金币） */
     private static final int SPELLBREAKER_POTION_PRICE = 35;
+
+    private static void registerScattererCorePrice() {
+        // 付款前解析动态价的兜底；无玩家的静态价格表继续使用 0 人时的基价。
+        ShopEvents.MODIFY_ENTRIES.register((role, player, entries) -> {
+            if (role == ModRoles.SCATTERER && player instanceof ServerPlayer serverPlayer
+                    && SREGameWorldComponent.KEY.get(serverPlayer.level()).isRole(serverPlayer, ModRoles.SCATTERER)) {
+                syncScattererCorePrice(serverPlayer);
+            }
+            return entries;
+        });
+    }
+
+    /** 使用商店既有的私有价格同步，确保显示价与实际扣费一致。 */
+    public static void syncScattererCorePrice(ServerPlayer player) {
+        int size = ScattererRoleData.matchSize(player);
+        if (size <= 0) return;
+        DynamicShopComponent shop = DynamicShopComponent.KEY.get(player);
+        String item = BuiltInRegistries.ITEM.getKey(ModItems.SCATTER_CORE).toString();
+        if (!shop.hasModifier(item)) {
+            int basePrice = ScattererRoleData.corePrice(0);
+            shop.setMultiplier(item, ScattererRoleData.corePrice(size) / (double) basePrice);
+        }
+    }
 
     private static boolean hasNetCopDreamWeapon(Player player) {
         return MCItemsUtils.hasItem(player, ModItems.DREAM_AXE)
@@ -333,11 +358,77 @@ public class RoleShopHandler {
         });
     }
 
+
     public static void shopRegister() {
         SRE.LOGGER.info("[SHOP] Register Role Shops");
+        if (!haveRegistered) registerScattererCorePrice();
         haveRegistered = true;
         ShopContent.customEntries.clear();
         ShopContent.register();
+        // 散相客商店：刀、空壳模具刀、留形扣、补形针和范围关灯。
+        {
+            var shop = new ArrayList<ShopEntry>();
+            shop.add(new KillerKnifeShopEntry(SREConfig.instance().knifePrice));
+            shop.add(new ShopEntry(ModItems.SCATTER_DECOY.getDefaultInstance(),
+                    SREConfig.instance().knifePrice * 40 / 100, ShopEntry.Type.WEAPON));
+            shop.add(new ShopEntry(ModItems.SCATTER_BURST.getDefaultInstance(),
+                    SREConfig.instance().grenadePrice, ShopEntry.Type.WEAPON) {
+                @Override
+                public boolean onBuy(@NotNull Player player) {
+                    if (!(player instanceof ServerPlayer) || !super.onBuy(player)) return false;
+                    if (price() > 0) {
+                        DynamicShopComponent dynamicShop = DynamicShopComponent.KEY.get(player);
+                        String item = DynamicShopComponent.keyOf(stack());
+                        int count = dynamicShop.recordPurchase(item);
+                        double multiplier = Math.min(Math.pow(1.10, count), Integer.MAX_VALUE / (double) price());
+                        dynamicShop.setMultiplier(item, multiplier);
+                    }
+                    return true;
+                }
+            });
+            shop.add(new ShopEntry(ModItems.SCATTER_CORE.getDefaultInstance(),
+                    ScattererRoleData.corePrice(0), ShopEntry.Type.TOOL) {
+                @Override
+                public boolean canBuy(@NotNull Player player) {
+                    ScattererRoleData data = RoleData.getNullable(ScattererRoleData.class, player);
+                    if (data == null) return false;
+                    if (!data.canBuyCore(player)) {
+                        int limit = ScattererRoleData.coreLimit(ScattererRoleData.matchSize(player));
+                        setFailedMessage(Component.translatable("message.noellesroles.scatterer.core_limit", limit));
+                        return false;
+                    }
+                    return super.canBuy(player);
+                }
+
+                @Override
+                public boolean onBuy(@NotNull Player player) {
+                    if (!(player instanceof ServerPlayer serverPlayer)) return false;
+                    ScattererRoleData data = RoleData.getNullable(ScattererRoleData.class, player);
+                    if (data == null || !data.canBuyCore(player) || !super.onBuy(player)) return false;
+                    data.recordCorePurchase(serverPlayer);
+                    return true;
+                }
+            });
+            shop.add(new ShopEntry(ModItems.AREA_BLACKOUT.getDefaultInstance(),
+                    SREConfig.instance().blackoutPrice, ShopEntry.Type.TOOL) {
+                @Override
+                public boolean onBuy(@NotNull Player player) {
+                    if (player.getCooldowns().isOnCooldown(ModItems.AREA_BLACKOUT)) {
+                        return false;
+                    }
+                    SREWorldBlackoutComponent blackout = SREWorldBlackoutComponent.KEY.get(player.level());
+                    if (blackout.isBlackoutActive()
+                            || !blackout.triggerBlackout(player.blockPosition(), 30, true,
+                                    SREWorldBlackoutComponent.getMaxDuration(player.level()))) {
+                        return false;
+                    }
+                    player.getCooldowns().addCooldown(ModItems.AREA_BLACKOUT,
+                            Math.max(2 * 60 * 20, GameConstants.getBlackoutCooldownGlobal()));
+                    return true;
+                }
+            });
+            ShopContent.customEntries.put(ModRoles.SCATTERER.getIdentifier(), shop);
+        }
         // 初始化其他角色商店
         // 初始化框架角色商店
         initializeFramingShop();
@@ -775,13 +866,38 @@ public class RoleShopHandler {
             BANDIT_SHOP.add(new ShopEntry(ModItems.DECOY_GRENADE.getDefaultInstance(), 15, ShopEntry.Type.TOOL));
         }
 
-        // 保安商店：远程监控台 - 150金币
+        // 保安商店：远程监控台 - 75金币；随身摄像头 - 默认150金币（每局限购1个）
         {
             var GUARD_SHOP = new java.util.ArrayList<ShopEntry>();
-            GUARD_SHOP.add(new ShopEntry(ModItems.MONITORING_TERMINAL.getDefaultInstance(), 150, ShopEntry.Type.TOOL) {
+            GUARD_SHOP.add(new ShopEntry(ModItems.MONITORING_TERMINAL.getDefaultInstance(), 75, ShopEntry.Type.TOOL));
+            int portableCameraPrice = Math.max(0, NoellesRolesConfig.HANDLER.instance().guardPortableCameraPrice);
+            GUARD_SHOP.add(new ShopEntry(ModItems.PORTABLE_CAMERA.getDefaultInstance(), portableCameraPrice,
+                    ShopEntry.Type.TOOL) {
                 @Override
-                public boolean canDisplay(@NotNull Player player) {
-                    return SREMonitorWorldComponent.KEY.get(player.level()).hasMonitors;
+                public boolean canBuy(@NotNull Player player) {
+                    var data = RoleData.getNullable(org.agmas.noellesroles.role_data.vigilante.GuardRoleData.class,
+                            player);
+                    if (data == null || data.portableCameraPurchased) {
+                        this.setFailedMessage(
+                                Component.translatable("message.noellesroles.guard.portable_camera_limit"));
+                        return false;
+                    }
+                    return super.canBuy(player);
+                }
+
+                @Override
+                public boolean onBuy(@NotNull Player player) {
+                    var data = RoleData.getNullable(org.agmas.noellesroles.role_data.vigilante.GuardRoleData.class,
+                            player);
+                    if (data == null || data.portableCameraPurchased) {
+                        return false;
+                    }
+                    if (!super.onBuy(player)) {
+                        return false;
+                    }
+                    data.portableCameraPurchased = true;
+                    data.sync();
+                    return true;
                 }
             });
             ShopContent.customEntries.put(ModRoles.GUARD.getIdentifier(), GUARD_SHOP);

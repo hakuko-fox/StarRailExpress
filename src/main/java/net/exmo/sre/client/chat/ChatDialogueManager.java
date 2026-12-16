@@ -14,6 +14,7 @@
  */
 
 package net.exmo.sre.client.chat;
+import io.wifi.utils.SreI18n;
 
 import com.google.gson.JsonSyntaxException;
 import io.wifi.starrailexpress.SRE;
@@ -115,22 +116,22 @@ public class ChatDialogueManager {
     private void writeExampleFile() {
         ChatDialogueData example = new ChatDialogueData();
         example.id = "example_welcome";
-        example.title = "欢迎登车";
+        example.title = SreI18n.tr("sre.auto.46a1052a3250");
         example.lines.add(new ChatDialogueData.DialogueLine(
-                "帕姆", "欢迎乘坐「星穹列车」！我是列车上的导航员帕姆~", "#FFD700", ""));
+                SreI18n.tr("sre.auto.49e512e2ec99"), SreI18n.tr("sre.auto.86da786a2e7e"), "#FFD700", ""));
         example.lines.add(new ChatDialogueData.DialogueLine(
-                "帕姆", "想先了解哪一部分？", "#FFD700", "",
+                SreI18n.tr("sre.auto.49e512e2ec99"), SreI18n.tr("sre.auto.d0fd8c89eb20"), "#FFD700", "",
                 java.util.List.of(
-                        new ChatDialogueData.DialogueChoice("介绍一下列车", "", "example_train_intro", -1),
-                        new ChatDialogueData.DialogueChoice("先不聊了", "say 开拓者决定先四处看看", "", -1))));
+                        new ChatDialogueData.DialogueChoice(SreI18n.tr("sre.auto.efd6510c63cd"), "", "example_train_intro", -1),
+                        new ChatDialogueData.DialogueChoice(SreI18n.tr("sre.auto.c9cd18577761"), SreI18n.tr("sre.auto.f44fc2c78398"), "", -1))));
 
         ChatDialogueData branch = new ChatDialogueData();
         branch.id = "example_train_intro";
-        branch.title = "列车介绍";
+        branch.title = SreI18n.tr("sre.auto.4286c1af2fe0");
         branch.lines.add(new ChatDialogueData.DialogueLine(
-                "帕姆", "这里是大家休息和出发的地方，别忘了常回来看看哦。", "#FFD700", ""));
+                SreI18n.tr("sre.auto.49e512e2ec99"), SreI18n.tr("sre.auto.fb61b8ab92f6"), "#FFD700", ""));
         branch.lines.add(new ChatDialogueData.DialogueLine(
-                "系统", "教程：按下「回车」推进对话；遇到选项时可用上下键、数字键或鼠标选择。", "#88AACC", ""));
+                SreI18n.tr("sre.auto.8a8b895fcc50"), SreI18n.tr("sre.auto.0b8e2fc1ac63"), "#88AACC", ""));
 
         example.normalize();
         branch.normalize();
@@ -168,10 +169,64 @@ public class ChatDialogueManager {
     }
 
     public ChatDialogueData get(String id) {
-        return dialogues.get(id);
+        return dialogues.get(sanitizeId(id));
     }
 
     public Map<String, ChatDialogueData> getAll() {
         return Collections.unmodifiableMap(dialogues);
+    }
+
+    public Path getDialogueDir() {
+        return dialogueDir;
+    }
+
+    public static String sanitizeId(String raw) {
+        if (raw == null) return "";
+        String cleaned = raw.trim().toLowerCase(java.util.Locale.ROOT)
+                .replaceAll("[^a-z0-9_\\-]", "_")
+                .replaceAll("_+", "_");
+        while (cleaned.startsWith("_") || cleaned.startsWith("-")) {
+            cleaned = cleaned.substring(1);
+        }
+        return cleaned;
+    }
+
+    public boolean saveDialogue(MinecraftServer server, ChatDialogueData data) {
+        if (server == null || data == null) return false;
+        if (dialogueDir == null) {
+            dialogueDir = server.getWorldPath(DIALOGUE_DIR).resolve(Paths.get("chat_dialogues"));
+        }
+        data.id = sanitizeId(data.id);
+        if (data.id.isEmpty()) return false;
+        data.normalize();
+        data.stripClientRuntimeFields();
+        try {
+            Files.createDirectories(dialogueDir);
+            Path file = dialogueDir.resolve(data.id + ".json");
+            Files.writeString(file, ChatDialogueData.GSON.toJson(data), StandardCharsets.UTF_8);
+            dialogues.put(data.id, data);
+            validateBranchTargets();
+            return true;
+        } catch (IOException e) {
+            SRE.LOGGER.error("[SRE-Chat] Failed to save dialogue '{}'", data.id, e);
+            return false;
+        }
+    }
+
+    public boolean deleteDialogue(MinecraftServer server, String rawId) {
+        if (server == null) return false;
+        String id = sanitizeId(rawId);
+        if (id.isEmpty()) return false;
+        if (dialogueDir == null) {
+            dialogueDir = server.getWorldPath(DIALOGUE_DIR).resolve(Paths.get("chat_dialogues"));
+        }
+        dialogues.remove(id);
+        Path file = dialogueDir.resolve(id + ".json");
+        try {
+            return Files.deleteIfExists(file);
+        } catch (IOException e) {
+            SRE.LOGGER.error("[SRE-Chat] Failed to delete dialogue '{}'", id, e);
+            return false;
+        }
     }
 }

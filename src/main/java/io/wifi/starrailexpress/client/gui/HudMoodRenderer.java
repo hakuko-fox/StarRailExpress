@@ -34,6 +34,7 @@ import net.minecraft.world.entity.player.Player;
 import org.agmas.noellesroles.Noellesroles;
 import org.agmas.noellesroles.client.FlowStateShader;
 import org.jetbrains.annotations.NotNull;
+import pro.fazeclan.river.stupid_express.client.modifier.split_personality.SplitPersonalityControlClient;
 
 import java.util.*;
 
@@ -68,7 +69,7 @@ public class HudMoodRenderer {
             "anatman", "asatya", "cuckoo", "pelican", "godfather", "mafioso", "janitor",
             "nutritionist", "parasol", "raven", "doomed_sinner", "lin_family", "amon",
             "reasoner", "dummy_bird", "pumpkin_spirit", "roulette_devil", "leader",
-            "bee_queen", "bee_wasp", "bee_worker",
+            "bee_queen", "bee_wasp", "bee_worker", "wheelchair_engineer",
             "huziwara_no_mokou", "houraisan_kaguya");
     public static final Map<SREPlayerTaskComponent.Task, TaskRenderer> renderers = new HashMap<>();
     // 预分配的列表，避免每帧创建新对象
@@ -101,6 +102,7 @@ public class HudMoodRenderer {
     public static void renderHud(@NotNull Player player, Font textRenderer, FakeGuiGraphics context,
             DeltaTracker tickCounter) {
         hudBottom = 6;
+        player = SplitPersonalityControlClient.resolveBodyPlayer(player);
         SREGameWorldComponent gameWorldComponent = SREClient.gameComponent;
         if (gameWorldComponent == null || !gameWorldComponent.isRunning() || !SREClient.isPlayerAliveAndInSurvival()
                 || !gameWorldComponent.getGameMode().hasMood())
@@ -481,12 +483,7 @@ public class HudMoodRenderer {
 
         public boolean tick(SREPlayerTaskComponent.TrainTask present, float delta) {
             if (present != null) {
-                Component taskNameComponent;
-                if (present.getType() == SREPlayerTaskComponent.Task.CUSTOM) {
-                    taskNameComponent = Component.literal(present.getName());
-                } else {
-                    taskNameComponent = Component.translatable("task." + present.getName());
-                }
+                Component taskNameComponent = SREPlayerTaskComponent.getTaskDisplayComponent(present);
                 this.text = Component.translatable("task." + (SREClient.isKiller() ? "fake" : "feel"))
                         .append(taskNameComponent);
             }

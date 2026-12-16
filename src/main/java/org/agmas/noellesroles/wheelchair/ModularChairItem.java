@@ -18,6 +18,7 @@ public final class ModularChairItem extends Item {
     private final boolean fourWheel;
     public ModularChairItem() { this(false); }
     public ModularChairItem(boolean fourWheel) { super(new Properties().stacksTo(1)); this.fourWheel=fourWheel; }
+    public boolean isFourWheel() { return fourWheel; }
 
     public static boolean convert(WheelchairEntity original) {
         if (!(original.level() instanceof ServerLevel level) || !original.isAlive()
@@ -26,13 +27,13 @@ public final class ModularChairItem extends Item {
         var chassis = catalog.chassis;
         if (chassis == null) return false;
         var modules = new HashMap<>(chassis.modules());
-        for (var part : Map.of("body", "seat", "axle", "rigid_bearing").entrySet()) {
+        for (var part : Map.of("body", "seat", "axle", "differential_bearing").entrySet()) {
             var slot = chassis.slots().get(part.getKey());
             var type = Noellesroles.id(part.getValue());
             if (slot == null || !slot.accepts(type, catalog.definitions.get(type))) return false;
             modules.put(part.getKey(), new ChairData.ModuleInstance(type, 0, false, List.of()));
         }
-        var axle=catalog.definitions.get(Noellesroles.id("rigid_bearing"));
+        var axle=catalog.definitions.get(Noellesroles.id("differential_bearing"));
         var wheel=Noellesroles.id("wheel");
         if (axle==null) return false;
         for (String side : List.of("left","right")) {
@@ -61,6 +62,7 @@ public final class ModularChairItem extends Item {
             assembly != null ? assembly.modules().size() : fourWheel ? 0 : ChairGuide.client.installed(), slots.size()));
         slots.values().stream().sorted(java.util.Comparator.comparing(ChairData.SlotSpec::name)).forEach(slot ->
             tips.add(net.minecraft.network.chat.Component.translatable("chair.tip.slot", ChairGuide.name(slot.name()), slot.load())));
+        tips.add(net.minecraft.network.chat.Component.translatable("chair.tip.open_gunsmith").withStyle(net.minecraft.ChatFormatting.GOLD));
     }
     @Override public InteractionResult useOn(UseOnContext ctx) {
         var player = ctx.getPlayer();

@@ -93,6 +93,9 @@ public class GrenadeEntity extends NoHeavyWaterInfluencedThrowableItemProjectile
                     this.getX(), this.getY() + .1f, this.getZ(), 100, 0, 0, 0, 1f);
 
             Vec3 explosionPos = this.position();
+            io.wifi.starrailexpress.game.modes.funny.wheelchair_war.WheelchairWarRuinManager.onExplosion(
+                    world, explosionPos, EXPLOSION_RADIUS + 0.5,
+                    io.wifi.starrailexpress.game.modes.funny.wheelchair_war.WheelchairWarRuinManager.UnlockCause.GRENADE);
 
             // 空间多层采样：在5个深度层进行爆炸检测，模拟3D空间爆炸波传播
             // 层间距 0.5 格，覆盖 ±1.0 格垂直范围（配合 4 格半径形成球形覆盖）
@@ -148,6 +151,10 @@ public class GrenadeEntity extends NoHeavyWaterInfluencedThrowableItemProjectile
                         && dummy.canReceiveHits()) {
                     io.wifi.starrailexpress.traindummy.TrainDummyCombat.applyLethal(dummy, attacker,
                             GameConstants.DeathReasons.GRENADE);
+                }
+                if (entity instanceof net.exmo.sre.npc.entity.SreNpcEntity npc
+                        && npc.canReceiveHits()) {
+                    npc.killByWeapon(attacker, GameConstants.DeathReasons.GRENADE);
                 }
                 if (entity instanceof PuppeteerBodyEntity puppeteerBodyEntity) {
                     puppeteerBodyEntity.playerHurt(attacker);
@@ -265,6 +272,17 @@ public class GrenadeEntity extends NoHeavyWaterInfluencedThrowableItemProjectile
                     continue;
                 }
                 affected.add(dummy);
+            }
+            if (entity instanceof net.exmo.sre.npc.entity.SreNpcEntity npc
+                    && npc.canReceiveHits()) {
+                double distance = Math.sqrt(npc.distanceToSqr(center));
+                if (distance / diameter > 1.0) {
+                    continue;
+                }
+                if (computeSpatialVisibility(level, center, npc) < MIN_VISIBILITY_THRESHOLD) {
+                    continue;
+                }
+                affected.add(npc);
             }
         }
 

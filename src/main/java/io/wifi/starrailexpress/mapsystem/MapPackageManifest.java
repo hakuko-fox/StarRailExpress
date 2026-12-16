@@ -72,6 +72,8 @@ public final class MapPackageManifest {
     public int roomCount = 1;
     public Map<Integer, Vec3Data> roomPositions = new LinkedHashMap<>();
     public List<String> gameModes = new ArrayList<>();
+    /** 爆破专属的局部坐标分区，每条为类型和两角坐标；普通地图不写此字段。 */
+    public List<int[]> breachZones;
 
     /** 场景系统配置。 */
     public String sceneId = "";
@@ -96,6 +98,8 @@ public final class MapPackageManifest {
 
     /** 随地图一起打包/导入的地图级路径点。 */
     public List<WaypointEntry> waypoints = new ArrayList<>();
+    /** 随地图一起打包/导入的地图 NPC 生成点配置。 */
+    public List<NpcSpawnEntry> npcSpawns = new ArrayList<>();
 
     public static final class VoteMeta {
         public String displayName = "";
@@ -341,6 +345,45 @@ public final class MapPackageManifest {
         }
     }
 
+    public static final class NpcSpawnEntry {
+        public double x;
+        public double y;
+        public double z;
+        public float yaw;
+        public net.exmo.sre.npc.data.NpcConfigData config = new net.exmo.sre.npc.data.NpcConfigData();
+
+        public NpcSpawnEntry() {
+        }
+
+        public NpcSpawnEntry(double x, double y, double z, float yaw, net.exmo.sre.npc.data.NpcConfigData config) {
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.yaw = yaw;
+            this.config = config == null ? new net.exmo.sre.npc.data.NpcConfigData() : config.copy();
+            this.config.persistentLobby = false;
+            this.config.normalize();
+        }
+
+        public NpcSpawnEntry offset(double dx, double dy, double dz) {
+            net.exmo.sre.npc.data.NpcConfigData shiftedCfg = config == null
+                    ? new net.exmo.sre.npc.data.NpcConfigData()
+                    : config.copy();
+            if (shiftedCfg.waypoints != null && !shiftedCfg.waypoints.isEmpty()) {
+                List<net.exmo.sre.npc.data.NpcWaypoint> wps = new ArrayList<>(shiftedCfg.waypoints.size());
+                for (net.exmo.sre.npc.data.NpcWaypoint wp : shiftedCfg.waypoints) {
+                    wps.add(wp.offset(dx, dy, dz));
+                }
+                shiftedCfg.waypoints = wps;
+            }
+            return new NpcSpawnEntry(x + dx, y + dy, z + dz, yaw, shiftedCfg);
+        }
+
+        public NpcSpawnEntry copy() {
+            return new NpcSpawnEntry(x, y, z, yaw, config);
+        }
+    }
+
     public MapPackageManifest copy() {
         return GSON.fromJson(GSON.toJsonTree(this), MapPackageManifest.class).ensureDefaults();
     }
@@ -377,6 +420,7 @@ public final class MapPackageManifest {
         if (availableMinigameIds == null) availableMinigameIds = new LinkedHashSet<>();
         if (sabotageMinigameIds == null) sabotageMinigameIds = new LinkedHashSet<>();
         if (waypoints == null) waypoints = new ArrayList<>();
+        if (npcSpawns == null) npcSpawns = new ArrayList<>();
         return this;
     }
 
@@ -399,7 +443,11 @@ public final class MapPackageManifest {
         if (s.mapStatusBar == null) s.mapStatusBar = io.wifi.starrailexpress.game.data.MapStatusBarType.NONE;
         if (s.weather == null) s.weather = AreasSettings.MinecraftWeather.clear;
         if (s.fogShape == null) s.fogShape = AreasSettings.FogShape.SPHERE;
+        if (s.fogColor == null) s.fogColor = "";
         if (s.skyboxType == null) s.skyboxType = io.wifi.starrailexpress.skybox.SkyboxType.PIXEL_NIGHT;
+        if (s.worldShaderPreset == null) s.worldShaderPreset = AreasSettings.WorldShaderPreset.NONE;
+        if (!Float.isFinite(s.worldShaderStrength) || s.worldShaderStrength <= 0f) s.worldShaderStrength = 0.92f;
+        if (s.landscapeHorizonPreset == null) s.landscapeHorizonPreset = AreasSettings.LandscapeHorizonPreset.NONE;
         if (s.sceneInsideSound == null) s.sceneInsideSound = AreasSettings.BackgroundAmbienceSound.train;
         if (s.sceneOutsideSound == null) s.sceneOutsideSound = AreasSettings.BackgroundAmbienceSound.train;
         if (s.meetingVoteProcessor == null) s.meetingVoteProcessor = AreasSettings.VoteResultProcessor.GLOWING;
@@ -507,6 +555,12 @@ public final class MapPackageManifest {
             shiftedWaypoints.add(w.offset(dx, dy, dz));
         }
         this.waypoints = shiftedWaypoints;
+
+        List<NpcSpawnEntry> shiftedNpcs = new ArrayList<>(this.npcSpawns.size());
+        for (NpcSpawnEntry n : this.npcSpawns) {
+            if (n != null) shiftedNpcs.add(n.offset(dx, dy, dz));
+        }
+        this.npcSpawns = shiftedNpcs;
     }
 
     /** 从当前世界中的 {@link AreasWorldComponent} 与扫描点构建局部坐标清单。 */
@@ -913,6 +967,7 @@ public final class MapPackageManifest {
             if (root.has("fogEnabled")) settings.fogEnabled = root.get("fogEnabled").getAsBoolean();
             if (root.has("fogEnd")) settings.fogEnd = root.get("fogEnd").getAsFloat();
             if (root.has("fogShape")) settings.fogShape = AreasSettings.FogShape.valueOf(root.get("fogShape").getAsString().toUpperCase(Locale.ROOT));
+            if (root.has("fogColor") && root.get("fogColor").isJsonPrimitive()) settings.fogColor = root.get("fogColor").getAsString();
             if (root.has("weather")) settings.weather = AreasSettings.MinecraftWeather.valueOf(root.get("weather").getAsString());
             if (root.has("gravity")) settings.gravityModifier = root.get("gravity").getAsDouble() - 0.08;
             if (root.has("effect")) {

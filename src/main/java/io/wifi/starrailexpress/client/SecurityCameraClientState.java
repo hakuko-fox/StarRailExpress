@@ -72,6 +72,17 @@ public final class SecurityCameraClientState {
     /** 监控台自身的绝对位置（服务端已把绑定时的相对偏移加回去了）。 */
     private static BlockPos currentMonitorPos = null;
     private static float currentYaw = 0.0f;
+    /**
+     * 斗场观战（双刃斗场观战器）的机位与角度。
+     * <p>
+     * 与上面的监控台状态<b>完全分开存放</b>：观战器只是「借用监控的虚拟相机」，
+     * 但机位、角度都不写进监控的字段，避免观战与看监控互相串味，
+     * 也避免同一客户端上两个来源抢占同一份相机状态。
+     */
+    private static BlockPos arenaCameraPos = null;
+    private static float arenaYaw = 0.0f;
+    /** 当前机位序号（0~3），-1 表示没有在观战。 */
+    private static int arenaAngle = -1;
     public static float lastCameraYaw;
     public static float lastCameraPitch;
     public static float yawIncrease;
@@ -81,6 +92,10 @@ public final class SecurityCameraClientState {
     private static float viewYawOffset = 0.0F;
     private static float viewPitchOffset = 0.0F;
     private static boolean preventShiftTillNextKeyUp = false;
+    private static int portableCameraEntityId = -1;
+    private static Vec3 portableCameraPos = null;
+    private static float currentPitch = 0.0F;
+    private static boolean hasMonitorFeed = true;
 
     private SecurityCameraClientState() {
     }
@@ -168,8 +183,11 @@ public final class SecurityCameraClientState {
         var options = client.options;
         boolean spectatorHasViewer = client.player.isSpectator()
                 && client.player.getInventory().contains(stack -> stack.is(ModItems.RIVAL_BLADES_VIEWER));
+        if (isArenaViewer() && (mouse ? options.keyTogglePerspective.matchesMouse(key)
+                : options.keyTogglePerspective.matches(key, scanCode))) return true;
         if ((isArenaViewer() || spectatorHasViewer)
                 && (mouse ? options.keyUse.matchesMouse(key) : options.keyUse.matches(key, scanCode))) {
+            if (action == GLFW.GLFW_RELEASE) return false;
             if (action == GLFW.GLFW_PRESS && !arenaExitRequested) ClientPlayNetworking.send(new Control(Control.NEXT));
             return true;
         }
@@ -196,6 +214,40 @@ public final class SecurityCameraClientState {
         }
     }
 
+    public static void clearView() {
+        setSecurityMode(false);
+        setArenaViewer(false);
+        currentMonitorPos = null;
+        currentCameraPos = null;
+        currentYaw = 0.0F;
+        currentPitch = 0.0F;
+        portableCameraEntityId = -1;
+        portableCameraPos = null;
+        hasMonitorFeed = true;
+        resetViewOffset();
+        lastCameraId = -1;
+        clearArenaView();
+    }
+
+    /** 写入斗场观战机位（机位坐标、朝向、当前机位序号）。 */
+    public static void setArenaView(BlockPos cameraPos, float yaw, int angle) {
+        arenaCameraPos = cameraPos;
+        arenaYaw = yaw;
+        arenaAngle = angle;
+    }
+
+    /** 清空斗场观战机位。 */
+    public static void clearArenaView() {
+        arenaCameraPos = null;
+        arenaYaw = 0.0F;
+        arenaAngle = -1;
+    }
+
+    /** 当前斗场观战机位序号（0~3），-1 表示没有在观战。 */
+    public static int getArenaAngle() {
+        return arenaAngle;
+    }
+
     public static boolean setupCameraMod(Camera camera, BlockGetter level, Entity entity,
             boolean detached, boolean thirdPersonReverse, float partialTick) {
 
@@ -205,12 +257,36 @@ public final class SecurityCameraClientState {
         if (SecurityMonitorFeedRenderer.isCapturing()) {
             return setupMonitorFeedCamera(camera, level);
         }
-        BlockPos cameraPos = getCurrentCameraPos();
+        // 随身摄像头实体：直接使用实体实时镜头位置与朝向，不套用固定摄像头的 -1.2 偏移
+        if (!arenaViewer && portableCameraEntityId >= 0) {
+            Vec3 eyePos = portableCameraPos;
+            float yaw = currentYaw;
+            float pitch = currentPitch;
+            if (level instanceof net.minecraft.world.level.Level clientLevel) {
+                Entity target = clientLevel.getEntity(portableCameraEntityId);
+                if (target instanceof org.agmas.noellesroles.content.entity.PortableCameraEntity portableCamera) {
+                    eyePos = portableCamera.getCameraEyePos();
+                    yaw = portableCamera.getCameraYaw();
+                    pitch = portableCamera.getCameraPitch();
+                }
+            }
+            if (eyePos == null) {
+                return false;
+            }
+            camera.setRotation(yaw, pitch);
+            camera.setPosition(eyePos);
+            lastCameraYaw = camera.getYRot();
+            lastCameraPitch = camera.getXRot();
+            yawIncrease = 0;
+            pitchIncrease = 0;
+            return true;
+        }
+        BlockPos cameraPos = arenaViewer ? arenaCameraPos : getCurrentCameraPos();
         if (cameraPos == null)
             return false;
 
         // 基础角度来自摄像头方块的朝向；动态模块在此基础上叠加玩家自己转出来的偏移。
-        float targetYaw = currentYaw;
+        float targetYaw = arenaViewer ? arenaYaw : currentYaw;
         float targetPitch = arenaViewer ? 20.0F : 0.0F;
 
         if (!arenaViewer && level != null) {
@@ -290,7 +366,7 @@ public final class SecurityCameraClientState {
      * @return 是否真的改变了视角
      */
     public static boolean applyMouseLookToDynamicModule(float yawDelta, float pitchDelta) {
-        if (!isInSecurityMode() || arenaViewer)
+        if (!isInSecurityMode() || arenaViewer || portableCameraEntityId >= 0)
             return false;
         BlockPos cameraPos = getCurrentCameraPos();
         if (cameraPos == null)
@@ -380,8 +456,16 @@ public final class SecurityCameraClientState {
     }
 
     public static void setArenaViewer(boolean arena) {
+        if (arena && !arenaViewer) {
+            // 打开终端的按下事件由原版处理，接管输入时不能让它继续长按使用物品。
+            var use = Minecraft.getInstance().options.keyUse;
+            use.setDown(false);
+            while (use.consumeClick()) { /* 丢弃进入观战前排队的使用动作 */ }
+        }
         if (!arena || !arenaViewer) arenaExitRequested = false;
         arenaViewer = arena;
+        // 退出观战时清掉机位，避免残留的机位被下一次「进入监控」误用。
+        if (!arena) clearArenaView();
     }
 
     public static BlockPos getCurrentCameraPos() {
@@ -413,5 +497,27 @@ public final class SecurityCameraClientState {
 
     public static void setCurrentYaw(float yaw) {
         currentYaw = yaw;
+    }
+
+    public static void setPortableCamera(int entityId, Vec3 eyePos, float pitch) {
+        portableCameraEntityId = entityId;
+        portableCameraPos = eyePos;
+        currentPitch = pitch;
+    }
+
+    public static boolean isPortableCamera() {
+        return isInSecurityMode && portableCameraEntityId >= 0;
+    }
+
+    public static boolean isViewingPortableCamera(int entityId) {
+        return isInSecurityMode && portableCameraEntityId >= 0 && portableCameraEntityId == entityId;
+    }
+
+    public static void setHasMonitorFeed(boolean hasFeed) {
+        hasMonitorFeed = hasFeed;
+    }
+
+    public static boolean hasMonitorFeed() {
+        return hasMonitorFeed;
     }
 }

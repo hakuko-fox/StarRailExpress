@@ -32,6 +32,7 @@ import org.agmas.noellesroles.role.touhou.THRedHouseRoles;
 import org.agmas.noellesroles.utils.RoleUtils;
 
 import io.wifi.starrailexpress.api.SRERole;
+import io.wifi.starrailexpress.backpack.FactionCardForcing;
 import io.wifi.starrailexpress.api.TMMRoles;
 import io.wifi.starrailexpress.game.modes.SREMurderGameMode;
 import io.wifi.starrailexpress.game.utils.RoleInstance;
@@ -101,15 +102,18 @@ public class SingleSelectDraftState {
         vigilanteCount = Math.max(0, vigilanteCount);
         neutralsCount = Math.max(0, neutralsCount);
 
+        if (vigilanteCount > 0) {
+            Harpymodloader.setRoleMaximum(ModRoles.SHERIFF_ID, 100);
+        }
         HarpyModLoaderConfig config = HarpyModLoaderConfig.HANDLER.instance();
         boolean enableCivilianInPool = config.enableCivilianInPool;
 
         RoleAssignmentPool killerPool = RoleAssignmentPool.create("Killer",
                 role -> !Harpymodloader.VANNILA_ROLES.contains(role) &&
                         !role.isOtherModeRole() &&
+                        !role.isNeutrals() && !role.isNeutralForKiller() &&
                         role.canUseKiller() &&
                         !role.isInnocent() &&
-                        role.isAutoReset() &&
                         role != TMMRoles.CIVILIAN);
         RoleAssignmentPool vigilantePool = RoleAssignmentPool.create("Vigilante",
                 role -> !Harpymodloader.VANNILA_ROLES.contains(role) &&
@@ -132,6 +136,11 @@ public class SingleSelectDraftState {
             Harpymodloader.setRoleMaximum(TMMRoles.CIVILIAN.getIdentifier(), 1);
         }
 
+        List<ServerPlayer> participants = world.players().stream()
+                .filter(p -> playerOrder.containsKey(p.getUUID())).toList();
+        for (RoleAssignmentPool pool : List.of(killerPool, vigilantePool, neutralsPool, civilianPool)) {
+            pool.prioritizeCards(participants);
+        }
         for (UUID playerId : playerOrder.keySet()) {
             SRERole reserved = io.wifi.starrailexpress.backpack.BackpackManager.reservedRoleChoice(playerId);
             if (reserved != null) selectedRoles.put(playerId, reserved);
@@ -149,6 +158,23 @@ public class SingleSelectDraftState {
             }
         }
 
+        List<RoleInstance> available = new ArrayList<>(baseRoles);
+        List<SRERole> roster = baseRoles.stream().map(RoleInstance::role).toList();
+        for (int idx = 1; idx <= totalPlayers; idx++) {
+            UUID id = findPlayerByRotationIndex(idx);
+            if (id == null || Harpymodloader.FORCED_MODDED_ROLE.containsKey(id)
+                    || !FactionCardForcing.hasRoleTarget(id)) continue;
+            RoleInstance match = FactionCardForcing.findAvailableTarget(id, available, roster, world, totalPlayers);
+            if (match == null) {
+                ServerPlayer player = world.getServer().getPlayerList().getPlayer(id);
+                if (player != null) FactionCardForcing.handleRoleFailure(player, id);
+                continue;
+            }
+            selectedRoles.put(id, match.role());
+            randomChoosers.add(id);
+            available.remove(match);
+            rolePool.remove(match.role());
+        }
         initializeCardTracking(world);
     }
 
@@ -601,6 +627,8 @@ public class SingleSelectDraftState {
         for (ServerPlayer player : serverWorld.players()) {
             UUID uuid = player.getUUID();
             SRERole role = selectedRoles.get(uuid);
+            var pending = FactionCardForcing.pending(uuid);
+            if (pending != null && pending.roleTargeted() && FactionCardForcing.matchesDelivered(pending, role)) continue;
             if (io.wifi.starrailexpress.backpack.BackpackManager.reservedRoleChoice(uuid) == null
                     && role != null && role.isInnocent() && !role.canUseKiller() && !role.isVigilanteTeam()
                     && !role.isNeutrals() && !isSpecialCivilianRole(role)) {

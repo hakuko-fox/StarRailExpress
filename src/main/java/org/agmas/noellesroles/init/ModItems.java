@@ -73,6 +73,9 @@ public class ModItems {
             new org.agmas.noellesroles.content.item.TrainModelSelectorItem(new Item.Properties().stacksTo(1)),
             "train_model_selector", org.agmas.noellesroles.init.ModSceneBlocks.SCENE_CREATIVE_GROUP);
 
+    public static final Item COCKROACH_FIREWORK = register(
+            new CockroachFireworkItem(new Item.Properties().stacksTo(16)),
+            "cockroach_firework", TOOLS_GROUP);
     public static final Item ANTIDOTE = register(new AntidoteItem((new Item.Properties()).stacksTo(1)), "antidote",
             CONSUMABLES_GROUP);
 
@@ -153,6 +156,12 @@ public class ModItems {
     public static final Item SHERIFF_REVOLVER = register(
             new SheriffRevolverItem((new Item.Properties()).stacksTo(1)), "sheriff_revolver",
             WEAPONS_GROUP);
+    public static final Item SILENCED_REVOLVER = register(
+            new SilencedRevolverItem((new Item.Properties()).stacksTo(1)), "silenced_revolver",
+            WEAPONS_GROUP);
+    public static final Item INTEL = register(
+            new IntelItem((new Item.Properties()).stacksTo(16)), "intel",
+            TOOLS_GROUP);
     public static final Item SINGER_MUSIC_DISC = register(
             new Item(new Item.Properties().stacksTo(1).rarity(Rarity.RARE)),
             "singer_music_disc", MISC_ITEMS_GROUP);
@@ -251,6 +260,15 @@ public class ModItems {
     public static final Item FAKE_GRENADE = register(
             new FakeGrenadeItem(new Item.Properties().stacksTo(1)),
             "fake_grenade", WEAPONS_GROUP);
+    public static final Item SCATTER_DECOY = register(
+            new ScattererItem(new Item.Properties().stacksTo(1), ScattererItem.Kind.DECOY),
+            "scatter_decoy", ROLE_ITEMS_GROUP, WEAPONS_GROUP);
+    public static final Item SCATTER_BURST = register(
+            new ScattererItem(new Item.Properties().stacksTo(1), ScattererItem.Kind.BURST),
+            "scatter_burst", ROLE_ITEMS_GROUP, WEAPONS_GROUP);
+    public static final Item SCATTER_CORE = register(
+            new ScattererItem(new Item.Properties().stacksTo(1), ScattererItem.Kind.CORE),
+            "scatter_core", ROLE_ITEMS_GROUP, TOOLS_GROUP);
 
     public static final Item FAKE_LOCKPICK = register(
             new FakeLockpickItem(new Item.Properties().stacksTo(1)),
@@ -842,6 +860,10 @@ public class ModItems {
             new org.agmas.noellesroles.content.item.MonitoringTerminalItem(
                     new Item.Properties().stacksTo(1)),
             "monitoring_terminal", TOOLS_GROUP);
+    public static final Item PORTABLE_CAMERA = register(
+            new org.agmas.noellesroles.content.item.PortableCameraItem(
+                    new Item.Properties().stacksTo(1)),
+            "portable_camera", TOOLS_GROUP);
     /**
      * 记者终端
      * - 图标沿用远程监控终端的材质，手持时不渲染模型（INVISIBLE_ITEMS）
@@ -1623,6 +1645,19 @@ public class ModItems {
             new org.agmas.noellesroles.content.item.RivalLongbladeItem(
                     org.agmas.noellesroles.content.item.RivalLongbladeItem.createProperties()),
             "rival_longblade", ROLE_ITEMS_GROUP, WEAPONS_GROUP);
+    /** 对立双刃备用武器：仅决斗阶段可使用。 */
+    public static final Item RIVAL_SCYTHE = register(
+            new org.agmas.noellesroles.content.item.RivalDuelWeaponItem(
+                    org.agmas.noellesroles.content.item.RivalDuelWeaponItem.Kind.SCYTHE),
+            "rival_scythe", ROLE_ITEMS_GROUP, WEAPONS_GROUP);
+    public static final Item RIVAL_HAMMER = register(
+            new org.agmas.noellesroles.content.item.RivalDuelWeaponItem(
+                    org.agmas.noellesroles.content.item.RivalDuelWeaponItem.Kind.HAMMER),
+            "rival_hammer", ROLE_ITEMS_GROUP, WEAPONS_GROUP);
+    public static final Item RIVAL_DAGGER = register(
+            new org.agmas.noellesroles.content.item.RivalDuelWeaponItem(
+                    org.agmas.noellesroles.content.item.RivalDuelWeaponItem.Kind.DAGGER),
+            "rival_dagger", ROLE_ITEMS_GROUP, WEAPONS_GROUP);
     public static final Item RIVAL_BLADES_VIEWER = register(
             new org.agmas.noellesroles.content.item.RivalBladesViewerItem(new Item.Properties().stacksTo(1)),
             "rival_blades_viewer", TOOLS_GROUP);
@@ -1753,6 +1788,69 @@ public class ModItems {
             new StarScepterItem(new Item.Properties().stacksTo(1)),
             "star_scepter", ROLE_ITEMS_GROUP, WEAPONS_GROUP);
 
+    public static final Item ODM_SWITCH = register(
+            new OdmSwitchItem(new Item.Properties().stacksTo(1)),
+            "odm_switch", ROLE_ITEMS_GROUP, TOOLS_GROUP);
+
+    public static final Item ODM_GEAR = register(
+            new OdmGearItem(new Item.Properties().stacksTo(1)),
+            "odm_gear", ROLE_ITEMS_GROUP, TOOLS_GROUP);
+
+    public static final Item ODM_BLADES = register(
+            new OdmBladesItem(new Item.Properties().stacksTo(1)),
+            "odm_blades", ROLE_ITEMS_GROUP, WEAPONS_GROUP);
+
+    public static final Item NAVIGATOR_LANTERN = register(
+            new NavigatorLanternItem(new Item.Properties().stacksTo(1)
+                    .durability(NavigatorLanternItem.DURATION_SECONDS)),
+            "navigator_lantern", ROLE_ITEMS_GROUP, TOOLS_GROUP);
+
+    public static final Item SILVER_SCREEN = register(
+            new SilverScreenItem(new Item.Properties().stacksTo(1)),
+            "silver_screen", ROLE_ITEMS_GROUP, TOOLS_GROUP);
+
+    public static final Item FILM = register(
+            new FilmItem(new Item.Properties().stacksTo(1)),
+            "film", ROLE_ITEMS_GROUP, TOOLS_GROUP);
+
+    /**
+     * 录像机：导演专属道具，右键开始 20 秒录制，记录前方锥形范围内的杀人现场并给出胶片。
+     * 模型与材质继承前置模组 Exposure 的照相机物品。
+     */
+    public static final Item RECORDER = register(
+            new RecorderItem(new Item.Properties().stacksTo(1)),
+            "recorder", ROLE_ITEMS_GROUP, TOOLS_GROUP);
+
+    public static final Item CHALK_NORMAL = register(
+            new ChalkItem(org.agmas.noellesroles.game.roles.innocence.chalk_master.ChalkType.NORMAL,
+                    new Item.Properties().durability(org.agmas.noellesroles.game.roles.innocence.chalk_master.ChalkType.NORMAL.maxDurability())),
+            org.agmas.noellesroles.game.roles.innocence.chalk_master.ChalkType.NORMAL.itemId(), ROLE_ITEMS_GROUP, TOOLS_GROUP);
+
+    public static final Item CHALK_FORBID = register(
+            new ChalkItem(org.agmas.noellesroles.game.roles.innocence.chalk_master.ChalkType.FORBID,
+                    new Item.Properties().durability(org.agmas.noellesroles.game.roles.innocence.chalk_master.ChalkType.FORBID.maxDurability())),
+            org.agmas.noellesroles.game.roles.innocence.chalk_master.ChalkType.FORBID.itemId(), ROLE_ITEMS_GROUP, TOOLS_GROUP);
+
+    public static final Item CHALK_SPEED = register(
+            new ChalkItem(org.agmas.noellesroles.game.roles.innocence.chalk_master.ChalkType.SPEED,
+                    new Item.Properties().durability(org.agmas.noellesroles.game.roles.innocence.chalk_master.ChalkType.SPEED.maxDurability())),
+            org.agmas.noellesroles.game.roles.innocence.chalk_master.ChalkType.SPEED.itemId(), ROLE_ITEMS_GROUP, TOOLS_GROUP);
+
+    public static final Item CHALK_DARKNESS = register(
+            new ChalkItem(org.agmas.noellesroles.game.roles.innocence.chalk_master.ChalkType.DARKNESS,
+                    new Item.Properties().durability(org.agmas.noellesroles.game.roles.innocence.chalk_master.ChalkType.DARKNESS.maxDurability())),
+            org.agmas.noellesroles.game.roles.innocence.chalk_master.ChalkType.DARKNESS.itemId(), ROLE_ITEMS_GROUP, TOOLS_GROUP);
+
+    public static final Item CHALK_NIGHT_VISION = register(
+            new ChalkItem(org.agmas.noellesroles.game.roles.innocence.chalk_master.ChalkType.NIGHT_VISION,
+                    new Item.Properties().durability(org.agmas.noellesroles.game.roles.innocence.chalk_master.ChalkType.NIGHT_VISION.maxDurability())),
+            org.agmas.noellesroles.game.roles.innocence.chalk_master.ChalkType.NIGHT_VISION.itemId(), ROLE_ITEMS_GROUP, TOOLS_GROUP);
+
+    public static final Item CHALK_DASH = register(
+            new ChalkItem(org.agmas.noellesroles.game.roles.innocence.chalk_master.ChalkType.DASH,
+                    new Item.Properties().durability(org.agmas.noellesroles.game.roles.innocence.chalk_master.ChalkType.DASH.maxDurability())),
+            org.agmas.noellesroles.game.roles.innocence.chalk_master.ChalkType.DASH.itemId(), ROLE_ITEMS_GROUP, TOOLS_GROUP);
+
     public static Item register(Item item, String id, ResourceKey<CreativeModeTab>... extraGroups) {
         ResourceKey<CreativeModeTab>[] allGroups = java.util.Arrays.copyOf(extraGroups, extraGroups.length + 1);
         allGroups[extraGroups.length] = NOELLESROLES_ALL_GROUP;
@@ -1776,6 +1874,7 @@ public class ModItems {
         if (stack.isEmpty()) return false;
         Item item = stack.getItem();
         return ROLE_ITEMS.contains(item) || item == SHERIFF_REVOLVER || item == PATROLLER_REVOLVER
+                || item == SILENCED_REVOLVER || item == INTEL
                 || item == BANDIT_REVOLVER || item == EXECUTIONER_GUN || item == ZERO_ONE_FIVE_GUN
                 || item == NINJA_KNIFE || item == BARBARIAN_KNIFE || item == DESPERADO_KNIFE
                 || item == DESPERADO_GUN || item == STALKER_KNIFE || item == NIAOSHOU_SHOU_KNIFE;

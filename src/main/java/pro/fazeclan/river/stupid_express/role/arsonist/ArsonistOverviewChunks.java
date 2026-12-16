@@ -1,4 +1,5 @@
 package pro.fazeclan.river.stupid_express.role.arsonist;
+import io.wifi.utils.SreI18n;
 
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
@@ -148,11 +149,9 @@ public final class ArsonistOverviewChunks {
             LOGGER.warn("纵火犯俯瞰预览不完整：发送 {}，未加载 FULL {}，超过快照上限 {}，范围裁剪 {}；不额外加载区块",
                     packets.size(), unavailable, omitted, clipped);
         }
-        // 区块包是全服最大的单点突发流量：按每包 ~100 KB 估算上报，供带宽预算守护判断。
-        io.wifi.starrailexpress.network.traffic.TrafficOptimization.meter()
-                .record((long) packets.size() * 100_000L, packets.size());
         Map<Long, ClientboundLevelChunkWithLightPacket> sharedBackups = new HashMap<>();
         List<ChunkPos> previewPositions = packets.stream().map(packet -> new ChunkPos(packet.getX(), packet.getZ())).toList();
+        int sentViewers = 0;
         for (ServerPlayer viewer : viewers) {
             if (viewer == null || viewer.serverLevel() != level || viewer.hasDisconnected()
                     || !ServerPlayNetworking.canSend(viewer, PrepS2C.ID)
@@ -189,6 +188,12 @@ public final class ArsonistOverviewChunks {
             ServerPlayNetworking.send(viewer, new PrepS2C(level.dimension().location(), centerX, centerZ,
                     renderRadius, normalRadius, origin.x, origin.z));
             for (ClientboundLevelChunkWithLightPacket packet : packets) viewer.connection.send(packet);
+            sentViewers++;
+        }
+        if (sentViewers > 0 && io.wifi.starrailexpress.network.traffic.TrafficOptimization.isMeteringActive()) {
+            long totalPackets = (long) packets.size() * sentViewers;
+            io.wifi.starrailexpress.network.traffic.TrafficOptimization.meter()
+                    .record(totalPackets * 100_000L, (int) Math.min(Integer.MAX_VALUE, totalPackets));
         }
     }
 
@@ -235,7 +240,7 @@ public final class ArsonistOverviewChunks {
     }
 
     private static void requireServerThread(ServerLevel level) {
-        if (!level.getServer().isSameThread()) throw new IllegalStateException("俯瞰区块准备/恢复必须在服务端主线程调用");
+        if (!level.getServer().isSameThread()) throw new IllegalStateException(SreI18n.tr("sre.auto.ecead55de2ad"));
     }
 
     private static ResourceLocation id(String path) {

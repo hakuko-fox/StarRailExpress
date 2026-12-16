@@ -171,6 +171,11 @@ public record NunchuckHitPayload(int targetId, int direction) implements CustomP
             } else if (!attacker.isCreative()) {
                 attacker.getCooldowns().addCooldown(TMMItems.NUNCHUCK, shouldApplyCooldown ? cooldownTicks : 0);
             }
+        } else if (target instanceof net.exmo.sre.npc.entity.SreNpcEntity npc) {
+            npc.killByWeapon(attacker, GameConstants.DeathReasons.NUNCHUCK);
+            if (!attacker.isCreative()) {
+                attacker.getCooldowns().addCooldown(TMMItems.NUNCHUCK, 5 * 20);
+            }
         }
 
 
@@ -201,7 +206,7 @@ public record NunchuckHitPayload(int targetId, int direction) implements CustomP
                     && (!(NunchuckItem.findTarget(context.player()) instanceof EntityHitResult hit) || hit.getEntity() != target)) {
                 return;
             }
-            if (target instanceof LivingEntity living) {
+            if (target instanceof LivingEntity living && NunchuckItem.canHitLivingTarget(living)) {
                 onHurt(context.player(), living, payload.direction);
             }
         }

@@ -16,6 +16,8 @@
 package io.wifi.starrailexpress.client.hud;
 
 import io.wifi.starrailexpress.SREClientConfig;
+import io.wifi.starrailexpress.cca.SREPlayerMinigameTaskComponent;
+import io.wifi.starrailexpress.client.SREClient;
 import io.wifi.starrailexpress.client.gui.OpeningPresentationCoordinator;
 import io.wifi.starrailexpress.client.gui.ScopeOverlayRenderer;
 import io.wifi.starrailexpress.client.ui.SRETheme;
@@ -27,6 +29,7 @@ import io.wifi.starrailexpress.content.block.EntityInteractionPanelBlock;
 import io.wifi.starrailexpress.content.block.HornBlock;
 import io.wifi.starrailexpress.content.block.MinigameQuestBlock;
 import io.wifi.starrailexpress.content.block.MinigameQuestPanelBlock;
+import io.wifi.starrailexpress.content.block_entity.MinigameQuestBlockEntity;
 import io.wifi.starrailexpress.content.block.MountableBlock;
 import io.wifi.starrailexpress.content.block.NeonPillarBlock;
 import io.wifi.starrailexpress.content.block.NeonTubeBlock;
@@ -175,6 +178,38 @@ public final class BlockInteractionHintHud {
     private static String targetAction = "";
     /** 是否有目标（决定可见度的趋近方向）。 */
     private static boolean targeted;
+    private static boolean crosshairInteractable;
+
+    public static boolean hasInteractableTarget() {
+        return targeted;
+    }
+
+    /** 供准心渲染直查当前是否指向可交互方块，带小量距离迟滞以防边缘抖动闪烁。 */
+    public static boolean isLookingAtInteractableBlock(Minecraft client) {
+        if (client == null || client.player == null || client.level == null || client.options.hideGui
+                || client.screen != null
+                || !client.options.getCameraType().isFirstPerson()
+                || client.player.isSpectator()
+                || ScopeOverlayRenderer.shouldHideCrosshair()
+                || OpeningPresentationCoordinator.shouldSuppressGameplayHud()) {
+            crosshairInteractable = false;
+            return false;
+        }
+        HitResult hit = client.hitResult;
+        if (hit instanceof BlockHitResult blockHit && hit.getType() == HitResult.Type.BLOCK) {
+            BlockPos hitPos = blockHit.getBlockPos();
+            Level level = client.level;
+            if (level.isLoaded(hitPos) && canReachWithHysteresis(client, hitPos, crosshairInteractable)) {
+                BlockState state = level.getBlockState(hitPos);
+                if (actionKey(state.getBlock(), state, level, hitPos, client) != null) {
+                    crosshairInteractable = true;
+                    return true;
+                }
+            }
+        }
+        crosshairInteractable = false;
+        return false;
+    }
     /** 当前可见度 0~1。 */
     private static float visibility;
     /** 上一次推进可见度的时间，用于按真实毫秒算趋近比例。 */
@@ -280,6 +315,7 @@ public final class BlockInteractionHintHud {
 
     private static void reset() {
         targeted = false;
+        crosshairInteractable = false;
         visibility = 0.0F;
         lastAnimMs = 0L;
         targetId = null;
@@ -486,6 +522,10 @@ public final class BlockInteractionHintHud {
      * 世界刚加载 / 属性缺失时按原版默认值兜底。
      */
     private static boolean canReach(Minecraft client, BlockPos pos) {
+        return canReachWithHysteresis(client, pos, false);
+    }
+
+    private static boolean canReachWithHysteresis(Minecraft client, BlockPos pos, boolean currentlyActive) {
         if (client.player == null) {
             return false;
         }
@@ -494,11 +534,12 @@ public final class BlockInteractionHintHud {
         if (attribute != null) {
             range = attribute.getValue();
         }
+        double slack = REACH_SLACK + (currentlyActive ? 0.15 : 0.0);
         Vec3 eye = client.player.getEyePosition();
         Vec3 hit = client.hitResult instanceof BlockHitResult blockHit
                 ? blockHit.getLocation()
                 : Vec3.atCenterOf(pos);
-        return eye.distanceToSqr(hit) <= (range + REACH_SLACK) * (range + REACH_SLACK);
+        return eye.distanceToSqr(hit) <= (range + slack) * (range + slack);
     }
 
     // ══════════════════════════════════════════════════════════════════
@@ -528,6 +569,22 @@ public final class BlockInteractionHintHud {
                 return null;
             }
             return "interact";
+        }
+        if (block instanceof MinigameQuestBlock || block instanceof MinigameQuestPanelBlock) {
+            if (client.player != null && client.player.isCreative()) {
+                return "interact";
+            }
+            if (!(level.getBlockEntity(pos) instanceof MinigameQuestBlockEntity questBe)) {
+                return null;
+            }
+            if (SREClient.gameComponent != null && SREClient.gameComponent.isRunning()) {
+                return client.player != null
+                        && SREPlayerMinigameTaskComponent.shouldShowMinigameBlock(level, pos, client.player, questBe)
+                        ? "interact"
+                        : null;
+            }
+            String minigameId = questBe.getMinigameId();
+            return (minigameId != null && !minigameId.isEmpty()) ? "interact" : null;
         }
         if (block == cachedBlock) {
             return cachedAction;
@@ -589,14 +646,14 @@ public final class BlockInteractionHintHud {
         if (block instanceof CellarBlock) {
             return "open_door";
         }
-        if (block instanceof StoveBlock || block instanceof TrashCanBlock || block instanceof WaterValveBlock) {
+        if (block instanceof StoveBlock || block instanceof TrashCanBlock || block instanceof WaterValveBlock
+                || block instanceof org.agmas.noellesroles.game.christmas.ChristmasTreeLogBlock) {
             return "interact";
         }
         // 实体交互面板、任务方块：点得到，但具体做什么取决于配置 / 身份，
         // 所以写「交互」而不写「打开」（写「打开」会让人以为一定有界面）。
         // 自定义方块前面已按配置单独判定，这里不再列。
-        if (block instanceof EntityInteractionBlock || block instanceof EntityInteractionPanelBlock
-                || block instanceof MinigameQuestBlock || block instanceof MinigameQuestPanelBlock) {
+        if (block instanceof EntityInteractionBlock || block instanceof EntityInteractionPanelBlock) {
             return "interact";
         }
         // 打开界面的机器：普通玩家点得到、点开就是界面

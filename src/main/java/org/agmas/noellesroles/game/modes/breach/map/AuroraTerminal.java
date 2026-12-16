@@ -1,0 +1,113 @@
+package org.agmas.noellesroles.game.modes.breach.map;
+
+import io.wifi.starrailexpress.mapsystem.MapPackageCodec;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.AABB;
+
+import java.io.IOException;
+import java.util.Arrays;
+import java.util.List;
+
+import static org.agmas.noellesroles.game.modes.breach.map.MapZone.*;
+
+/** 命令生成和自动开局使用同一个蓝图，源文件为 tools/breach/generate_terminal.py。 */
+final class AuroraTerminal {
+    static final int ENTRY_Z = 50;
+    static final String SIZE = "105×113";
+    static final BlockPos DEFAULT = new BlockPos(99948, 100, 99944);
+    private static MapPackageCodec.MapPackage cached;
+
+    static MapPackageCodec.MapPackage read() throws IOException {
+        if (cached != null) return cached;
+        try (var input = AuroraTerminal.class.getResourceAsStream("/breach/aurora_terminal.sremap")) {
+            if (input == null) throw new IOException("缺少极光转运站地图包");
+            var pkg = MapPackageCodec.decode(input.readAllBytes());
+            var m = pkg.manifest();
+            var payload = pkg.blocks();
+            if (payload == null || payload.sizeX != 105 || payload.sizeY != 14 || payload.sizeZ != 113
+                    || !DEFAULT.equals(new BlockPos(m.defaultOrigin.x, m.defaultOrigin.y, m.defaultOrigin.z)))
+                throw new IOException("地图包尺寸或坐标错误");
+            return cached = pkg;
+        }
+    }
+
+    static List<MapZone> zones(BlockPos origin) throws IOException {
+        return read().manifest().breachZones.stream().map(a -> new MapZone(a[0], origin.offset(a[1], a[2], a[3]),
+                origin.offset(a[4], a[5], a[6]))).toList();
+    }
+
+    static BlockState[] blocks() throws IOException {
+        var payload = read().blocks();
+        var blocks = new BlockState[(int) payload.volume()];
+        Arrays.fill(blocks, Blocks.AIR.defaultBlockState());
+        var palette = payload.resolvePalette();
+        for (var section : payload.sections) {
+            for (int i = 0; i < 4096; i++) {
+                int x = section.sx*16+(i&15), y = section.sy*16+(i>>8), z = section.sz*16+((i>>4)&15);
+                if (x >= 105 || y >= 14 || z >= 113) continue;
+                blocks[(y*113+z)*105+x] = palette[section.paletteIndexAt(x&15, y&15, z&15)];
+            }
+        }
+        return blocks;
+    }
+
+    static BlockPos position(BlockPos origin, int i) {
+        return origin.offset(i%105, i/(105*113), i/105%113);
+    }
+
+    static void generate(ServerLevel level, BlockPos center, BreachData data) {
+        if (!legal(level, center)) throw new IllegalArgumentException("地板中心超出世界");
+        BlockPos origin = center.offset(-52, 0, -56);
+        List<MapZone> layout;
+        BlockState[] plan;
+        try {
+            layout = zones(origin);
+            plan = blocks();
+        } catch (IOException e) {
+            throw new IllegalArgumentException("地图包读取失败", e);
+        }
+        validate(level, layout);
+        preflight(level, origin.offset(-1, -2, -1), origin.offset(105, 14, 113));
+        int cursor = 0;
+        try {
+            for (; cursor < plan.length; cursor++) {
+                if (plan[cursor].isAir()) continue;
+                BlockPos pos = position(origin, cursor);
+                if (!BreachMap.empty(level, pos) || !level.setBlock(pos, plan[cursor], BreachMap.FLAGS))
+                    throw new IllegalArgumentException("写入失败，已中止：" + pos.toShortString());
+            }
+            new BreachMap(level, layout);
+            data.publish(layout);
+        } catch (RuntimeException failure) {
+            for (int i = 0; i < cursor; i++) {
+                if (plan[i].isAir()) continue;
+                BlockPos pos = position(origin, i);
+                if (level.getBlockState(pos) == plan[i] && level.getBlockEntity(pos) == null)
+                    level.setBlock(pos, Blocks.AIR.defaultBlockState(), BreachMap.FLAGS);
+            }
+            throw failure;
+        }
+    }
+
+    private static void preflight(ServerLevel level, BlockPos low, BlockPos high) {
+        if (!legal(level, low) || !legal(level, high)) throw new IllegalArgumentException("安全边距超出世界或建筑高度");
+        for (int x = low.getX(); x <= high.getX(); x++) {
+            for (int z = low.getZ(); z <= high.getZ(); z++) {
+                BlockPos base = new BlockPos(x, low.getY(), z);
+                if (!level.hasChunkAt(base)) throw new IllegalArgumentException("请靠近中心，确保整个安全区已加载：" + base.toShortString());
+                if (level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) > low.getY())
+                    throw new IllegalArgumentException("地板须高于全部地形并留两格净空：" + base.toShortString());
+            }
+        }
+        if (!level.getEntities(null, new AABB(low.getX(), low.getY(), low.getZ(),
+                high.getX() + 1, high.getY() + 1, high.getZ() + 1)).isEmpty())
+            throw new IllegalArgumentException("安全区有实体，请从下方执行命令");
+        for (BlockPos pos : BlockPos.betweenClosed(low, high)) {
+            if (!BreachMap.empty(level, pos)) throw new IllegalArgumentException("非空区域：" + pos.toShortString());
+        }
+    }
+}

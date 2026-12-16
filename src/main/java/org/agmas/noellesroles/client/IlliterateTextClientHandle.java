@@ -14,6 +14,7 @@
  */
 
 package org.agmas.noellesroles.client;
+import io.wifi.utils.SreI18n;
 
 import io.wifi.ConfigCompact.ui.SettingMenuScreen;
 import io.wifi.starrailexpress.client.gui.screen.WithParentScreenPauseScreen;
@@ -46,7 +47,7 @@ import org.jetbrains.annotations.Nullable;
  */
 @Environment(EnvType.CLIENT)
 public final class IlliterateTextClientHandle {
-    private static final char[] CJK = "锟斤拷烫屯嘦孬嫑掱朩圐烎龘靐齉灪龖齾爩龗麤锟斤拷烫屯嘦孬嫑掱朩圐".toCharArray();
+    private static final char[] CJK = SreI18n.tr("sre.auto.f7d8448c2c88").toCharArray();
     private static final char[] LATIN_UPPER = "BDFGHJKMPQRTVWXY".toCharArray();
     private static final char[] LATIN_LOWER = "bdfghjkmpqrtvwxy".toCharArray();
     private static final char[] DIGITS = "34789347".toCharArray();
@@ -98,6 +99,7 @@ public final class IlliterateTextClientHandle {
                 || screen instanceof GenericMessageScreen
                 || screen instanceof StarRailExpressTitleScreen
                 || screen instanceof SettingMenuScreen
+                || screen instanceof io.wifi.starrailexpress.client.gui.screen.crosshair.CrosshairEditorScreen
                 || screen instanceof RoleIntroduceScreen
                 || screen instanceof FilterSelectionScreen
                 || screen instanceof SocialInteractionsScreen

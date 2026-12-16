@@ -19,6 +19,8 @@ import io.wifi.starrailexpress.SRE;
 import io.wifi.starrailexpress.api.SRERole;
 import io.wifi.starrailexpress.api.data.RoleData;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
+import io.wifi.starrailexpress.client.gui.RoleNameRenderer;
+import io.wifi.starrailexpress.content.entity.PlayerBodyEntity;
 import io.wifi.starrailexpress.game.GameUtils;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.ChatFormatting;
@@ -46,6 +48,7 @@ import org.agmas.noellesroles.role.bouns.BounsRoles;
 import org.agmas.noellesroles.role.touhou.THMountainRoles;
 import org.agmas.noellesroles.role_data.neutral.GodfatherRoleData;
 import org.agmas.noellesroles.utils.RoleUtils;
+import pro.fazeclan.river.stupid_express.client.modifier.split_personality.SplitPersonalityControlClient;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -76,7 +79,8 @@ public final class GKeyRoleSkill {
         if (client.player == null) {
             return false;
         }
-        SRERole role = gameWorldComponent.getRole(client.player);
+        Player body = SplitPersonalityControlClient.resolveBodyPlayer(client.player);
+        SRERole role = gameWorldComponent.getRole(body);
         if (role == null) {
             return false;
         }
@@ -125,16 +129,17 @@ public final class GKeyRoleSkill {
             return true;
         });
         register(ModRoles.GLITCH_ROBOT, true, (client, gameWorld) -> {
-            if (!GameUtils.isPlayerAliveAndSurvival(client.player)) {
+            Player body = SplitPersonalityControlClient.resolveBodyPlayer(client.player);
+            if (!GameUtils.isPlayerAliveAndSurvival(body)) {
                 return true;
             }
-            if (!client.player.getSlot(103).get().is(ModItems.NIGHT_VISION_GLASSES)) {
+            if (!body.getSlot(103).get().is(ModItems.NIGHT_VISION_GLASSES)) {
                 client.player.displayClientMessage(
                         Component.translatable("info.glitch_robot.noglasses_on_head").withStyle(ChatFormatting.RED),
                         true);
                 return true;
             }
-            if (!RoleUtils.isPlayerHasFreeSlot(client.player)) {
+            if (!RoleUtils.isPlayerHasFreeSlot(body)) {
                 client.player.displayClientMessage(
                         Component.translatable("message.hotbar.full").withStyle(ChatFormatting.RED),
                         true);
@@ -144,14 +149,14 @@ public final class GKeyRoleSkill {
             return true;
         });
         register(BounsRoles.CREEPER, true, (client, gameWorld) -> {
-            if (!GameUtils.isPlayerAliveAndSurvival(client.player)) {
+            if (!GameUtils.isPlayerAliveAndSurvival(SplitPersonalityControlClient.resolveBodyPlayer(client.player))) {
                 return true;
             }
             ClientPlayNetworking.send(new org.agmas.noellesroles.packet.CreeperAbilityC2SPacket());
             return true;
         });
         register(ModRoles.VETERAN, true, (client, gameWorld) -> {
-            if (!GameUtils.isPlayerAliveAndSurvival(client.player)) {
+            if (!GameUtils.isPlayerAliveAndSurvival(SplitPersonalityControlClient.resolveBodyPlayer(client.player))) {
                 return true;
             }
             ClientPlayNetworking.send(new VeteranDashC2SPacket());
@@ -159,7 +164,7 @@ public final class GKeyRoleSkill {
         });
         // 交换者：按技能键与正前方目标瞬移交换位置
         register(ModRoles.SWAPPER, true, (client, gameWorld) -> {
-            if (!GameUtils.isPlayerAliveAndSurvival(client.player)) {
+            if (!GameUtils.isPlayerAliveAndSurvival(SplitPersonalityControlClient.resolveBodyPlayer(client.player))) {
                 return true;
             }
             ClientPlayNetworking.send(new org.agmas.noellesroles.packet.SwapperFrontSwapC2SPacket());
@@ -173,15 +178,26 @@ public final class GKeyRoleSkill {
             return true;
         });
         register(ModRoles.VULTURE, false, (client, gameWorld) -> {
-            if (NoellesrolesClient.targetBody == null) {
+            // 保持原有的 2 格射线判定（射程仍由 getPlayerRange 决定，含望远镜/旁观加成），
+            // 但改在技能键按下时现场检测：水下昏暗会让 OnRenderRoleName.RENDER_END 回调
+            // 提前返回，导致 HUD 里的 targetBody 永不刷新。现场检测绕开这一渲染依赖。
+            // 用 client.player 作为射线起点，与 HUD 回调里的 player 参数保持一致
+            Player shooter = client.player;
+            HitResult line = ProjectileUtil.getHitResultOnViewVector(shooter,
+                    entity -> entity instanceof PlayerBodyEntity || entity instanceof Player,
+                    RoleNameRenderer.getPlayerRange(shooter));
+            PlayerBodyEntity target = line instanceof EntityHitResult ehr
+                    && ehr.getEntity() instanceof PlayerBodyEntity body ? body : NoellesrolesClient.targetBody;
+            if (target == null) {
                 return true;
             }
-            ClientPlayNetworking.send(new VultureEatC2SPacket(NoellesrolesClient.targetBody.getUUID()));
+            ClientPlayNetworking.send(new VultureEatC2SPacket(target.getUUID()));
             return true;
         });
         register(ModRoles.PELICAN, true, (client, gameWorld) -> {
+            Player body = SplitPersonalityControlClient.resolveBodyPlayer(client.player);
             // 蹲下释放，否则对鼠标准星目标吞噬
-            if (client.player.isShiftKeyDown()) {
+            if (client.player.isShiftKeyDown() || body.isShiftKeyDown()) {
                 ClientPlayNetworking.send(new AbilityC2SPacket());
                 return true;
             }
@@ -199,9 +215,10 @@ public final class GKeyRoleSkill {
             return true;
         });
         register(ModRoles.GODFATHER, true, (client, gameWorld) -> {
-            var comp = RoleData.getNullable(GodfatherRoleData.class, client.player);
-            if (comp != null && client.player != null && client.player.level() != null) {
-                if (!GameUtils.isPlayerAliveAndSurvival(client.player)) {
+            Player body = SplitPersonalityControlClient.resolveBodyPlayer(client.player);
+            var comp = RoleData.getNullable(GodfatherRoleData.class, body);
+            if (comp != null && body != null && body.level() != null) {
+                if (!GameUtils.isPlayerAliveAndSurvival(body)) {
                     return true;
                 }
                 long now = SRE.getTicksFromGameStart();
@@ -226,7 +243,7 @@ public final class GKeyRoleSkill {
             return true;
         });
         register(ModRoles.BROADCASTER, false, (client, gameWorld) -> {
-            if (!NoellesrolesClient.isPlayerInAdventureMode(client.player)) {
+            if (!NoellesrolesClient.isPlayerInAdventureMode(SplitPersonalityControlClient.resolveBodyPlayer(client.player))) {
                 return true;
             }
             client.execute(() -> client.setScreen(new BroadcasterScreen()));
@@ -234,7 +251,7 @@ public final class GKeyRoleSkill {
         });
 
         register(BounsRoles.TELEGRAPHER, false, (client, gameWorld) -> {
-            if (!NoellesrolesClient.isPlayerInAdventureMode(client.player)) {
+            if (!NoellesrolesClient.isPlayerInAdventureMode(SplitPersonalityControlClient.resolveBodyPlayer(client.player))) {
                 return true;
             }
             client.execute(() -> client.setScreen(new TelegrapherScreen()));
@@ -243,7 +260,7 @@ public final class GKeyRoleSkill {
 
         // 疫使：瞄准玩家时按技能键感染目标
         register(ModRoles.INFECTED, true, (client, gameWorld) -> {
-            if (!GameUtils.isPlayerAliveAndSurvival(client.player)) {
+            if (!GameUtils.isPlayerAliveAndSurvival(SplitPersonalityControlClient.resolveBodyPlayer(client.player))) {
                 return true;
             }
             var hitResult = client.hitResult;
@@ -263,7 +280,7 @@ public final class GKeyRoleSkill {
 
         // 窃皮者：按技能键偷皮
         register(ModRoles.SKINCRAWLER, true, (client, gameWorld) -> {
-            if (!GameUtils.isPlayerAliveAndSurvival(client.player))
+            if (!GameUtils.isPlayerAliveAndSurvival(SplitPersonalityControlClient.resolveBodyPlayer(client.player)))
                 return true;
             ClientPlayNetworking.send(new org.agmas.noellesroles.packet.SkincrawlerC2SPacket());
             return true;
@@ -276,7 +293,8 @@ public final class GKeyRoleSkill {
     }
 
     private static boolean allowTarget(Minecraft client, Player target) {
-        return io.wifi.starrailexpress.event.TargetingEvents.ALLOW_SKILL_TARGET.invoker().allow(client.player, target);
+        return io.wifi.starrailexpress.event.TargetingEvents.ALLOW_SKILL_TARGET.invoker()
+                .allow(SplitPersonalityControlClient.resolveBodyPlayer(client.player), target);
     }
 
     /**
@@ -284,13 +302,13 @@ public final class GKeyRoleSkill {
      * 找到第一个可瞄准的玩家，且视线不能被方块挡住；找不到返回 {@code null}。
      */
     private static Player findRecruitTarget(Minecraft client) {
-        Player self = client.player;
+        Player self = SplitPersonalityControlClient.resolveBodyPlayer(client.player);
         if (self == null || self.level() == null) {
             return null;
         }
         double range = GodfatherRoleData.RECRUIT_RANGE;
         Vec3 eye = self.getEyePosition(1.0F);
-        Vec3 look = self.getViewVector(1.0F);
+        Vec3 look = (client.player != null ? client.player : self).getViewVector(1.0F);
         Vec3 end = eye.add(look.scale(range));
         AABB searchBox = self.getBoundingBox().expandTowards(look.scale(range)).inflate(1.0D);
         EntityHitResult hit = ProjectileUtil.getEntityHitResult(self, eye, end, searchBox,

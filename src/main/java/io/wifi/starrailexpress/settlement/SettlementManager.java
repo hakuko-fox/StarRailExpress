@@ -66,16 +66,38 @@ public final class SettlementManager {
         if (replay == null || replay.currentReplayData == null) return null;
         // 舞台关闭时仍要统计 MVP，因此只有需要演出时才拼事件文本。
         boolean stage = SREConfig.instance().enableSettlementStage;
-        Map<UUID,Integer> tasks = new HashMap<>();
+        Map<UUID, int[]> bonus = new HashMap<>();
         List<SettlementSnapshot.Event> events = new ArrayList<>();
         List<GameReplayData.ReplayEvent> rawEvents = replay.currentReplayData.getTimeline();
-        int rawIndex = 0;
+        int searchFrom = 0;
         for (ReplayTimelineEvent event : replay.getTimelineEvents(true)) {
-            GameReplayData.ReplayEvent raw = rawIndex < rawEvents.size() ? rawEvents.get(rawIndex) : null;
-            rawIndex++;
-            if (raw != null && raw.timestamp != event.timestamp()) raw = null;
-            if (event.type() == ReplayEventTypes.EventType.TASK_COMPLETE && event.actor() != null)
-                tasks.merge(event.actor().uuid(), 1, Integer::sum);
+            GameReplayData.ReplayEvent raw = null;
+            int limit = Math.min(rawEvents.size(), searchFrom + 8);
+            int fallbackIndex = -1;
+            for (int i = searchFrom; i < limit; i++) {
+                GameReplayData.ReplayEvent candidate = rawEvents.get(i);
+                if (candidate == null || candidate.timestamp != event.timestamp()) continue;
+                if (fallbackIndex < 0) fallbackIndex = i;
+                UUID actorId = event.actor() == null ? null : event.actor().uuid();
+                if (Objects.equals(candidate.sourcePlayer, actorId)) {
+                    raw = candidate;
+                    searchFrom = i + 1;
+                    break;
+                }
+            }
+            if (raw == null && fallbackIndex >= 0) {
+                raw = rawEvents.get(fallbackIndex);
+                searchFrom = fallbackIndex + 1;
+            }
+            if (event.actor() != null) {
+                int[] counts = bonus.computeIfAbsent(event.actor().uuid(), ignored -> new int[3]);
+                switch (event.type()) {
+                    case TASK_COMPLETE -> counts[0]++;
+                    case SKILL_RELEASE -> counts[1]++;
+                    case STORE_BUY -> counts[2]++;
+                    default -> { }
+                }
+            }
             if (!stage) continue;
             // hidden 是回放的公开边界，不能在结算时泄漏内部诊断/私密事件。
             if (event.hidden()) continue;
@@ -89,6 +111,7 @@ public final class SettlementManager {
                     Component.Serializer.toJson(text, world.registryAccess()),
                     eventRole(raw,actor), changedRole(event,raw,target), item));
         }
+        Component winningTitle = resolveWinningTitle(result, replay);
         if (stage) {
             if (events.isEmpty() || !events.getFirst().type().equals("GAME_START"))
                 events.addFirst(new SettlementSnapshot.Event(0,"GAME_START",null,null,
@@ -97,7 +120,7 @@ public final class SettlementManager {
                 long start = ReplayDisplayUtils.findGameStartTime(replay.currentReplayData);
                 long elapsed = start <= 0 ? events.getLast().time() : Math.max(0,System.currentTimeMillis()-start);
                 events.add(new SettlementSnapshot.Event(elapsed,"GAME_END",null,null,
-                        Component.Serializer.toJson(replay.currentReplayData.getWinningTitle(),world.registryAccess()),null,null,null));
+                        Component.Serializer.toJson(winningTitle,world.registryAccess()),null,null,null));
             }
         }
         List<SettlementSnapshot.Actor> actors = new ArrayList<>();
@@ -109,9 +132,12 @@ public final class SettlementManager {
             boolean winner = entry.hasWin() || (online != null
                     && game.getGameMode().isPlayerWinning(world, online, role, result, game));
             String roleId = role == null ? replay.currentReplayData.getInitialPlayerRoleId(id) : role.identifier().toString();
+            int[] counts = bonus.getOrDefault(id, new int[3]);
+            boolean survived = winner && !entry.wasDead();
             actors.add(new SettlementSnapshot.Actor(id, entry.player().getName(), roleId == null ? "" : roleId,
                     role == null ? 0xFFD4AF37 : role.getColor(), winner, entry.wasDead(),
-                    role != null && role.canUseKiller(), game.getPlayerMvpKills(id), tasks.getOrDefault(id,0)));
+                    role != null && role.canUseKiller(), game.getPlayerMvpKills(id), counts[0],
+                    counts[1], counts[2], survived));
         }
         UUID mvp = SettlementSnapshot.selectMvp(actors);
         // 同一份 MVP 判定同时写进统计，避免舞台和战绩对“谁是 MVP”各算一套。
@@ -125,9 +151,38 @@ public final class SettlementManager {
         var config = SREConfig.instance();
         return new SettlementSnapshot(world.dimension().location().toString(), config.settlementStageX,
                 config.settlementStageY, config.settlementStageZ,
-                Component.Serializer.toJson(replay.currentReplayData.getWinningTitle(),world.registryAccess()),
+                Component.Serializer.toJson(winningTitle,world.registryAccess()),
                 mvp, List.copyOf(actors), List.copyOf(SettlementSnapshot.mvpTimeline(mvp, events)),
                 mvpSkin);
+    }
+
+    private static Component resolveWinningTitle(SREGameRoundEndComponent result, GameReplayManager replay) {
+        if (replay != null && replay.currentReplayData != null) {
+            try {
+                if (replay.currentReplayData.winningTitle != null
+                        && !replay.currentReplayData.winningTitle.getString().isBlank()) {
+                    return replay.currentReplayData.winningTitle;
+                }
+                String team = replay.currentReplayData.getWinningTeam();
+                if (team != null && !team.isBlank()) {
+                    Component title = replay.currentReplayData.getWinningTitle();
+                    if (title != null && !title.getString().isBlank()) return title;
+                }
+            } catch (RuntimeException ignored) { }
+        }
+        if (result != null) {
+            if (result.CustomWinnerTitle != null && !result.CustomWinnerTitle.getString().isBlank()) {
+                return result.CustomWinnerTitle;
+            }
+            if (result.CustomWinnerID != null && !result.CustomWinnerID.isBlank()) {
+                return Component.translatable("announcement.star.win." + result.CustomWinnerID.toLowerCase(Locale.ROOT));
+            }
+            if (result.getWinStatus() != null && result.getWinStatus() != GameUtils.WinStatus.NONE
+                    && result.getWinStatus() != GameUtils.WinStatus.NO_PLAYER) {
+                return Component.translatable("announcement.star.win." + result.getWinStatus().name().toLowerCase(Locale.ROOT));
+            }
+        }
+        return Component.translatable("settlement.starrailexpress.comic.chapter");
     }
 
     /**
@@ -180,6 +235,8 @@ public final class SettlementManager {
             return raw.roles.get(player.uuid()).toString();
         return player.roleId();
     }
+
+    /** 回放只在技能真正生效后记 SKILL_RELEASE；失败、取消和仅切换模式都不记。 */
 
     private static String changedRole(ReplayTimelineEvent event, GameReplayData.ReplayEvent raw,
                                       ReplayPlayerProfile target) {
@@ -293,7 +350,7 @@ public final class SettlementManager {
                     for (; viewer.fragment<end; viewer.fragment++) ServerPlayNetworking.send(player,
                             new SettlementPayload(session,SettlementPayload.SNAPSHOT,viewer.fragment,
                                     fragments.size(),fragments.get(viewer.fragment)));
-                    if (sending > 0) {
+                    if (sending > 0 && TrafficOptimization.isMeteringActive()) {
                         TrafficOptimization.meter().record((long) sending * SETTLEMENT_FRAGMENT_ESTIMATED_BYTES,
                                 sending);
                     }

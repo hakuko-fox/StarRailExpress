@@ -244,6 +244,7 @@ public class ModRoles {
     public static final ResourceLocation PSYCHOLOGIST_ID = Noellesroles.id("psychologist");
     public static final ResourceLocation PHOTOGRAPHER_ID = Noellesroles.id("photographer");
     public static final ResourceLocation PAINTER_ID = Noellesroles.id("painter");
+    public static final ResourceLocation CHALK_MASTER_ID = Noellesroles.id("chalk_master");
     public static ResourceLocation ELF_ID = Noellesroles.id("elf");
     public static ResourceLocation WIND_YAOSE_ID = Noellesroles.id("wind_yaose");
     public static ResourceLocation CHEF_ID = Noellesroles.id("chef");
@@ -358,6 +359,8 @@ public class ModRoles {
     public static final ResourceLocation IMITATOR_ID = Noellesroles.id("imitator");
     public static final ResourceLocation NOSTALGIST_ID = Noellesroles.id("nostalgist");
     public static final ResourceLocation WRAITH_ASSASSIN_ID = Noellesroles.id("wraith_assassin");
+    public static final ResourceLocation SCATTERER_ID = Noellesroles.id("scatterer");
+    public static final ResourceLocation NAVIGATOR_ID = Noellesroles.id("navigator");
 
     // 中立阵营
     public static final ResourceLocation STALKER_ID = Noellesroles.id("stalker");
@@ -947,7 +950,7 @@ public class ModRoles {
             .setCanXiaonao(false)
             .setCanBeXiaonao(true)
             .setDefaultMax(1)
-            .setDefaultEnableChance(500)
+            .setDefaultEnableChance(2000)
             .setAddedVersion("4.4");
 
     /**
@@ -1147,6 +1150,7 @@ public class ModRoles {
             .setCanPickUpRevolver(true)
             .setCanAutoAddMoney(false)
             .setVigilanteTeam(true)
+            .setRoleData(org.agmas.noellesroles.role_data.vigilante.GuardRoleData::new)
             .setDefaultMax(1)
             .setCanSetSpawnInfoInConfig(false);
 
@@ -1352,6 +1356,17 @@ public class ModRoles {
             .setSpecialNeutral(true)
             .setAddedVersion("4.4");
 
+    /**
+     * 南方大蟑螂：特殊中立，靠技能偷金币长大，达到体型门槛后依附本局胜方。
+     * - 主题色：棕褐 #7F421D；假心情；体力无限；开局金币 0，不能靠被动收入赚钱
+     * - 三个技能：扑倒吸金（吸取金币长体型）、怯懦（体型 0.10 解锁）、产卵（死亡时孵化重生）
+     * - 特殊中立（setSpecialNeutral）：只参与个人结算，不主动结束对局，文案写「依附任意一方获胜」
+     * - 投票池 10% 概率刷新，最多 1 人，不能被其它职业随机转换
+     */
+    public static final SRERole SOUTHERN_COCKROACH = TMMRoles.registerRole(
+            new org.agmas.noellesroles.game.roles.neutral.cockroach.CockroachRole())
+            .setCanBeRandomedByOtherRoles(false).setDefaultMax(1)
+            .setDefaultEnableChance(1000).setAddedVersion("4.5");
     /**
      * 雪傀儡 —— 好人方中立，只在「有保暖值状态栏」的地图刷新。
      *
@@ -2168,6 +2183,26 @@ public class ModRoles {
             .setCanBeRandomedByOtherRoles(false)
             .setComponentKey(org.agmas.noellesroles.game.roles.vigilante.returnvigilante.ReturnVigilantePlayerComponent.KEY)
             .setAutoReset(false)
+            .setAddedVersion("4.5");
+
+    /**
+     * 微型调查兵（ODM Scout）：杀手阵营职业，4.5 版本新增。
+     * - 主题色：草绿 #3A7D4C；假心情；体力无限（冲刺上限 -1）
+     * - 开局自带「立体机动开关」，切换后进入小型立体机动模式，获得钢索与调查兵团双刃
+     * - 双刃扣除目标虚拟生命（地面 5 点、空中 7 点），清空即击杀；两个技能为「瓦斯突袭」与「回旋刃舞」
+     * - 投票池低概率刷新（5%），最多 1 人，不能被其它职业随机转换
+     */
+    public static final ResourceLocation ODM_SCOUT_ID = Noellesroles.id("odm_scout");
+    public static SRERole ODM_SCOUT = TMMRoles.registerRole(
+            new org.agmas.noellesroles.role.vigilante.OdmScoutRole(
+                    ODM_SCOUT_ID, new Color(58, 125, 76).getRGB(), false,
+                    true, SRERole.MoodType.FAKE, -1, true))
+            .setCanSeeCoin(true)
+            .setDefaultMax(1)
+            .setDefaultEnableChance(500)
+            .setDefaultEnableNeededPlayerCount(18)
+            .setCanBeRandomedByOtherRoles(false)
+            .setRoleData(org.agmas.noellesroles.role_data.vigilante.OdmScoutRoleData::new)
             .setAddedVersion("4.5");
 
     /**
@@ -3082,6 +3117,13 @@ public class ModRoles {
             .setDefaultEnableNeededPlayerCount(12)
             .setDefaultEnableChance(5000);
 
+    public static SRERole CHALK_MASTER = TMMRoles.registerRole(
+            new org.agmas.noellesroles.game.roles.innocence.chalk_master.ChalkMasterRole(CHALK_MASTER_ID))
+            .setRoleData(org.agmas.noellesroles.role_data.innocence.ChalkMasterRoleData::new)
+            .setCanSeeCoin(true)
+            .setDefaultMax(1)
+            .setDefaultEnableChance(4500);
+
     // 杀手阵营角色
     /**
      * 阴谋家角色
@@ -3890,6 +3932,21 @@ public class ModRoles {
             TMMRoles.CIVILIAN.getMaxSprintTime(),
             false)).setCanSeeCoin(true).setDefaultMax(0);
 
+    public static SRERole SCATTERER = TMMRoles.registerRole(
+            new org.agmas.noellesroles.game.roles.killer.scatterer.ScattererRole(SCATTERER_ID))
+            .setRoleData(ScattererRoleData::new).setCanSeeCoin(true).setDefaultMax(1)
+            .setDefaultEnableNeededPlayerCount(18)
+            .setDefaultEnableChance(4000);
+
+    public static SRERole NAVIGATOR = TMMRoles.registerRole(
+            new org.agmas.noellesroles.game.roles.killer.navigator.NavigatorRole(NAVIGATOR_ID))
+            .setCanBeRandomedByOtherRoles(false)
+            .setDefaultEnableNeededPlayerCount(18)
+            .setDefaultEnableChance(3000)
+            .setDefaultMax(1)
+            .setAddedVersion("4.5")
+            .addFlag("player_voted");
+
     public static SRERole BLOOD_FEUDIST = TMMRoles.registerRole(new NormalRole(
             BLOOD_FEUDIST_ID, // 角色 ID
             new Color(178, 34, 34).getRGB(), // 暗红色 - 代表复仇与愤怒
@@ -4159,6 +4216,17 @@ public class ModRoles {
             .setSpecialMapRole(MapSpecialFeatures.LASER)
             .setAddedVersion("4.5");
 
+    /** 代号47：独立胜利中立，仅18人及以上对局刷新，4.5版本新增，玩家投票入选职业。 */
+    public static final ResourceLocation AGENT47_ID = Noellesroles.id("agent47");
+    public static final SRERole AGENT47 = TMMRoles.registerRole(
+            new org.agmas.noellesroles.game.roles.neutral.agent47.Agent47Role(AGENT47_ID))
+            .setCanBeRandomedByOtherRoles(false)
+            .setDefaultEnableNeededPlayerCount(18)
+            .setDefaultMax(1)
+            .setDefaultEnableChance(3500)
+            .setAddedVersion("4.5")
+            .addFlag("player_voted");
+
     /** 投资人：特殊中立，初始300金币，35%概率，最多1人，与放贷人互斥，4.5版本新增。 */
     public static final ResourceLocation INVESTOR_ID = Noellesroles.id("investor");
     public static final SRERole INVESTOR = TMMRoles.registerRole(
@@ -4196,12 +4264,63 @@ public class ModRoles {
                     new org.agmas.noellesroles.game.roles.neutral.rival_blades.RivalBladesRole(RIVAL_BLADES_ID))
             .setMaxSprintTime(Integer.MAX_VALUE);
 
+    /**
+     * 导演：独立胜利中立，仅18人及以上对局刷新，最大生成1，4.5版本新增，玩家投票入选职业。
+     * - 主题色：青蓝 #2C96AC（与主演同族，稍深一点便于区分）；假心情；体力无限
+     * - 三个技能：构想（无敌隐身）、预演（收集胶片入预演名单）、开幕（指定主演并限时演出）
+     * - 专属旗帜 mood_director.png，走 setCustomMoodFlag
+     */
+    public static final ResourceLocation DIRECTOR_ID = Noellesroles.id("director");
+    public static final SRERole DIRECTOR = TMMRoles.registerRole(
+            new org.agmas.noellesroles.game.roles.neutral.director.DirectorRole(
+                    DIRECTOR_ID,
+                    // 主题色与主演同族青蓝（主演 #2FA4B8），略深一点以便两者在 HUD 上可区分
+                    new Color(44, 150, 172).getRGB(),
+                    false,
+                    false,
+                    SRERole.MoodType.FAKE,
+                    Integer.MAX_VALUE,
+                    true)
+                    .setRoleData(org.agmas.noellesroles.role_data.neutral.DirectorRoleData::new))
+            .setNeutrals(true)
+            .setCanSeeCoin(true)
+            .setCanUseInstinctAndNightVision(true)
+            .setCanPickUpRevolver(false)
+            .setCanBeRandomedByOtherRoles(false)
+            .setDefaultMax(1)
+            .setDefaultEnableNeededPlayerCount(18)
+            .setDefaultEnableChance(3000)
+            .setAddedVersion("4.5")
+            .addFlag("player_voted")
+            .setCustomMoodFlag("noellesroles:hud/mood_director");
+
+    /** 主演：独立胜利中立，仅由导演指定而来，4.5版本新增。 */
+    public static final ResourceLocation LEAD_ACTOR_ID = Noellesroles.id("lead_actor");
+    public static final SRERole LEAD_ACTOR = TMMRoles.registerRole(
+            new org.agmas.noellesroles.game.roles.neutral.director.LeadActorRole(
+                    LEAD_ACTOR_ID,
+                    new Color(47, 164, 184).getRGB(),
+                    false,
+                    false,
+                    SRERole.MoodType.FAKE,
+                    Integer.MAX_VALUE,
+                    true)
+                    .setRoleData(org.agmas.noellesroles.role_data.neutral.LeadActorRoleData::new))
+            .setNeutrals(true)
+            .setCanSeeCoin(true)
+            .setCanUseInstinctAndNightVision(true)
+            .setCanBeRandomedByOtherRoles(false)
+            .setDefaultMax(0)
+            .setAddedVersion("4.5")
+            .setCustomMoodFlag("noellesroles:hud/mood_lead_actor");
+
     public static void init() {
         BounsRoles.init();
         org.agmas.noellesroles.game.christmas.role.SantaRole.register();
         org.agmas.noellesroles.game.christmas.role.GoblinRole.register();
         org.agmas.noellesroles.game.christmas.role.ReindeerRole.register();
         org.agmas.noellesroles.game.roles.neutral.eagle.EagleRole.register();
+        org.agmas.noellesroles.game.roles.neutral.agent47.Agent47Role.register();
         org.agmas.noellesroles.game.roles.neutral.investor.InvestorRole.register();
         INVESTOR.addTwoWayOpposingRole(LENDER);
         org.agmas.noellesroles.game.roles.neutral.roulette_devil.RouletteDevilRole.register();
@@ -4275,10 +4394,18 @@ public class ModRoles {
         ModRoles.POOLER.addTwoWayOpposingRole(ModRoles.WATER_GHOST);
         ModRoles.POOLER.addTwoWayOpposingRole(ModRoles.THE_FOOL);
 
-        // 对立双刃与鹈鹕、教父、阿蒙互斥生成
+        // 对立双刃与阴谋家、独裁者、鹈鹕、教父、阿蒙互斥生成
+        ModRoles.RIVAL_BLADES.addTwoWayOpposingRole(ModRoles.CONSPIRATOR);
+        ModRoles.RIVAL_BLADES.addTwoWayOpposingRole(ModRoles.DICTATOR);
         ModRoles.RIVAL_BLADES.addTwoWayOpposingRole(ModRoles.PELICAN);
         ModRoles.RIVAL_BLADES.addTwoWayOpposingRole(ModRoles.GODFATHER);
         ModRoles.RIVAL_BLADES.addTwoWayOpposingRole(ModRoles.AMON);
+
+        // 迷航者与船长单向互斥（移除自然生成的船长）且绑定生成一个船长
+        ModRoles.NAVIGATOR.addOpposingRole(ModRoles.CONDUCTOR);
+        ModRoles.NAVIGATOR.addOccupationRole(ModRoles.CONDUCTOR);
+
+        // 粉笔大师不与其他职业互斥生成：可以与画家、记者、作家、厨师等同时出现在一局。
 
         RoleSkill.register(ModRoles.THE_FOOL, FoolRoleData::useSkill);
 
@@ -4442,6 +4569,8 @@ public class ModRoles {
         DREAM.setAddedVersion("4.3");
         EMBALMER.setAddedVersion("4.3");
         SKINCRAWLER.setAddedVersion("4.3");
+        SCATTERER.setAddedVersion("4.5");
         PHANTOM_MUSICIAN.setAddedVersion("4.3");
+        CHALK_MASTER.setAddedVersion("4.5");
     }
 }

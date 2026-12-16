@@ -49,6 +49,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import org.agmas.harpymodloader.config.HarpyModLoaderConfig;
+import org.agmas.harpymodloader.modded_murder.ModdedWeights;
 import org.agmas.harpymodloader.modded_murder.ForceTeamInfo;
 import org.agmas.harpymodloader.modded_murder.PlayerRoleWeightManager;
 import org.agmas.harpymodloader.Harpymodloader;
@@ -61,7 +63,6 @@ import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -92,6 +93,8 @@ public final class BackpackManager {
             new CustomCardRolePool.DailyRefresh(System.currentTimeMillis());
     private static boolean pendingRestored;
     private static final long CATALOG_SYNC_INTERVAL_MS = 60_000L;
+    private static long nextDailyPoolSyncAt;
+    private static String lastDailyPoolFingerprint = "";
     private static volatile long nextCatalogSyncAt = 0L;
     private static volatile String lastPublishedCatalogFingerprint = "";
     private static final Map<UUID, Entry> ENTRIES = new ConcurrentHashMap<>();
@@ -118,6 +121,8 @@ public final class BackpackManager {
             ENTRIES.clear();
             pendingRestored = false;
             nextSyncAt = 0;
+            nextDailyPoolSyncAt = 0;
+            lastDailyPoolFingerprint = "";
             ROUND_RESERVATIONS.clear();
             clearRoleChoiceReservations();
             FactionCardForcing.clearAll();
@@ -141,7 +146,10 @@ public final class BackpackManager {
                 ServerPlayer player = world.getServer().getPlayerList().getPlayer(id);
                 SRERole actualRole = player != null && player.serverLevel() == world ? game.getRole(player) : null;
                 var result = request.getValue().settleIfCurrent(entry.state,
-                        actualRole == null ? null : actualRole.identifier().toString(),
+                        actualRole == null || (!request.getValue().customRole().isBlank()
+                                && (!isSelectableForCustomCard(actualRole)
+                                    || !FactionCardForcing.hasLegalRoleRelations(actualRole, game.getRoles().values())))
+                                ? null : actualRole.identifier().toString(),
                         actualRole == null ? -1 : PlayerRoleWeightManager.getRoleType(actualRole));
                 if (result == CardSettlement.Result.NONE) continue;
                 markDirty(player, entry);
@@ -440,12 +448,7 @@ public final class BackpackManager {
      * 使用自定义卡并指定一个<b>具体职业</b>：目标必须落在该玩家今日的个人 30 职业池里。
      *
      * <p>
-     * 与按阵营强制的老路径的区别：<b>不</b>写 {@code ForcePlayerTeam}，只登记「本局想要这个职业」，
-     * 由职业池建池与分配阶段给出定向加成；职业能不能真的进池仍受地图禁用 / 职业启用 /
-     * 数量上限约束，分不到就按 {@link FactionCardForcing} 的统一规则退卡。
-     *
-     * <p>
-     * 这就是「类似 forceRole 但只是概率很高」的落点：不做硬性指定，靠权重把结果推到大概率。
+     * 不写管理员强制表；只优先分配本局合法的职业实例，分不到则退卡。
      */
     public static ActivateResult activateCardForRole(ServerPlayer player, FactionCardType consumed,
             ResourceLocation roleId) {
@@ -457,7 +460,7 @@ public final class BackpackManager {
             return ActivateResult.INVALID;
         }
         SRERole role = roleId == null ? null : TMMRoles.getRole(roleId);
-        if (role == null || !dailyRolePool(player).contains(role.identifier().toString())) {
+        if (!isSelectableForCustomCard(role) || !dailyRolePool(player).contains(role.identifier().toString())) {
             resendDailyPool(player);
             return ActivateResult.ROLE_NOT_IN_DAILY_POOL;
         }
@@ -502,44 +505,22 @@ public final class BackpackManager {
         return CustomCardRolePool.build(uuid, day, selectableRoleIds(), SREConfig.instance().customCardDailyRoleCount);
     }
 
-    /** 可以作为「指定角色卡」目标的职业 ID：结构不变（注册表规模不变时），可缓存。 */
-    private static final Set<String> STRUCTURAL_ROLE_CACHE = ConcurrentHashMap.newKeySet();
-    private static volatile int structuralRoleRegistrySize = -1;
-
-    /**
-     * 当前可选职业 ID。
-     *
-     * <p>
-     * 分两层：<b>结构性过滤</b>（模式专属 / 原版特殊职业）只随注册表变化，结果缓存；
-     * <b>运行期过滤</b>（职业被禁用 / 被职业轮换关掉）每局都可能变，必须现算——
-     * 否则管理员刚关掉的职业还会在当天池子里，玩家选中就必然白退卡。
-     */
+    /** Re-evaluate the live configuration; maxSpawn and enableChance can change without registry changes. */
     private static List<String> selectableRoleIds() {
-        if (structuralRoleRegistrySize != TMMRoles.ROLES.size()) {
-            Set<String> ids = new HashSet<>();
-            for (SRERole role : TMMRoles.ROLES.values()) {
-                if (isStructurallySelectable(role)) {
-                    ids.add(role.identifier().toString());
-                }
-            }
-            STRUCTURAL_ROLE_CACHE.clear();
-            STRUCTURAL_ROLE_CACHE.addAll(ids);
-            structuralRoleRegistrySize = TMMRoles.ROLES.size();
-        }
-        List<String> ids = new ArrayList<>(STRUCTURAL_ROLE_CACHE.size());
-        for (String id : STRUCTURAL_ROLE_CACHE) {
-            ResourceLocation roleId = ResourceLocation.tryParse(id);
-            SRERole role = roleId == null ? null : TMMRoles.getRole(roleId);
-            if (role != null && !SREDisableManager.isRoleDisabled(role)) {
-                ids.add(id);
-            }
+        List<String> ids = new ArrayList<>();
+        for (SRERole role : TMMRoles.ROLES.values()) {
+            if (isSelectableForCustomCard(role)) ids.add(role.identifier().toString());
         }
         return ids;
     }
 
     /** 单个职业能不能被自定义卡选中：非模式专属、非原版特殊职业、且当前没被禁用 / 关掉。 */
     public static boolean isSelectableForCustomCard(SRERole role) {
-        return isStructurallySelectable(role) && !SREDisableManager.isRoleDisabled(role);
+        return isStructurallySelectable(role) && !SREDisableManager.isRoleDisabled(role)
+                && (!HarpyModLoaderConfig.HANDLER.instance().useCustomRoleWeights
+                    || ModdedWeights.getRoleWeight(role) > 0)
+                && Harpymodloader.getOccupationRoles(role).stream()
+                    .noneMatch(SREDisableManager::isRoleDisabled);
     }
 
     /** A card can bypass a failed chance roll, but cannot bypass the round's player limits. */
@@ -572,6 +553,37 @@ public final class BackpackManager {
             return false;
         }
         if (role.defaultEnableChance == 0 || (role.spawnInfo != null && role.spawnInfo.enableChance == 0)) {
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * 「志愿海选」一阶段的可选职业判定。
+     *
+     * <p><b>与 {@link #isStructurallySelectable} 的唯一差别</b>：不排除「自然刷新上限为 0」的职业。
+     *
+     * <p>{@code setDefaultMax(0)} / {@code setDefaultEnableChance(0)} 表示的是
+     * <b>自然刷新</b>的上限（这类职业平时只能随主职业一起出现，例如飞行员、诡客、摘星者），
+     * 而不是「不可被玩家选中」。海选是玩家主动点选，候选池应当收录<b>全部职业</b>，
+     * 否则这些职业在这一阶段根本搜不到、也志愿不了。
+     *
+     * <p>其它模式职业、原版特殊职业、亡命徒与命令方块事件职业仍然排除（它们本来就不是职业池的一员）。
+     *
+     * @param role 职业
+     * @return 是否可以出现在海选候选池里
+     */
+    public static boolean isDraftSelectable(SRERole role) {
+        if (role == null || role.isOtherModeRole()) {
+            return false;
+        }
+        if (Harpymodloader.VANNILA_ROLES.contains(role) || Harpymodloader.SPECIAL_ROLES.contains(role)) {
+            return false;
+        }
+        if (role instanceof LooseEndRole || VariantLooseEndRole.isVariant(role)) {
+            return false;
+        }
+        if (role.isEventNeutral() || role.hasRoundEvent()) {
             return false;
         }
         return true;
@@ -1158,8 +1170,16 @@ public final class BackpackManager {
 
     private static void tick(MinecraftServer server) {
         long now = System.currentTimeMillis();
-        if (DAILY_REFRESH.due(now)) {
-            server.getPlayerList().getPlayers().forEach(BackpackManager::resendDailyPool);
+        if (DAILY_REFRESH.due(now) || now >= nextDailyPoolSyncAt) {
+            nextDailyPoolSyncAt = now + 5_000L;
+            List<String> enabled = selectableRoleIds();
+            enabled.sort(Comparator.naturalOrder());
+            String fingerprint = CustomCardRolePool.dayIndex(now) + "|"
+                    + SREConfig.instance().customCardDailyRoleCount + "|" + String.join(",", enabled);
+            if (!fingerprint.equals(lastDailyPoolFingerprint)) {
+                lastDailyPoolFingerprint = fingerprint;
+                server.getPlayerList().getPlayers().forEach(BackpackManager::resendDailyPool);
+            }
         }
         if (now < nextSyncAt) return;
         nextSyncAt = now + 1_000L;

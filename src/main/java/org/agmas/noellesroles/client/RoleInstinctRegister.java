@@ -38,6 +38,7 @@ import org.agmas.noellesroles.role_data.killer.WraithAssassinRoleData;
 import org.agmas.noellesroles.role_data.killer.InsaneKillerRoleData;
 import org.agmas.noellesroles.role_data.killer.ManipulatorRoleData;
 import org.agmas.noellesroles.role_data.neutral.AdmirerRoleData;
+import org.agmas.noellesroles.role_data.neutral.Agent47RoleData;
 import org.agmas.noellesroles.role_data.neutral.AmonRoleData;
 import org.agmas.noellesroles.role_data.neutral.CandleBearerRoleData;
 import org.agmas.noellesroles.role_data.neutral.DaywalkerRoleData;
@@ -364,6 +365,21 @@ public class RoleInstinctRegister {
                     return TrueFalseAndCustomResult.pass();
                 });
 
+        // 代号47：开启本能透视后，仅透视明确目标，其余实体全部隐藏
+        RoleInstinctEvents.OBSERVER_HIGHLIGHT_EVENT.register(ModRoles.AGENT47_ID,
+                (client, viewer, target, isInstinctEnabled) -> {
+                    if (!isInstinctEnabled || !GameUtils.isPlayerAliveAndSurvival(viewer)) {
+                        return TrueFalseAndCustomResult.pass();
+                    }
+                    if (target instanceof Player targetPlayer && GameUtils.isPlayerAliveAndSurvival(targetPlayer)) {
+                        var data = RoleData.getNullable(Agent47RoleData.class, viewer);
+                        if (data != null && data.isExplicitTarget(targetPlayer.getUUID())) {
+                            return TrueFalseAndCustomResult.custom(org.agmas.noellesroles.game.roles.neutral.agent47.Agent47Role.THEME_COLOR);
+                        }
+                    }
+                    return TrueFalseAndCustomResult.disallow();
+                });
+
         // 阿蒙：开启直觉后透视所有被时之虫标记的宿主（潜伏中与已成熟）
         RoleInstinctEvents.OBSERVER_HIGHLIGHT_EVENT.register(ModRoles.AMON_ID,
                 (client, viewer, target, isInstinctEnabled) -> {
@@ -653,6 +669,32 @@ public class RoleInstinctRegister {
                     return TrueFalseAndCustomResult.pass();
                 });
 
+        // 导演：本能仅透视「主演」
+        RoleInstinctEvents.OBSERVER_HIGHLIGHT_EVENT.register(ModRoles.DIRECTOR_ID,
+                (client, viewer, target, isInstinctEnabled) -> {
+                    if (!isInstinctEnabled)
+                        return TrueFalseAndCustomResult.pass();
+                    if (target instanceof Player targetPlayer && SREClient.gameComponent != null
+                            && SREClient.gameComponent.isRole(targetPlayer, ModRoles.LEAD_ACTOR)) {
+                        return TrueFalseAndCustomResult.custom(ModRoles.LEAD_ACTOR.color());
+                    }
+                    return TrueFalseAndCustomResult.disallow();
+                });
+
+        // 主演：本能仅透视 20 格内所有其他玩家，颜色统一为主演自身颜色
+        RoleInstinctEvents.OBSERVER_HIGHLIGHT_EVENT.register(ModRoles.LEAD_ACTOR_ID,
+                (client, viewer, target, isInstinctEnabled) -> {
+                    if (!isInstinctEnabled)
+                        return TrueFalseAndCustomResult.pass();
+                    if (target instanceof Player targetPlayer) {
+                        if (targetPlayer == viewer || targetPlayer.distanceToSqr(viewer) > 20.0D * 20.0D) {
+                            return TrueFalseAndCustomResult.disallow();
+                        }
+                        return TrueFalseAndCustomResult.custom(ModRoles.LEAD_ACTOR.color());
+                    }
+                    return TrueFalseAndCustomResult.disallow();
+                });
+
         // // 小丑/亡命徒系列
         // RoleInstinctEvents.OBSERVER_HIGHLIGHT_EVENT.register(ModRoles.JESTER_ID,
         // (client, viewer, target, isInstinctEnabled) -> {
@@ -809,6 +851,15 @@ public class RoleInstinctRegister {
                     // 未触发黑警时刻：看所有人为黑警颜色（浅黑）
                     return TrueFalseAndCustomResult.custom(LicensedVillainRoleData.LICENSED_VILLAIN_COLOR);
                 });
+
+        // 保安：随身摄像头在保安眼中始终高亮（青色）
+        RoleInstinctEvents.OBSERVER_HIGHLIGHT_EVENT.register(ModRoles.GUARD_ID,
+                (client, viewer, target, isInstinctEnabled) -> {
+                    if (target instanceof org.agmas.noellesroles.content.entity.PortableCameraEntity) {
+                        return TrueFalseAndCustomResult.custom(0x00E5FF);
+                    }
+                    return TrueFalseAndCustomResult.pass();
+                });
     }
 
     /**
@@ -871,7 +922,15 @@ public class RoleInstinctRegister {
     /** 玩家是否属于任意教父的家族成员（读取 familyMembers，含被教父招募的领袖等非 mafia 职业） */
     private static boolean isInAnyGodfatherFamily(Player target) {
         Minecraft client = Minecraft.getInstance();
-        if (client.level == null) {
+        if (client.level == null || SREClient.gameComponent == null) {
+            return false;
+        }
+        // 已被改职成非家族职业（如被命令方块异常改写）的玩家，即使 UUID 还残留在
+        // familyMembers 中，也不再算家族成员，家族透视不应继续显示其为队友。
+        var targetRole = SREClient.gameComponent.getRole(target);
+        boolean familyRole = targetRole != null && (targetRole.isMafiaTeam()
+                || targetRole.identifier().equals(ModRoles.LEADER.identifier()));
+        if (!familyRole) {
             return false;
         }
         for (Player p : client.level.players()) {
@@ -1183,6 +1242,14 @@ public class RoleInstinctRegister {
                 if (SREClient.modifierComponent.isModifier(targetPlayer, SpecialGameModeModifiers.TNT_TAGGED))
                     return TrueFalseAndCustomResult.custom(SpecialGameModeModifiers.TNT_TAGGED.color());
                 return TrueFalseAndCustomResult.custom(TMMRoles.CIVILIAN.color());
+            }
+            if (SREClient.gameComponent.gameMode.identifier.equals(SREGameModes.WHEELCHAIR_WAR_MODE_ID)) {
+                if (targetPlayer == self || targetPlayer.isSpectator()) {
+                    return TrueFalseAndCustomResult.disallow();
+                }
+                boolean teammate = io.wifi.starrailexpress.game.modes.funny.wheelchair_war.client.WheelchairWarClientState
+                        .isTeammate(self.getUUID(), targetPlayer.getUUID());
+                return TrueFalseAndCustomResult.custom(teammate ? 0x3B82F6 : 0xEF4444);
             }
             return TrueFalseAndCustomResult.pass();
         });

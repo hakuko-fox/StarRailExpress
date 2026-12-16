@@ -49,7 +49,7 @@ public class CustomItemManageScreen extends CustomContentManageScreen<CustomItem
     @Override
     protected List<CustomItemData> rows() {
         if (cached == null) {
-            config = CustomItemConfig.loadPreferWorldPath(minecraft == null ? null : minecraft.getSingleplayerServer());
+            config = CustomItemScreen.editorConfig(minecraft == null ? null : minecraft.getSingleplayerServer());
             cached = config.items;
         }
         return cached;
@@ -62,7 +62,8 @@ public class CustomItemManageScreen extends CustomContentManageScreen<CustomItem
 
     @Override
     protected String rowName(CustomItemData row) {
-        return row.displayName;
+        // 优先使用翻译键（sre.custom_item.name.<id>），没有则回退到配置里玩家填的名字。
+        return io.wifi.utils.SreI18n.trOrDefault("sre.custom_item.name." + row.id, row.displayName);
     }
 
     @Override
@@ -90,6 +91,10 @@ public class CustomItemManageScreen extends CustomContentManageScreen<CustomItem
     protected void saveConfig(MinecraftServer server) {
         if (config != null) {
             config.savePreferWorldPath(server);
+            if (server == null && minecraft != null && minecraft.getConnection() != null) {
+                io.wifi.starrailexpress.client.network.ContentSyncClient.submitSave(
+                        io.wifi.starrailexpress.synccontent.ContentChannel.CUSTOM_ITEM, config.toJson(), null);
+            }
         }
     }
 

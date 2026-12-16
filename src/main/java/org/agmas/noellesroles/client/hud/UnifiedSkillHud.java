@@ -27,9 +27,11 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.player.Player;
 
 import org.agmas.noellesroles.client.NoellesrolesClient;
 import org.agmas.noellesroles.client.event.CommonHudRenderCallback;
+import pro.fazeclan.river.stupid_express.client.modifier.split_personality.SplitPersonalityControlClient;
 
 import java.util.List;
 
@@ -78,10 +80,11 @@ public final class UnifiedSkillHud {
         var role = SREClient.getCachedPlayerRole();
         int skillCount = 0;
         boolean hasPassives = false;
-        if (client.player != null && role != null) {
+        Player body = SplitPersonalityControlClient.resolveBodyPlayer(client.player);
+        if (body != null && role != null) {
             skillCount = (int) RoleSkill.getDefinitions(role).stream()
                     .filter(RoleSkill.Definition::showOnHud)
-                    .filter(skill -> skill.isVisible(client.player))
+                    .filter(skill -> skill.isVisible(body))
                     .count();
             hasPassives = !RolePassive.getDefinitions(role).isEmpty();
         }
@@ -120,18 +123,19 @@ public final class UnifiedSkillHud {
                 return;
             }
 
+            Player body = SplitPersonalityControlClient.resolveBodyPlayer(client.player);
             List<RoleSkill.Definition> visible = skills.stream()
                     .filter(RoleSkill.Definition::showOnHud)
-                    .filter(skill -> skill.isVisible(client.player))
+                    .filter(skill -> skill.isVisible(body))
                     .toList();
             if (visible.isEmpty() && passives.isEmpty()) {
                 return;
             }
 
-            var ability = SREAbilityPlayerComponent.KEY.get(client.player);
+            var ability = SREAbilityPlayerComponent.KEY.get(body);
             ability.ensureSkills(skills);
 
-            List<RoleSkill.Definition> selectable = RoleSkill.getSelectableDefinitions(role, client.player);
+            List<RoleSkill.Definition> selectable = RoleSkill.getSelectableDefinitions(role, body);
             boolean multiSelectable = selectable.size() > 1;
             RoleSkill.Definition selectedDef = selectable.isEmpty() ? null
                     : selectable.get(Mth.clamp(ability.getSelectedSkill(), 0, selectable.size() - 1));

@@ -36,9 +36,24 @@ public abstract class MobEffectKeyMixin {
 
     @Unique
     private boolean shouldSuppressKey() {
+        final var instance = Minecraft.getInstance();
+        if (instance != null && instance.player != null
+                && org.agmas.noellesroles.client.dream.TrueDreamClient.isImmersed()) {
+            final var options = instance.options;
+            if (this.same(options.keyDrop)
+                    || this.same(options.keySwapOffhand) || this.same(options.keyPickItem)
+                    || this.same(options.keyInventory) || this.same(options.keyTogglePerspective)
+                    || this.same(NoellesrolesClient.abilityBind)) {
+                return true;
+            }
+            for (KeyMapping hotbar : options.keyHotbarSlots) {
+                if (this.same(hotbar)) {
+                    return true;
+                }
+            }
+        }
         if (SRE.isLobby)
             return false;
-        final var instance = Minecraft.getInstance();
         if (instance == null)
             return false;
         final LocalPlayer player = instance.player;
@@ -55,6 +70,11 @@ public abstract class MobEffectKeyMixin {
                 && org.agmas.noellesroles.game.fake_steve.FakeSteveDirector.isReplaced(player)) {
             return false;
         }
+        if (org.agmas.noellesroles.game.modes.breach.client.SmokeAim.active()
+                && (this.same(options.keyUp) || this.same(options.keyDown) || this.same(options.keyLeft)
+                || this.same(options.keyRight) || this.same(options.keySprint) || this.same(options.keyJump)
+                || this.same(options.keyShift) || this.same(options.keyAttack) || this.same(options.keyUse)
+                || this.same(options.keyTogglePerspective))) return true;
         if (MirrorReunionSceneManager.INSTANCE.blocksPlayerControl()
                 || org.agmas.noellesroles.client.CommandBlockFinaleClient.blocksPlayerControl()) {
             if (this.same(options.keyJump) || this.same(options.keyLeft) || this.same(options.keyRight)
@@ -131,6 +151,16 @@ public abstract class MobEffectKeyMixin {
 
     @ModifyReturnValue(method = "consumeClick", at = @At("RETURN"))
     private boolean noe$restrainWasPressedKeys(boolean original) {
+        // USED_BANED 会先吞掉点击；只交给梦境，不向其他物品或技能放行。
+        if (original && org.agmas.noellesroles.client.dream.TrueDreamClient.isImmersed()) {
+            Minecraft mc = Minecraft.getInstance();
+            if ((Object) this == mc.options.keyUse || (Object) this == mc.options.keyAttack) {
+                if (mc.screen == null) {
+                    org.agmas.noellesroles.client.dream.TrueDreamClient.onLocalInteract((Object) this == mc.options.keyUse);
+                }
+                return false;
+            }
+        }
         return original && !this.shouldSuppressKey();
     }
 

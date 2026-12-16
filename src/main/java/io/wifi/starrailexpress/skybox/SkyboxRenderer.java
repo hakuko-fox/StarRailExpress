@@ -11,13 +11,19 @@ import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.blaze3d.vertex.VertexSorting;
 
+import io.wifi.starrailexpress.SREClientConfig;
 import io.wifi.starrailexpress.api.AreasSettings;
+import io.wifi.starrailexpress.cca.AreasWorldComponent;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import io.wifi.starrailexpress.client.SREClient;
+import io.wifi.starrailexpress.jiangnan.client.JiangnanRenderArea;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.ShaderInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.material.FogType;
 
 /**
  * 地图天空盒渲染器。
@@ -37,33 +43,19 @@ public final class SkyboxRenderer {
     /** 「已开始」的滞回标记，避免 gameStatus 抖动导致天空盒闪烁。 */
     private static boolean startedLatch = false;
 
+    /** 与原版天空一致，按当前镜头实体判断，不受直觉夜视影响。 */
+    public static boolean isSkyBlockedByEffects(Camera camera) {
+        return camera.getEntity() instanceof LivingEntity entity
+                && (entity.hasEffect(MobEffects.BLINDNESS) || entity.hasEffect(MobEffects.DARKNESS));
+    }
+
     private SkyboxRenderer() {
     }
 
-    /**
-     * 当前是否应当绘制天空盒。
-     *
-     * <p>三个条件都要满足：
-     * <ol>
-     * <li>游戏已经开始（{@code gameStatus} 不是「未开始」）；</li>
-     * <li>地图配置里启用了天空盒；</li>
-     * <li>对应 Shader 已经就绪：Iris 光影包开启时自定义 Shader 不可用，
-     * 此时按「没有天空盒」处理，避免出现半黑的天空。</li>
-     * </ol>
-     */
+    /** 当前镜头是否有可由原版管线绘制的自定义天空盒。 */
     public static boolean isActive() {
-        var game = SREClient.gameComponent;
-        var comp = SREClient.areaComponent;
-        AreasSettings settings = comp == null ? null : comp.areasSettings;
-        SkyboxType type = settings == null ? null : settings.skyboxType;
-        boolean enabled = settings != null && settings.skyboxEnabled;
-        var status = game == null ? null : game.getGameStatus();
-        boolean started = isGameStarted();
-        boolean shaderReady = SkyboxShaders.getSkyboxShader() != null;
-        if (!enabled || !started || type == null || type == SkyboxType.NONE) {
-            return false;
-        }
-        return shaderReady;
+        Minecraft mc = Minecraft.getInstance();
+        return currentType(mc, mc.gameRenderer.getMainCamera()) != null && SkyboxShaders.getSkyboxShader() != null;
     }
 
     /**
@@ -71,10 +63,8 @@ public final class SkyboxRenderer {
      */
     @Nullable
     public static SkyboxType currentActiveTypeIgnoringIris() {
-        if (!isGameStarted()) {
-            return null;
-        }
-        return currentType();
+        Minecraft mc = Minecraft.getInstance();
+        return currentType(mc, mc.gameRenderer.getMainCamera());
     }
 
     /**
@@ -114,7 +104,8 @@ public final class SkyboxRenderer {
      * @return true 表示天空盒已接管天空，调用方应当取消原版天空渲染
      */
     public static boolean render(Matrix4f modelView, Matrix4f projection, Camera camera, float partialTick) {
-        SkyboxType type = currentType();
+        Minecraft mc = Minecraft.getInstance();
+        SkyboxType type = currentType(mc, camera);
         if (type == null) {
             return false;
         }
@@ -123,7 +114,6 @@ public final class SkyboxRenderer {
             return false;
         }
 
-        Minecraft mc = Minecraft.getInstance();
         ClientLevel level = mc.level;
         // 球面必须整个落在远裁剪面之内，否则会被裁掉；留 10% 余量。
         float far = mc.gameRenderer.getDepthFar();
@@ -132,10 +122,7 @@ public final class SkyboxRenderer {
         RenderSystem.getModelViewStack().pushMatrix();
         // 只取视图矩阵的旋转部分（去掉平移），顶点改用「相对摄像机」的坐标：
         // 顶点数值只有几十，float 精度绰绰有余，不会因世界坐标过大而抖动。
-        Matrix4f rotOnly = new Matrix4f(modelView);
-        rotOnly.m03(0.0F);
-        rotOnly.m13(0.0F);
-        rotOnly.m23(0.0F);
+        Matrix4f rotOnly = new Matrix4f(modelView).setTranslation(0.0F, 0.0F, 0.0F);
         RenderSystem.getModelViewStack().identity().mul(rotOnly);
         RenderSystem.applyModelViewMatrix();
         // 与原版一致：透视投影 + 按到原点距离排序
@@ -172,6 +159,19 @@ public final class SkyboxRenderer {
      * 将 {@link SkyboxType.Style} 的全部程序化天空参数写入给定着色器（原版天空盒与 Iris 兼容天空盒共用）。
      */
     public static void applyStyleUniforms(ShaderInstance shader, SkyboxType.Style style, float time, float intensity) {
+        float daylight = 0.0F;
+        float sunset = 0.0F;
+        if (style.mode() == 6.0F) {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.level != null) {
+                float tick = mc.getTimer().getGameTimeDeltaPartialTick(true);
+                daylight = (float) Math.max(0, Math.cos(mc.level.getSunAngle(tick)));
+                sunset = Math.max(0.0F, 1.0F - Math.abs((mc.level.getDayTime() % 24000L + tick) - 12000) / 1700);
+                sunset = sunset * sunset * (3 - 2 * sunset);
+                // 飞鸟的所有周期均整除一小时；先取模再插值，避免长时间运行后丢失精度。
+                time = (mc.level.getGameTime() % 72_000L + tick) / 20.0F;
+            }
+        }
         shader.safeGetUniform("Time").set(time);
         shader.safeGetUniform("Intensity").set(intensity);
         shader.safeGetUniform("SreVoidA")
@@ -193,17 +193,18 @@ public final class SkyboxRenderer {
         shader.safeGetUniform("SreParams1")
                 .set(style.starScale(), style.starDens(), style.starBright(), style.haloStr());
         shader.safeGetUniform("SreMeteorStr").set(style.meteorStr());
-        // 渲染模式：0 = 深空银河，1 = 云隙光，2 = 黑洞，3 = 东方快车夜雪，4 = 太极
-        shader.safeGetUniform("SreMode").set(style.mode(), 0.0F, 0.0F, 0.0F);
-        if (style.mode() > 1.5F) {
+        // 渲染模式：0 = 深空银河，1 = 云隙光，2 = 黑洞，3 = 东方快车夜雪，4 = 太极，5 = 江南水墨山水，6 = 青溪红日
+        shader.safeGetUniform("SreMode").set(style.mode(), daylight, sunset, 0.0F);
+        if (style.mode() > 4.5F) {
+            shader.safeGetUniform("SreParams2").set(style.taiji(), style.haloStr(), style.bandWidth(), style.meteorStr());
+        } else if (style.mode() > 1.5F) {
             // 黑洞及其之后的模式额外参数：SreParams2 = (-, -, 引力透镜/图案强度, 光子环强度)
             shader.safeGetUniform("SreParams2").set(0.0F, 0.0F, style.taiji(), style.meteorStr());
         } else {
             shader.safeGetUniform("SreParams2").set(0.0F, 0.0F, 0.0F, 0.0F);
         }
-        // 太极图案：只在 mode = 4 时启用，其值是缩放（0.5~3 之间比较合适）。
-        // 不能用「taiji > 0」当开关 —— 黑洞 / 东方快车模式会复用这个数值做别的用途。
-        if (style.mode() > 3.5F) {
+        // 太极图案：只在 mode = 4 时启用，避免 mode >= 5 的扩展模式误触太极分支。
+        if (style.mode() > 3.5F && style.mode() < 4.5F) {
             shader.safeGetUniform("SreTaiji").set(1.0F, style.taiji(), 0.0F, 0.0F);
         } else {
             shader.safeGetUniform("SreTaiji").set(0.0F, 1.6F, 0.0F, 0.0F);
@@ -216,17 +217,30 @@ public final class SkyboxRenderer {
      * @return null 表示未启用天空盒（或类型为空），此时应保留原版天空
      */
     @Nullable
-    private static SkyboxType currentType() {
-        var comp = SREClient.areaComponent;
-        if (comp == null || comp.areasSettings == null) {
+    private static SkyboxType currentType(Minecraft mc, Camera camera) {
+        if (mc.level == null) {
             return null;
         }
-        AreasSettings settings = comp.areasSettings;
-        if (!settings.skyboxEnabled) {
+        var areas = AreasWorldComponent.KEY.get(mc.level);
+        AreasSettings settings = areas.areasSettings;
+        // 即使此帧没有可用天空盒，也维护既有开局滞回状态。
+        boolean started = isGameStarted();
+        // 客户端总开关：关闭后即使地图配置了特殊天空盒，也只画原版天空。
+        if (!SREClientConfig.instance().enableMapSkybox || settings == null || !settings.skyboxEnabled
+                || settings.skyboxType == null) {
             return null;
         }
         SkyboxType type = settings.skyboxType;
-        return type == null || type == SkyboxType.NONE ? null : type;
+        if (type == SkyboxType.QINGXI_RED_SUN) {
+            // 地图配置生效时即可预览，不依赖江南生成地图的 ID 或玩家药水。
+            return camera.getFluidInCamera() == FogType.NONE ? type : null;
+        }
+        if (type == SkyboxType.JIANGNAN_SHANSHUI) {
+            // 江南远山在等待开局时也绘制，水墨天空必须与它使用同一空间范围。
+            return camera.getFluidInCamera() == FogType.NONE
+                    && JiangnanRenderArea.activeAreas(mc.level, camera) != null ? type : null;
+        }
+        return started && type != SkyboxType.NONE ? type : null;
     }
 
     /**

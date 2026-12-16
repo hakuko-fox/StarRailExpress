@@ -14,6 +14,7 @@
  */
 
 package io.wifi.starrailexpress.content.item;
+import io.wifi.utils.SreI18n;
 
 import io.wifi.starrailexpress.SRE;
 import io.wifi.starrailexpress.content.block.ZiplineBlock;
@@ -30,6 +31,8 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
+import io.wifi.starrailexpress.jiangnan.block.BoatRouteBlockEntity;
+import java.util.UUID;
 import net.minecraft.world.level.block.entity.BlockEntity;
 
 public class BindingToolItem extends Item {
@@ -41,6 +44,9 @@ public class BindingToolItem extends Item {
     private BlockPos lastLaserCenterPos = null;
     /** 列车出发点/终点绑定时上一次选中的端点。 */
     private BlockPos lastTrainEndpointPos = null;
+    /** 每个玩家正在绑定的航线起点（按玩家隔离，避免多人同时绑定互相干扰）。 */
+    private static final java.util.Map<UUID, BlockPos> BOAT_ROUTE_ANCHORS = new java.util.HashMap<>();
+
 
     public BindingToolItem(Properties settings) {
         super(settings);
@@ -306,6 +312,86 @@ public class BindingToolItem extends Item {
         return InteractionResult.SUCCESS;
     }
 
+    /**
+     * 乌篷船航线绑定（绑定工具的 {@code useOn} 与航线方块自身交互共用的唯一入口）。
+     *
+     * <p>
+     * 蹲下右键第一个航线方块设为起点；之后普通右键其它航线方块依次串出航点；
+     * 再次蹲下右键某个航线方块即为终点（同时也是最后一个航点）。
+     * 整条航线写进起点方块的方块实体，且以<b>相对起点的偏移</b>保存，
+     * 因此地图从复制模板区偏移到粘贴区、或换地图包原点后航线依然对齐。
+     * 蹲下右键起点自身可以取消正在进行的绑定。
+     * </p>
+     */
+    public static InteractionResult bindBoatRoute(Level level, BlockPos pos, Player player) {
+        if (level.isClientSide || player == null) {
+            return InteractionResult.PASS;
+        }
+        if (!(level.getBlockEntity(pos) instanceof BoatRouteBlockEntity clicked)) {
+            return InteractionResult.PASS;
+        }
+        UUID playerId = player.getUUID();
+        BlockPos pending = BOAT_ROUTE_ANCHORS.get(playerId);
+
+        if (player.isShiftKeyDown()) {
+            if (pending == null) {
+                clicked.beginRoute();
+                BOAT_ROUTE_ANCHORS.put(playerId, pos.immutable());
+                player.displayClientMessage(Component
+                        .translatable("message.item.starrailexpress.binding_tool.boat_route_started")
+                        .withStyle(ChatFormatting.AQUA), true);
+                return InteractionResult.SUCCESS;
+            }
+            if (pending.equals(pos)) {
+                clicked.clearRoute();
+                BOAT_ROUTE_ANCHORS.remove(playerId);
+                player.displayClientMessage(Component
+                        .translatable("message.item.starrailexpress.binding_tool.boat_route_cancelled")
+                        .withStyle(ChatFormatting.YELLOW), true);
+                return InteractionResult.SUCCESS;
+            }
+            if (!(level.getBlockEntity(pending) instanceof BoatRouteBlockEntity anchor)) {
+                BOAT_ROUTE_ANCHORS.remove(playerId);
+                player.displayClientMessage(Component
+                        .translatable("message.item.starrailexpress.binding_tool.boat_route_anchor_missing")
+                        .withStyle(ChatFormatting.RED), true);
+                return InteractionResult.SUCCESS;
+            }
+            anchor.appendRoutePoint(pos);
+            anchor.finishRoute();
+            BOAT_ROUTE_ANCHORS.remove(playerId);
+            player.displayClientMessage(Component
+                    .translatable("message.item.starrailexpress.binding_tool.boat_route_finished",
+                            anchor.getPath().size())
+                    .withStyle(ChatFormatting.GREEN), true);
+            return InteractionResult.SUCCESS;
+        }
+
+        if (pending == null) {
+            player.displayClientMessage(Component
+                    .translatable("message.item.starrailexpress.binding_tool.boat_route_need_start")
+                    .withStyle(ChatFormatting.RED), true);
+            return InteractionResult.SUCCESS;
+        }
+        if (!(level.getBlockEntity(pending) instanceof BoatRouteBlockEntity anchor)) {
+            BOAT_ROUTE_ANCHORS.remove(playerId);
+            player.displayClientMessage(Component
+                    .translatable("message.item.starrailexpress.binding_tool.boat_route_anchor_missing")
+                    .withStyle(ChatFormatting.RED), true);
+            return InteractionResult.SUCCESS;
+        }
+        if (!anchor.appendRoutePoint(pos)) {
+            player.displayClientMessage(Component
+                    .translatable("message.item.starrailexpress.binding_tool.boat_route_duplicate")
+                    .withStyle(ChatFormatting.YELLOW), true);
+            return InteractionResult.SUCCESS;
+        }
+        player.displayClientMessage(Component
+                .translatable("message.item.starrailexpress.binding_tool.boat_route_point_added",
+                        anchor.getPath().size())
+                .withStyle(ChatFormatting.AQUA), true);
+        return InteractionResult.SUCCESS;
+    }
     public static BlockPos CalcRelativePosition(BlockPos from, BlockPos to) {
         var x1 = from.getX();
         var x2 = to.getX();
@@ -363,6 +449,11 @@ public class BindingToolItem extends Item {
             return handleTrainBind(world, pos, player, false);
         }
 
+        // 乌篷船航线绑定：蹲下右键起点 → 依次右键串航点 → 再次蹲下右键收尾
+        if (clicked instanceof BoatRouteBlockEntity) {
+            return bindBoatRoute(world, pos, player);
+        }
+
         if (!player.isCreative()) {
             return InteractionResult.PASS;
         }
@@ -377,7 +468,7 @@ public class BindingToolItem extends Item {
             // 右键点击摄像头：保存摄像头位置
             lastCameraPos = pos;
             player.displayClientMessage(
-                    Component.literal("已绑定摄像头: X=" + pos.getX() + ", Y=" + pos.getY() + ", Z=" + pos.getZ())
+                    Component.literal(SreI18n.tr("sre.auto.d17ebe83ebbc") + pos.getX() + ", Y=" + pos.getY() + ", Z=" + pos.getZ())
                             .withStyle(ChatFormatting.GREEN),
                     true);
             if (SRE.REPLAY_MANAGER != null) {
@@ -389,18 +480,18 @@ public class BindingToolItem extends Item {
             if (lastCameraPos != null) {
                 SecurityMonitorBlockEntity monitorEntity = (SecurityMonitorBlockEntity) blockEntity;
                 monitorEntity.addCameraPosition(CalcRelativePosition(pos, lastCameraPos));
-                player.displayClientMessage(Component.literal("已将摄像头绑定到监控器").withStyle(ChatFormatting.AQUA), true);
-                player.displayClientMessage(Component.literal("摄像头位置: X=" + lastCameraPos.getX() + ", Y="
+                player.displayClientMessage(Component.literal(SreI18n.tr("sre.auto.5e3b433909c7")).withStyle(ChatFormatting.AQUA), true);
+                player.displayClientMessage(Component.literal(SreI18n.tr("sre.auto.acb6eb2a2c2d") + lastCameraPos.getX() + ", Y="
                         + lastCameraPos.getY() + ", Z=" + lastCameraPos.getZ()).withStyle(ChatFormatting.GRAY), false);
                 player.displayClientMessage(
-                        Component.literal("监控器位置: X=" + pos.getX() + ", Y=" + pos.getY() + ", Z=" + pos.getZ())
+                        Component.literal(SreI18n.tr("sre.auto.6927d293aaa0") + pos.getX() + ", Y=" + pos.getY() + ", Z=" + pos.getZ())
                                 .withStyle(ChatFormatting.GRAY),
                         false);
                 if (SRE.REPLAY_MANAGER != null) {
                     SRE.REPLAY_MANAGER.recordItemUse(player.getUUID(), BuiltInRegistries.ITEM.getKey(this));
                 }
             } else {
-                player.displayClientMessage(Component.literal("请先右键点击一个摄像头").withStyle(ChatFormatting.RED), true);
+                player.displayClientMessage(Component.literal(SreI18n.tr("sre.auto.ccbc17bcd6e2")).withStyle(ChatFormatting.RED), true);
             }
             return InteractionResult.SUCCESS;
         } else if (blockEntity instanceof RemoteRedstoneBlockEntity re) {

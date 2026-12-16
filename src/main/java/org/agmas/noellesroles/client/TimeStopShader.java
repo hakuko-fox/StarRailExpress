@@ -16,13 +16,11 @@
 package org.agmas.noellesroles.client;
 
 import io.wifi.starrailexpress.client.PostProcessor;
-import io.wifi.starrailexpress.client.SREClient;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffectInstance;
 import org.agmas.noellesroles.init.ModEffects;
-import org.agmas.noellesroles.role.ModRoles;
 
 import java.util.function.BooleanSupplier;
 
@@ -87,7 +85,12 @@ public class TimeStopShader {
         Minecraft mc = Minecraft.getInstance();
 
         // 时间停止着色器
-        m_post.addSinglePassEntry("timestop", pass -> processPlayer(mc.player, () -> {
+        m_post.addLazySinglePassEntry("timestop",
+                () -> mc.player != null && (mc.player.hasEffect(ModEffects.TIME_STOP)
+                        || mc.player.hasEffect(ModEffects.TIME_STOP_FILTER)
+                        || timeStopProgress > 0.01f || stopAmount > 0.01f),
+                null,
+                pass -> processPlayer(mc.player, () -> {
             // 真·时停 或 纯视觉的时停滤镜（滞时鬼回溯）任一存在都渲染同款灰白滤镜
             if (!mc.player.hasEffect(ModEffects.TIME_STOP) && !mc.player.hasEffect(ModEffects.TIME_STOP_FILTER))
                 return false;
@@ -185,7 +188,12 @@ public class TimeStopShader {
         }));
 
         // 黑屏监控着色器
-        m_post.addSinglePassEntry("black", pass -> processPlayer(mc.player, () -> {
+        m_post.addLazySinglePassEntry("black",
+                () -> mc.player != null && (mc.player.hasEffect(ModEffects.BLACK_MONITOR)
+                        || MirrorReunionSceneManager.INSTANCE.wantsBlackMonitor()
+                        || blackScreenStrength > 0.01f),
+                null,
+                pass -> processPlayer(mc.player, () -> {
             boolean want = mc.player.hasEffect(ModEffects.BLACK_MONITOR)
                     || MirrorReunionSceneManager.INSTANCE.wantsBlackMonitor();
             if (MirrorReunionSceneManager.INSTANCE.wantsBlackMonitor()) {
@@ -240,17 +248,18 @@ public class TimeStopShader {
             return blackScreenStrength > 0.01f;
         }));
 
-        // 水墨风着色器
-        m_post.addSinglePassEntry("monokuma_ink", pass -> processPlayer(mc.player, () -> {
+        // 黑白滤镜：按药水效果判定，持有该效果的玩家都会看到黑白画面
+        m_post.addLazySinglePassEntry("monokuma_ink",
+                () -> mc.player != null && (mc.player.hasEffect(ModEffects.MONOKUMA_INK_FILTER) || inkStrength > 0.01f),
+                null,
+                pass -> processPlayer(mc.player, () -> {
             if (mc.player == null)
                 return false;
 
             totalTime += 0.016f;
 
-            // 检查是否应该显示水墨效果：狂暴前奏阶段
-            boolean isActive = mc.player.hasEffect(ModEffects.MONOKUMA_FRENZY);
-            if (SREClient.gameComponent == null || !SREClient.gameComponent.isRole(mc.player, ModRoles.MONOKUMA))
-                return false;
+            // 客户端只按效果判定，不判断职业：有没有这个效果决定是否显示黑白滤镜。
+            boolean isActive = mc.player.hasEffect(ModEffects.MONOKUMA_INK_FILTER);
 
             if (isActive) {
                 inkStrength = Math.min(1.0f, inkStrength + INK_FADE_IN_SPEED);
@@ -279,7 +288,12 @@ public class TimeStopShader {
         }));
 
         // 时间回溯恍惚滤镜（滞时鬼回溯时全场触发）
-        m_post.addSinglePassEntry("time_rewind", pass -> processPlayer(mc.player, () -> {
+        m_post.addLazySinglePassEntry("time_rewind",
+                () -> mc.player != null && (TimeRewindClientEffect.isActive()
+                        || mc.player.hasEffect(ModEffects.TIME_REWIND_DAZE)
+                        || rewindStrength > 0.01f),
+                null,
+                pass -> processPlayer(mc.player, () -> {
             if (mc.player == null)
                 return false;
 
@@ -314,7 +328,12 @@ public class TimeStopShader {
         }));
 
         // 怀旧者里世界灰白滤镜（由 NOSTALGIST_BACKWORLD 药水效果驱动的独立着色器）
-        m_post.addSinglePassEntry("nostalgist_gray", pass -> processPlayer(mc.player, () -> {
+        m_post.addLazySinglePassEntry("nostalgist_gray",
+                () -> mc.player != null && (mc.player.hasEffect(ModEffects.NOSTALGIST_BACKWORLD)
+                        || YouluFreeCamClient.isActive()
+                        || nostalgistGray > 0.01f),
+                null,
+                pass -> processPlayer(mc.player, () -> {
             totalTime += 0.016f;
 
             boolean active = mc.player.hasEffect(ModEffects.NOSTALGIST_BACKWORLD) || YouluFreeCamClient.isActive();
@@ -342,17 +361,23 @@ public class TimeStopShader {
         }));
     }
 
-    public void renderPostProcess(float partialTicks) {
+    public boolean renderPostProcess(float partialTicks) {
+        initPostProcessor();
         if (m_post == null)
-            return;
+            return false;
         Minecraft mc = Minecraft.getInstance();
         if (mc.player != null && (mc.player.hasEffect(ModEffects.BLACK_MONITOR)
                 || MirrorReunionSceneManager.INSTANCE.wantsBlackMonitor()
                 || blackScreenStrength > 0.01f)) {
-            m_post.renderAllowCreative(partialTicks);
-            return;
+            return m_post.renderAndReportAllowCreative(partialTicks);
         }
-        m_post.render(partialTicks);
+        return m_post.renderAndReport(partialTicks);
+    }
+
+    public void clearPostProcessor() {
+        if (m_post != null) {
+            m_post.close();
+        }
     }
 
     public void reset() {

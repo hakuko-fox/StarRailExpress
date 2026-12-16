@@ -149,7 +149,9 @@ public record SniperShootPayload(Action action, int targetOrShooterId, @Nullable
                     boolean hitHalicDecoy = hitEntity instanceof org.agmas.noellesroles.content.entity.PuppeteerBodyEntity decoy
                             && decoy.isHalicDecoy() && !decoy.isRemoved() && decoy.playerHurt(player);
                     if (killedUndead || hitHalicDecoy) {
-                        player.getCooldowns().removeCooldown(mainHandStack.getItem());
+                        if (hitHalicDecoy || (hitEntity instanceof UndeadEntity undead && !undead.isLordSummoned())) {
+                            player.getCooldowns().removeCooldown(mainHandStack.getItem());
+                        }
                     } else if (!player.isCreative()) {
                         int cooldown = SREGameWorldComponent.KEY.get(player.level()).isRole(player,
                                 org.agmas.noellesroles.role.ModRoles.HOSHIZORA)
@@ -190,6 +192,10 @@ public record SniperShootPayload(Action action, int targetOrShooterId, @Nullable
                     if (org.agmas.noellesroles.game.command_block.CommandBlockCracks.isCrack(hitEntity)
                             && player.distanceTo(hitEntity) <= 200.0D) {
                         org.agmas.noellesroles.game.command_block.CommandBlockCracks.tryShatterWithWeapon(player, hitEntity);
+                    }
+                    if (hitEntity instanceof net.exmo.sre.npc.entity.SreNpcEntity npc
+                            && npc.canReceiveHits() && npc.distanceTo(player) < 200.0) {
+                        npc.killByWeapon(player, GameConstants.DeathReasons.SNIPER_RIFLE);
                     }
                     if (hitEntity instanceof io.wifi.starrailexpress.traindummy.TrainDummyEntity dummy
                             && dummy.canReceiveHits() && dummy.distanceTo(player) < 200.0) {

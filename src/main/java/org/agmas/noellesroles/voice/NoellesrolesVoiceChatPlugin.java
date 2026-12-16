@@ -17,6 +17,7 @@ package org.agmas.noellesroles.voice;
 
 import de.maxhenkel.voicechat.api.VoicechatApi;
 import de.maxhenkel.voicechat.api.VoicechatConnection;
+import org.agmas.noellesroles.content.effects.DreamLoopManager;
 import de.maxhenkel.voicechat.api.VoicechatPlugin;
 import de.maxhenkel.voicechat.api.VoicechatServerApi;
 import de.maxhenkel.voicechat.api.events.*;
@@ -25,6 +26,7 @@ import io.wifi.starrailexpress.api.data.RoleData;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent.GameStatus;
 import io.wifi.starrailexpress.game.GameUtils;
+import io.wifi.starrailexpress.game.PendingDeathVoiceManager;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import org.agmas.noellesroles.Noellesroles;
@@ -65,7 +67,20 @@ public class NoellesrolesVoiceChatPlugin implements VoicechatPlugin {
     return GameUtils.isPlayerAliveAndSurvivalIgnoreShitSplit(player);
   }
 
+  /** 手工转发语音包时也要走鹈鹕肚子隔离，避免直发路径绕过 shouldBanVoice。 */
+  private static boolean canForwardVoiceTo(Player sender, Player receiver) {
+    return !PelicanManager.shouldCancelVoice(sender.getUUID(), receiver.getUUID());
+  }
+
+  private static boolean inDeathDream(VoicechatConnection connection) {
+    return connection != null && connection.getPlayer() != null && DreamLoopManager.active(connection.getPlayer().getUuid());
+  }
+
   public static boolean shouldBanVoice(VoicechatConnection senderConnection, VoicechatConnection receiverConnection) {
+    if (inDeathDream(senderConnection) || inDeathDream(receiverConnection)) return true;
+    if (senderConnection != null && receiverConnection != null && senderConnection.getPlayer() != null
+        && receiverConnection.getPlayer() != null && org.agmas.noellesroles.game.modes.breach.BreachVoice.blocked(
+            senderConnection.getPlayer().getUuid(), receiverConnection.getPlayer().getUuid())) return true;
     if (senderConnection == null || receiverConnection == null)
       return false;
     if (!(senderConnection.getPlayer().getPlayer() instanceof Player senderPlayer))
@@ -141,6 +156,7 @@ public class NoellesrolesVoiceChatPlugin implements VoicechatPlugin {
       }
     }
 
+    if (org.agmas.noellesroles.game.modes.breach.BreachVoice.member(receiverPlayer.getUUID())) return false;
     var pvc = PlayerVolumeComponent.KEY.get(receiverPlayer);
     if (receiverPlayer.isSpectator() && pvc.vtMode) {
       if (senderPlayer.isSpectator()
@@ -189,7 +205,8 @@ public class NoellesrolesVoiceChatPlugin implements VoicechatPlugin {
     }
     double maxDistance = api.getVoiceChatDistance() * 8.0;
     players.forEach((p) -> {
-      if (p.getUUID() != player.getUUID() && player.distanceTo(p) <= maxDistance) {
+      if (p.getUUID() != player.getUUID() && player.distanceTo(p) <= maxDistance
+          && canForwardVoiceTo(player, p)) {
         VoicechatConnection con = api.getConnectionOf(p.getUUID());
         if (con != null && con.isInstalled() && con.isConnected()) {
           api.sendLocationalSoundPacketTo(con, event.getPacket()
@@ -203,6 +220,10 @@ public class NoellesrolesVoiceChatPlugin implements VoicechatPlugin {
   }
 
   public void paranoidEvent(MicrophonePacketEvent event) {
+    if (inDeathDream(event.getSenderConnection())) {
+      event.cancel();
+      return;
+    }
     VoicechatServerApi api = event.getVoicechat();
     var connection = event.getSenderConnection();
     if (connection != null && connection.isInstalled() && connection.isConnected()) {
@@ -223,6 +244,10 @@ public class NoellesrolesVoiceChatPlugin implements VoicechatPlugin {
           // SREGameWorldComponent，旧写法会让整段逻辑被静默跳过 —— 技能提示成功、
           // 冷却开始走，但语音完全没变化，日志里也不会留下任何错误。
           // 语音互换只依赖主线程发布的不可变路由快照，不需要游戏状态就能工作。
+          if (org.agmas.noellesroles.game.modes.breach.BreachVoice.member(player.getUUID())) {
+            if (!org.agmas.noellesroles.game.modes.breach.BreachVoice.ready(connection)) event.cancel();
+            return;
+          }
           if (EmbalmerVoiceSwapHook.handle(event, api, player)) {
             return;
           }
@@ -266,7 +291,7 @@ public class NoellesrolesVoiceChatPlugin implements VoicechatPlugin {
             if (possessedTarget != null) {
               event.cancel();
               ServerPlayer rp = player.serverLevel().getServer().getPlayerList().getPlayer(possessedTarget);
-              if (rp != null) {
+              if (rp != null && canForwardVoiceTo(player, rp)) {
                 VoicechatConnection con = api.getConnectionOf(rp.getUUID());
                 if (con != null && con.isInstalled() && con.isConnected()) {
                   api.sendLocationalSoundPacketTo(con, event.getPacket()
@@ -325,7 +350,8 @@ public class NoellesrolesVoiceChatPlugin implements VoicechatPlugin {
                   return;
                 }
                 players.forEach((p) -> {
-                  if (p.getUUID() != player.getUUID() && player.distanceTo(p) <= maxDistance) {
+                  if (p.getUUID() != player.getUUID() && player.distanceTo(p) <= maxDistance
+                      && canForwardVoiceTo(player, p)) {
                     VoicechatConnection con = api.getConnectionOf(p.getUUID());
                     if (con != null && con.isInstalled() && con.isConnected()) {
                       api.sendLocationalSoundPacketTo(con, event.getPacket()
@@ -351,7 +377,8 @@ public class NoellesrolesVoiceChatPlugin implements VoicechatPlugin {
                 players.forEach((p) -> {
                   if (p.getUUID() != player.getUUID()) {
                     double rangeMultiplier = 2;
-                    if (player.distanceTo(p) <= api.getVoiceChatDistance() * rangeMultiplier) {
+                    if (player.distanceTo(p) <= api.getVoiceChatDistance() * rangeMultiplier
+                        && canForwardVoiceTo(player, p)) {
                       VoicechatConnection con = api.getConnectionOf(p.getUUID());
                       if (con != null && con.isInstalled() && con.isConnected()) {
                         api.sendLocationalSoundPacketTo(con, event.getPacket()
@@ -428,6 +455,8 @@ public class NoellesrolesVoiceChatPlugin implements VoicechatPlugin {
    * 鹈鹕吞噬时调用 - 将被吞玩家移出任何语音组，防止被自动拉入死者频道
    */
   public static void onPelicanStash(UUID targetId, UUID pelicanId) {
+    // 吞人之前可能刚触发死亡演出，先撤掉待加入死者语音频道任务。
+    PendingDeathVoiceManager.cancel(targetId);
     if (SERVER_API == null)
       return;
     VoicechatConnection con = SERVER_API.getConnectionOf(targetId);

@@ -20,6 +20,7 @@ import net.minecraft.ChatFormatting;
 import io.wifi.starrailexpress.SRE;
 import io.wifi.starrailexpress.SREConfig;
 import io.wifi.starrailexpress.api.SRERole;
+import io.wifi.starrailexpress.backpack.FactionCardForcing;
 import io.wifi.starrailexpress.cca.SREGameTimeComponent;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import io.wifi.starrailexpress.cca.SREPlayerShopComponent;
@@ -35,6 +36,7 @@ import io.wifi.starrailexpress.game.utils.RoleInstance;
 import io.wifi.starrailexpress.network.CloseUiPayload;
 import io.wifi.starrailexpress.progression.ProgressionState.FactionCardType;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -108,8 +110,9 @@ public class SRECustomRoleGameMode extends SREMurderGameMode {
         gameWorldComponent.syncRoles();
         if (!deferModifiersUntilRoleSelected()) {
             assignModifiersForRound(serverWorld, gameWorldComponent, players);
+            Harpymodloader.clearAllForcedModifiers();
         }
-        Harpymodloader.FORCED_MODDED_ROLE.clear();
+        Harpymodloader.clearAllForcedRoles();
         PlayerRoleWeightManager.ForcePlayerTeam.clear();
     }
 
@@ -166,13 +169,41 @@ public class SRECustomRoleGameMode extends SREMurderGameMode {
                 remainingFactionSlots(killerCount, reserved, 4),
                 remainingFactionSlots(vigilanteCount, reserved, 5),
                 remainingFactionSlots(neutralsCount, reserved, 2),
-                players.size(), reserved.size(), reserved);
+                players.size(), reserved.size(), reserved, unassignedPlayers);
+        List<RoleInstance> remainingInstances = new ArrayList<>(expandedRoles);
+        List<SRERole> roster = expandedRoles.stream().map(RoleInstance::role).toList();
         HashMap<Integer, Integer> roleTypesCount = new HashMap<>();
 
         var crgmwc = CustomRoleGameModeWorldComponent.KEY.get(serverWorld);
         crgmwc.getRoles().clear();
-        crgmwc.addAllRoles(expandedRoles);
-        for (var roleInstance : expandedRoles) {
+
+        List<ServerPlayer> shuffledForCards = new ArrayList<>(unassignedPlayers);
+        Collections.shuffle(shuffledForCards);
+        for (ServerPlayer player : shuffledForCards) {
+            UUID pid = player.getUUID();
+            if (Harpymodloader.FORCED_MODDED_ROLE.containsKey(pid) || !FactionCardForcing.hasRoleTarget(pid)) {
+                continue;
+            }
+            RoleInstance match = FactionCardForcing.findAvailableTarget(pid, remainingInstances, roster, serverWorld,
+                    players.size());
+            if (match == null) {
+                FactionCardForcing.handleRoleFailure(player, pid);
+                continue;
+            }
+            remainingInstances.remove(match);
+            int roleType = PlayerRoleWeightManager.getRoleType(match.role());
+            var ccca = CustomRoleGameModeTeamsPlayerComponent.KEY.get(player);
+            ccca.setTeamAndSync(roleType);
+            crgmwc.changeRoleButNoEvents(player, match.role());
+            player.displayClientMessage(Component
+                    .translatable("gui.noellesroles.gambler.selected",
+                            RoleUtils.getRoleOrModifierNameWithColor(match.role()))
+                    .withStyle(ChatFormatting.GOLD), true);
+            unassignedPlayers.remove(player);
+        }
+
+        crgmwc.addAllRoles(remainingInstances);
+        for (var roleInstance : remainingInstances) {
             SRERole role = roleInstance.role();
             if (role != null) {
                 int roleType = PlayerRoleWeightManager.getRoleType(role);
@@ -183,7 +214,8 @@ public class SRECustomRoleGameMode extends SREMurderGameMode {
 
         // 保底
         for (var p : players) {
-            if (PlayerRoleWeightManager.ForcePlayerTeam.containsKey(p.getUUID()))
+            if (PlayerRoleWeightManager.ForcePlayerTeam.containsKey(p.getUUID())
+                    || FactionCardForcing.hasPending(p.getUUID()))
                 continue;
             var manager = PlayerRoleWeightManager.playerWeights.get(p.getUUID());
             if (manager != null) {
@@ -333,6 +365,7 @@ public class SRECustomRoleGameMode extends SREMurderGameMode {
         if (deferModifiersUntilRoleSelected()) {
             // 职业已全部落定，这时才分配修饰符，判定依据是玩家真正的职业
             assignModifiersForRound(serverWorld, gameWorldComponent, players);
+            Harpymodloader.clearAllForcedModifiers();
         }
         GameUtils.recordPlayerStats(serverWorld, gameWorldComponent, new ArrayList<>(serverWorld.players()));
         int SAFE_TIME_COOLDOWN = SREConfig.instance().safeTimeCooldown * 20;

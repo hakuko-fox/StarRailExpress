@@ -47,6 +47,8 @@ public final class MapEditorNetwork {
         PayloadTypeRegistry.playS2C().register(MapEditorStateS2CPayload.ID, MapEditorStateS2CPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(MapPackageListS2CPayload.ID, MapPackageListS2CPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(MapOverlapConflictS2CPayload.ID, MapOverlapConflictS2CPayload.CODEC);
+        PayloadTypeRegistry.playS2C().register(OperationStatus.ID, OperationStatus.CODEC);
+        PayloadTypeRegistry.playS2C().register(OpenWorkbenchS2CPayload.ID, OpenWorkbenchS2CPayload.CODEC);
         PayloadTypeRegistry.playC2S().register(MapEditorActionC2SPayload.ID, MapEditorActionC2SPayload.CODEC);
     }
 
@@ -99,7 +101,30 @@ public final class MapEditorNetwork {
         SAVE_PLACED_MAP,
         CLEANUP_LEGACY_DATA,
         STOP_EDIT_AND_CLEAR,
-        GIVE_EDITOR_WAND
+        GIVE_EDITOR_WAND,
+        PREVIEW_IMPORT,
+        TP_MAP_REGION,
+        SWITCH_ACTIVE_MAP
+    }
+
+    public record OpenWorkbenchS2CPayload() implements CustomPacketPayload {
+        public static final Type<OpenWorkbenchS2CPayload> ID = new Type<>(
+                ResourceLocation.fromNamespaceAndPath(SRE.MOD_ID, "open_map_workbench"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, OpenWorkbenchS2CPayload> CODEC =
+                StreamCodec.unit(new OpenWorkbenchS2CPayload());
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return ID;
+        }
+    }
+
+    public record OperationStatus(boolean busy, String message) implements CustomPacketPayload {
+        public static final Type<OperationStatus> ID = new Type<>(ResourceLocation.fromNamespaceAndPath(SRE.MOD_ID, "map_operation_status"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, OperationStatus> CODEC = StreamCodec.of(
+                (buf, status) -> { buf.writeBoolean(status.busy); buf.writeUtf(status.message, 2048); },
+                buf -> new OperationStatus(buf.readBoolean(), buf.readUtf(2048)));
+        @Override public Type<OperationStatus> type() { return ID; }
     }
 
     public record MapEditorActionC2SPayload(

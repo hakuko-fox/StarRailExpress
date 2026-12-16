@@ -36,6 +36,7 @@ import io.wifi.starrailexpress.game.PlayerMountainHandler;
 import io.wifi.starrailexpress.game.SecurityCameraChunkTickets;
 import io.wifi.starrailexpress.game.data.ServerMapConfig;
 import io.wifi.starrailexpress.game.modes.SREMurderGameMode;
+import io.wifi.starrailexpress.game.modes.funny.draft.AbstractInteractiveDraftGameMode;
 import io.wifi.starrailexpress.game.modes.funny.SRERoleRotationGameMode;
 import io.wifi.starrailexpress.game.modes.funny.SRERoleRotationSingleSelectGameMode;
 import io.wifi.starrailexpress.game.modes.funny.SREVolunteerOpenSelectGameMode;
@@ -62,6 +63,7 @@ public class SREEventRegister {
 
     public static void registerEventHandlers() {
         PlayerInteractionHandler.register();
+        io.wifi.starrailexpress.game.MeleeHitFeedback.register();
         EntityInteractionHandler.register();
         io.wifi.starrailexpress.station.StationEvents.register();
         AFKEventHandler.register();
@@ -79,11 +81,14 @@ public class SREEventRegister {
         net.exmo.sre.planecrash.PlaneCrashManager.register();
 
         OnGameEnd.EVENT.register((serverLevel, __cca) -> {
+            net.exmo.sre.npc.runtime.NpcRuntimeManager.onGameEnd(serverLevel);
             RefugeeComponent.KEY.get(serverLevel).clear();
             for (ServerPlayer player : serverLevel.players()) {
                 PacketTracker.sendToClient(player, new OnGameFinishedPayload());
             }
         });
+        io.wifi.starrailexpress.event.OnPlayerDeathWithKiller.FINAL_EVENT
+                .register(net.exmo.sre.npc.patch.WitnessPatch::onPlayerMurder);
         OnGameStarted.EVENT.register(serverLevel -> {
             RefugeeComponent.KEY.get(serverLevel).clear();
             boolean deferIntro = defersIntroUntilRolesChosen(serverLevel);
@@ -141,29 +146,7 @@ public class SREEventRegister {
     }
 
     public static void registerServerLifecycleEvents() {
-        // 「启动流量优化」：服务端启动时按配置覆盖视距 / 模拟距离。
-        // 用的是原版公开 API（PlayerList#setViewDistance / setSimulationDistance），
-        // 不改动原版追踪与区块算法，只改参数；配置为 0 表示完全不干预。
-        ServerLifecycleEvents.SERVER_STARTING.register(server -> {
-            int viewDistance = io.wifi.starrailexpress.network.traffic.TrafficOptimization.viewDistance();
-            int simulationDistance =
-                    io.wifi.starrailexpress.network.traffic.TrafficOptimization.simulationDistance();
-            if (viewDistance <= 0 && simulationDistance <= 0) {
-                return;
-            }
-            try {
-                if (viewDistance > 0) {
-                    server.getPlayerList().setViewDistance(viewDistance);
-                    SRE.LOGGER.info("[流量优化] 服务端视距已设置为 {} 区块", viewDistance);
-                }
-                if (simulationDistance > 0) {
-                    server.getPlayerList().setSimulationDistance(simulationDistance);
-                    SRE.LOGGER.info("[流量优化] 服务端模拟距离已设置为 {} 区块", simulationDistance);
-                }
-            } catch (Throwable throwable) {
-                SRE.LOGGER.error("[流量优化] 设置视距/模拟距离失败，沿用 server.properties 的设置", throwable);
-            }
-        });
+        io.wifi.starrailexpress.network.traffic.TrafficOptimization.registerLifecycleHooks();
         // 赞助者 plush 右键打开介绍 GUI 的交互拦截（只需注册一次）
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
             SRE.LOGGER.info("[CONFIG] Sync configs to {}", handler.getPlayer().getName().getString());
@@ -180,12 +163,19 @@ public class SREEventRegister {
         });
         GameUtils.registerEventForServerTickForDoingResetTasks();
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
+            net.exmo.sre.npc.runtime.PersistentNpcManager.clearOnStop();
+            net.exmo.sre.npc.runtime.NpcPresetManager.clearOnStop();
+            net.exmo.sre.npc.runtime.NpcRuntimeManager.clearAll();
             io.wifi.starrailexpress.mapsystem.editor.MapEditSessionManager.onServerStopping(server);
             io.wifi.starrailexpress.mapsystem.MapPlacementRegistry.onServerStopping(server);
             io.wifi.starrailexpress.mapsystem.FastMapPaster.clearJobs();
             io.wifi.starrailexpress.mapsystem.MapPackageLoader.clearAll();
         });
+        ServerLifecycleEvents.END_DATA_PACK_RELOAD.register((server, resources, success) -> {
+            if (success) io.wifi.starrailexpress.customgui.CustomGuiManager.reload(server);
+        });
         ServerLifecycleEvents.SERVER_STOPPED.register((server) -> {
+            io.wifi.starrailexpress.customgui.CustomGuiManager.clear();
             org.agmas.noellesroles.game.train.TrainRuntime.onServerStopped();
             SRE.SERVER = null;
         });
@@ -193,12 +183,32 @@ public class SREEventRegister {
         VoteManager.registerEvents(); // 注册JOIN事件
         ServerLifecycleEvents.SERVER_STARTED.register(server -> {
             SRE.SERVER = server;
+            io.wifi.starrailexpress.network.traffic.TrafficOptimization.attachServer(server);
+            int viewDistance = io.wifi.starrailexpress.network.traffic.TrafficOptimization.viewDistance();
+            int simulationDistance =
+                    io.wifi.starrailexpress.network.traffic.TrafficOptimization.simulationDistance();
+            if (viewDistance > 0 || simulationDistance > 0) {
+                try {
+                    if (viewDistance > 0) {
+                        server.getPlayerList().setViewDistance(viewDistance);
+                        SRE.LOGGER.info("[流量优化] 服务端视距已设置为 {} 区块", viewDistance);
+                    }
+                    if (simulationDistance > 0) {
+                        server.getPlayerList().setSimulationDistance(simulationDistance);
+                        SRE.LOGGER.info("[流量优化] 服务端模拟距离已设置为 {} 区块", simulationDistance);
+                    }
+                } catch (Throwable throwable) {
+                    SRE.LOGGER.error("[流量优化] 设置视距/模拟距离失败，沿用 server.properties 的设置", throwable);
+                }
+            }
             VoteManager.init(server);
             RoleShopHandler.shopRegister();
             SRE.initConstants();
             SRE.GAME = new SREMurderGameMode(SRE.id("murder"));
             ServerMapConfig.getInstance(server);
             net.exmo.sre.client.chat.ChatDialogueManager.getInstance(server);
+            net.exmo.sre.npc.runtime.PersistentNpcManager.load(server);
+            net.exmo.sre.npc.runtime.NpcPresetManager.load(server);
             SRE.REPLAY_MANAGER = new GameReplayManager(server);
             SyncMapConfigPayload.sendToAllPlayers();
             // 加载全部自定义内容：物品 → 方块 → 职业 → 修饰符。顺序由
@@ -216,6 +226,8 @@ public class SREEventRegister {
         // 使远离玩家的出发点也能按点发车（倒计时由 TrainRuntime 全局 tick 推进）。
         io.wifi.starrailexpress.event.OnTrainAreaHaveReseted.EVENT.register(
                 org.agmas.noellesroles.game.train.TrainRuntime::registerDepartures);
+        io.wifi.starrailexpress.event.OnTrainAreaHaveReseted.EVENT.register(
+                net.exmo.sre.npc.runtime.NpcRuntimeManager::respawnMapNpcs);
         ServerTickEvents.START_SERVER_TICK.register(serv -> {
             io.wifi.starrailexpress.game.voting.MapVotingManager.getInstance().tick();
         });
@@ -234,6 +246,7 @@ public class SREEventRegister {
             io.wifi.starrailexpress.game.modifier.ShopModifiers.tick(serv);
             // 列车场景：全局推进已发车的投影，出发点方块只负责登记配置
             org.agmas.noellesroles.game.train.TrainRuntime.tick(serv);
+            net.exmo.sre.npc.runtime.NpcRuntimeManager.tickServer(serv);
         });
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
             SRE.isLobby = SREConfig.instance().isLobby;
@@ -276,6 +289,8 @@ public class SREEventRegister {
             io.wifi.starrailexpress.mapsystem.editor.MapEditSessionManager.onPlayerJoin(handler.player);
         });
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
+            io.wifi.starrailexpress.content.block.SecurityMonitorBlock.onPlayerDisconnect(handler.player);
+            net.exmo.sre.npc.runtime.NpcDialogueSessionManager.clearSession(handler.player.getUUID());
             io.wifi.starrailexpress.game.PendingDeathVoiceManager.cancel(handler.player.getUUID());
             io.wifi.starrailexpress.anticheat.ClickAntiCheat.onPlayerDisconnect(handler.player.getUUID());
             // 自定义内容的按玩家运行时状态：物品的命中计数 / 蓄力 / 自动开火窗口，方块的冷却与一次性记录
@@ -315,7 +330,8 @@ public class SREEventRegister {
         var mode = SREGameWorldComponent.KEY.get(serverLevel).getGameMode();
         return mode instanceof SRERoleRotationGameMode
                 || mode instanceof SRERoleRotationSingleSelectGameMode
-                || mode instanceof SREVolunteerOpenSelectGameMode;
+                || mode instanceof SREVolunteerOpenSelectGameMode
+                || mode instanceof AbstractInteractiveDraftGameMode;
     }
 
     private static void sendDefaultIntroIfParticipant(ServerPlayer player) {

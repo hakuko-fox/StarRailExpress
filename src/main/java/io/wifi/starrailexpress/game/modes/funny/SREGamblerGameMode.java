@@ -122,7 +122,8 @@ public class SREGamblerGameMode extends SREMurderGameMode {
         int modifierRoleCount = (int) ((float) players.size()
                 * HarpyModLoaderConfig.HANDLER.instance().modifierMultiplier);
         assignModifiers(modifierRoleCount, serverWorld, gameWorldComponent, players);
-        Harpymodloader.FORCED_MODDED_ROLE.clear();
+        Harpymodloader.clearAllForcedRoles();
+        Harpymodloader.clearAllForcedModifiers();
         // 賭徒模式不支援陣營卡，退還所有已使用卡片
         FactionCardUtils.refundAll(players);
         PlayerRoleWeightManager.ForcePlayerTeam.clear();

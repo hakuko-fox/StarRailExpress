@@ -1,4 +1,5 @@
 package io.wifi.starrailexpress.settlement.client;
+import io.wifi.utils.SreI18n;
 
 import com.google.gson.Gson;
 import io.wifi.starrailexpress.SRE;
@@ -83,6 +84,11 @@ public final class SettlementClient {
     static final Map<UUID, ActorState> byId = new LinkedHashMap<>();
     private static SettlementPhysics physics = new SettlementPhysics();
     private static List<SettlementPresentation.Cue> cues = List.of();
+    private static SettlementComic.ComicFeature comicFeature = new SettlementComic.ComicFeature(
+            SettlementComic.Template.EXPRESS_CHRONICLE, -1, null, List.of(), 0);
+    private static SettlementComic.PortraitStyle mvpPortraitStyle = SettlementComic.PortraitStyle.HEROIC;
+    private static net.minecraft.world.item.ItemStack mvpShowcaseItem = net.minecraft.world.item.ItemStack.EMPTY;
+    private static int corpseSoundCount;
     private static SettlementPresentation.Bounds castBounds;
     private static Vec3 smoothLook;
     /** 演出机位；帧间平滑要留下上一帧的数值，否则松开镜头时会跳回上一帧位置。 */
@@ -98,7 +104,7 @@ public final class SettlementClient {
      * 旧版在这里冻结成 DONE 并立刻交还画面，镜头还停在舞台座位上方，露出的就是黑箱内部
      * ——地平线还在、地形全黑。
      */
-    private static boolean leaving, hideSampleValid;
+    private static boolean leaving, hideSampleValid, localPreview;
     /** {@link #vacate()} 之后为真：演出不再接管世界，画面由原版世界逐帧重建。 */
     private static boolean vacated;
     /** 离场后区块是否已重建、光照是否已稳定；确认前保持压黑，不显示半成品世界。 */
@@ -137,6 +143,31 @@ public final class SettlementClient {
     public static int holdTicks() { return holdTicks; }
     public static Component title() { return title; }
     public static Component eventText() { return eventText; }
+    static SettlementComic.ComicFeature comicFeature() { return comicFeature; }
+    static SettlementComic.PortraitStyle mvpPortraitStyle() { return mvpPortraitStyle; }
+    static net.minecraft.world.item.ItemStack mvpShowcaseItem() { return mvpShowcaseItem; }
+
+    static double climaxStrength(float partial) {
+        if (snapshot == null) return 0;
+        return SettlementComic.climaxStrength(clock(partial), snapshot.durationTicks(), snapshot.eventTicks(),
+                snapshot.events().size(), comicFeature.climaxEventIndex());
+    }
+
+    static SettlementComic.Template activeTemplate(float partial) {
+        if (snapshot == null) return SettlementComic.Template.EXPRESS_CHRONICLE;
+        if (climaxStrength(partial) > 0.05) return comicFeature.primary();
+        if (eventIndex >= 0 && eventIndex < snapshot.events().size()) {
+            var ev = snapshot.events().get(eventIndex);
+            var mvp = byId.get(snapshot.mvp());
+            return SettlementComic.matchTemplate(ev, mvp != null && mvp.fact.killer(),
+                    mvpShowcaseItem.isEmpty() ? null : net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(mvpShowcaseItem.getItem()).toString());
+        }
+        return comicFeature.primary();
+    }
+
+    static int activeAccentRgb(float partial) {
+        return activeTemplate(partial).accentRgb;
+    }
 
     public static void register() {
         if (registered) return;
@@ -177,6 +208,8 @@ public final class SettlementClient {
             case SettlementPayload.TELEPORTED -> teleported = true;
             case SettlementPayload.PLAY -> {
                 if (phase != Phase.READY || snapshot == null) return;
+                if (title.getString().isBlank()) title = parse(snapshot.titleJson());
+                if (title.getString().isBlank()) title = Component.translatable("settlement.starrailexpress.comic.chapter");
                 phase = Phase.PLAYING; playTick = 0; eventIndex = -1;
                 lastCameraFrame = 0;
                 SettlementAudio.cue("INTRO");
@@ -265,6 +298,18 @@ public final class SettlementClient {
         castBounds = null;
         for (var actor : actors) castBounds = castBounds == null ? bounds(actor) : castBounds.union(bounds(actor));
         cues = SettlementPresentation.cues(value);
+        ActorState mvpActor = byId.get(value.mvp());
+        String mvpHeldId = mvpActor != null && !mvpActor.heldItem.isEmpty()
+                ? net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(mvpActor.heldItem.getItem()).toString()
+                : null;
+        comicFeature = SettlementComic.selectFeature(value, mvpHeldId);
+        mvpShowcaseItem = resolveShowcaseItem(mvpActor, comicFeature);
+        String styleItemId = !mvpShowcaseItem.isEmpty()
+                ? net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(mvpShowcaseItem.getItem()).toString()
+                : mvpHeldId;
+        mvpPortraitStyle = SettlementComic.classifyPortrait(styleItemId,
+                mvpActor != null && mvpActor.fact.killer(), false);
+        corpseSoundCount = 0;
         for (var actor : value.actors()) if (!actor.winner()) {
             var slot = SettlementChoreography.drop(loser, losers);
             addActor(actor, slot.x(), 0, slot.z(), loser++);
@@ -285,8 +330,8 @@ public final class SettlementClient {
         if (dimension != null && !dimension.equals(currentDimension)) { clear(); return; }
         boolean running = SREGameWorldComponent.KEY.get(mc.level).isRunning();
         if (!running) seenIdle = true;
-        if ((seenIdle && running) || MapVotingComponent.KEY.get(mc.level).isVotingActive()
-                || age > (snapshot == null ? 1200 : snapshot.durationTicks() + 1200)) {
+        if (!localPreview && ((seenIdle && running) || MapVotingComponent.KEY.get(mc.level).isVotingActive()
+                || age > (snapshot == null ? 1200 : snapshot.durationTicks() + 1200))) {
             clear(); return;
         }
         if (phase == Phase.DONE) {
@@ -335,6 +380,10 @@ public final class SettlementClient {
             if (!actor.fact.winner() && playTick-SettlementPresentation.POSTER_TICKS >= SettlementChoreography.dropTick(actor.order, losers) && !actor.body.active) {
                 var drop = SettlementChoreography.drop(actor.order, losers);
                 actor.body.release(drop.x(), drop.y(), drop.z());
+                if (play && corpseSoundCount < 4) {
+                    corpseSoundCount++;
+                    SettlementAudio.corpseLandCue(playTick);
+                }
             }
             // 只有获胜阵营里已死亡的人变黑；落败者保持原色，存活者不变黑。
             boolean black = SettlementChoreography.silhouette(actor.fact.winner(), actor.fact.dead());
@@ -342,6 +391,17 @@ public final class SettlementClient {
         }
         physics.tick();
         if (play) {
+            if (playTick < SettlementPresentation.POSTER_TICKS) {
+                SettlementAudio.posterCue(playTick, mvpPortraitStyle);
+            } else {
+                SettlementAudio.stageBeat(playTick);
+            }
+            if (snapshot.durationTicks() - 116 >= SettlementSnapshot.INTRO_TICKS
+                    && playTick == snapshot.durationTicks() - 116
+                    && (snapshot.eventTicks() < 22 || comicFeature.climaxEventIndex() < 0)
+                    && !snapshot.events().isEmpty()) {
+                SettlementAudio.climaxFreezeCue();
+            }
             if (playTick == SettlementSnapshot.INTRO_TICKS) {
                 for (ActorState actor : actors) actor.dead = actor.fact.dead();
                 for (ActorState actor : actors) actor.role = actor.initialRole;
@@ -367,6 +427,10 @@ public final class SettlementClient {
         } else {
             if (holding) send(SettlementRequest.RELEASE);
             holdTicks = 0; holding = false;
+        }
+        if (localPreview && ((holding && holdTicks >= SettlementSnapshot.HOLD_TICKS) || playTick >= snapshot.durationTicks())) {
+            clear();
+            return;
         }
         if (playTick >= snapshot.durationTicks()) {
             if (holding) send(SettlementRequest.RELEASE);
@@ -406,7 +470,17 @@ public final class SettlementClient {
     }
 
     private static void showEvent(SettlementSnapshot.Event event) {
-        eventText = SettlementCaption.readable(parse(event.textJson()));
+        Component parsed = parse(event.textJson());
+        if (parsed.getString().isBlank()) {
+            parsed = io.wifi.starrailexpress.settlement.SettlementEventText.clientFallback(event,
+                    id -> {
+                        var actor = byId.get(id);
+                        return actor == null ? null : Component.literal(actor.fact.name());
+                    },
+                    id -> net.minecraft.core.registries.BuiltInRegistries.ITEM.getOptional(id)
+                            .map(net.minecraft.world.item.Item::getDescription).orElse(null));
+        }
+        eventText = SettlementCaption.readable(parsed);
         ActorState source = byId.get(event.source()), target = byId.get(event.target());
         if (source != null) { source.actionAt = playTick; source.actionEvent = event; }
         if (target != null) { target.actionAt = playTick; target.actionEvent = event; }
@@ -414,15 +488,20 @@ public final class SettlementClient {
         // 两个字段分别属于 source/target 的事件时职业，不将 targetRole 误当作 source 的新职业。
         if (source != null && event.sourceRole() != null && !event.sourceRole().isBlank()) source.role = event.sourceRole();
         if (target != null && event.targetRole() != null && !event.targetRole().isBlank()) target.role = event.targetRole();
-        SettlementAudio.cue(event.type());
+        ActorState mvp = snapshot == null ? null : byId.get(snapshot.mvp());
+        String heldId = mvpShowcaseItem.isEmpty() ? null
+                : net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(mvpShowcaseItem.getItem()).toString();
+        SettlementComic.Template tpl = SettlementComic.matchTemplate(event, mvp != null && mvp.fact.killer(), heldId);
+        boolean isClimax = eventIndex == comicFeature.climaxEventIndex();
+        SettlementAudio.comicCue(tpl, event.type(), isClimax, playTick);
     }
 
     public static Component parse(String json) {
         if (json == null || json.isEmpty()) return Component.empty();
         try {
             var level = Minecraft.getInstance().level;
-            if (level == null) return Component.empty();
-            Component component = Component.Serializer.fromJson(json, level.registryAccess());
+            var access = level != null ? level.registryAccess() : net.minecraft.core.RegistryAccess.EMPTY;
+            Component component = Component.Serializer.fromJson(json, access);
             return component == null ? Component.empty() : component;
         } catch (RuntimeException ignored) {
             return Component.translatable("settlement.starrailexpress.unreadable");
@@ -430,6 +509,7 @@ public final class SettlementClient {
     }
 
     private static void send(int action) {
+        if (localPreview) return;
         if (session != null && ClientPlayNetworking.canSend(SettlementRequest.ID))
             ClientPlayNetworking.send(new SettlementRequest(session, action));
     }
@@ -445,6 +525,7 @@ public final class SettlementClient {
         phase = Phase.DONE; finishedAge = 0;
         // 演出到此为止：镜头已交还、服务端已放行玩家，输入/HUD/真实世界当帧就交还原版。
         performing = false;
+        io.wifi.utils.client.betterrender.OptimizedTextRenderer.INSTANCE.markTickDirty();
         // STOP 已到：压黑交还给「世界重建」那一层判断，而不是继续冻结演出帧。
         leaving = false;
         settleCamera();
@@ -545,13 +626,18 @@ public final class SettlementClient {
         fragments = null; received = stable = age = playTick = holdTicks = 0;
         finishTicks = finishedAge = 0;
         teleported = holding = parsing = false; eventIndex = -1;
-        leaving = vacated = worldReady = hideSampleValid = false;
+        leaving = vacated = worldReady = hideSampleValid = localPreview = false;
         vacateTicks = settleFrames = 0;
         oldCamera = null; oldPosition = smoothPosition = null; oldCameraType = null;
         title = eventText = Component.empty(); actors.clear(); byId.clear();
         physics = new SettlementPhysics(); lastCameraFrame = 0;
         castBounds = null; cues = List.of(); smoothLook = null; smoothFov = 46; smoothRoll = 0;
+        comicFeature = new SettlementComic.ComicFeature(SettlementComic.Template.EXPRESS_CHRONICLE, -1, null, List.of(), 0);
+        mvpPortraitStyle = SettlementComic.PortraitStyle.HEROIC;
+        mvpShowcaseItem = net.minecraft.world.item.ItemStack.EMPTY;
+        corpseSoundCount = 0;
         cachedLayout = null; captionLines = List.of(); layoutEvent = -2;
+        io.wifi.utils.client.betterrender.OptimizedTextRenderer.INSTANCE.markTickDirty();
         SettlementStageRenderer.clearLabels();
         SettlementOverlay.clear();
         SettlementHeroRenderer.close();
@@ -598,6 +684,73 @@ public final class SettlementClient {
     public static double cameraFov(float partialTick) { return smoothFov; }
     public static float cameraRoll(float partialTick) { return (float)smoothRoll; }
 
+    /** 本地预览重构后的午夜列车聚光灯结算舞台（纯客户端演出，无服务端网络请求）。 */
+    public static void startLocalPreview(boolean asKillerMvp) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || mc.level == null) return;
+        clear();
+        UUID selfId = mc.player.getUUID();
+        String selfName = mc.player.getGameProfile().getName();
+        String mvpRole = asKillerMvp ? "wathe:killer" : "wathe:vigilante";
+        String mateRole = asKillerMvp ? "wathe:killer" : "wathe:civilian";
+        int mvpColor = asKillerMvp ? 0xD9384E : 0x56A8E8;
+        UUID mate1 = UUID.nameUUIDFromBytes("sre_preview_mate_1".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        UUID mate2 = UUID.nameUUIDFromBytes("sre_preview_mate_2".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        UUID loser1 = UUID.nameUUIDFromBytes("sre_preview_loser_1".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        UUID loser2 = UUID.nameUUIDFromBytes("sre_preview_loser_2".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+        List<SettlementSnapshot.Actor> previewActors = List.of(
+                new SettlementSnapshot.Actor(selfId, selfName, mvpRole, mvpColor, true, false, asKillerMvp, asKillerMvp ? 4 : 1, asKillerMvp ? 0 : 3, 4, 2, true),
+                new SettlementSnapshot.Actor(mate1, "Harpy_A", mateRole, mvpColor, true, false, asKillerMvp, asKillerMvp ? 2 : 0, 2, 2, 1, true),
+                new SettlementSnapshot.Actor(mate2, "Express_B", mateRole, mvpColor, true, true, asKillerMvp, 1, 1, 0, 0, false),
+                new SettlementSnapshot.Actor(loser1, "Passenger_C", "wathe:civilian", 0x62C370, false, true, false, 0, 2, 0, 0, false),
+                new SettlementSnapshot.Actor(loser2, "Passenger_D", "wathe:civilian", 0x62C370, false, true, false, 0, 1, 0, 0, false)
+        );
+        List<SettlementSnapshot.Event> previewEvents = asKillerMvp ? List.of(
+                new SettlementSnapshot.Event(12000L, "STORE_BUY", selfId, null, Component.Serializer.toJson(Component.literal(SreI18n.tr("sre.auto.15203afdf883")), mc.level.registryAccess()), mvpRole, null, "wathe:knife"),
+                new SettlementSnapshot.Event(34000L, "BLACKOUT_START", mate1, null, Component.Serializer.toJson(Component.literal(SreI18n.tr("sre.auto.9b1a90aab44d")), mc.level.registryAccess()), mateRole, null, null),
+                new SettlementSnapshot.Event(58000L, "GRENADE_THROWN", selfId, loser2, Component.Serializer.toJson(Component.literal(SreI18n.tr("sre.auto.6fa6e687e569")), mc.level.registryAccess()), mvpRole, "wathe:civilian", "wathe:grenade"),
+                new SettlementSnapshot.Event(86000L, "PLAYER_KILL", selfId, loser1, Component.Serializer.toJson(Component.literal(SreI18n.tr("sre.auto.f523de32c383")), mc.level.registryAccess()), mvpRole, "wathe:civilian", "noellesroles:katana")
+        ) : List.of(
+                new SettlementSnapshot.Event(12000L, "TASK_COMPLETE", mate1, null, Component.Serializer.toJson(Component.literal(SreI18n.tr("sre.auto.071f7ef16b72")), mc.level.registryAccess()), mateRole, null, null),
+                new SettlementSnapshot.Event(36000L, "DOOR_PRY", selfId, null, Component.Serializer.toJson(Component.literal(SreI18n.tr("sre.auto.1c28d9e51aa9")), mc.level.registryAccess()), mvpRole, null, "wathe:crowbar"),
+                new SettlementSnapshot.Event(62000L, "BOMB_DEFUSE", selfId, null, Component.Serializer.toJson(Component.literal(SreI18n.tr("sre.auto.df48f22c1c99")), mc.level.registryAccess()), mvpRole, null, null),
+                new SettlementSnapshot.Event(88000L, "PLAYER_KILL", selfId, loser1, Component.Serializer.toJson(Component.literal(SreI18n.tr("sre.auto.6195487888f1")), mc.level.registryAccess()), mvpRole, "wathe:killer", "wathe:revolver")
+        );
+        String winTitle = asKillerMvp ? SreI18n.tr("sre.auto.8b506d4c6306") : SreI18n.tr("sre.auto.0fe8c1c7d601");
+        double stageY = Math.max(mc.player.getY() + 96.0, mc.level.getMaxBuildHeight() - 32.0);
+        SettlementSnapshot previewSnapshot = new SettlementSnapshot(
+                mc.level.dimension().location().toString(),
+                mc.player.getX(), stageY, mc.player.getZ(),
+                Component.Serializer.toJson(Component.literal(winTitle), mc.level.registryAccess()),
+                selfId, previewActors, previewEvents, SettlementSnapshot.DEFAULT_SKIN);
+
+        session = UUID.randomUUID();
+        oldCamera = mc.getCameraEntity();
+        oldCameraType = mc.options.getCameraType();
+        oldHideGui = mc.options.hideGui;
+        Camera camera = mc.gameRenderer.getMainCamera();
+        oldPosition = camera.getPosition();
+        oldYaw = camera.getYRot();
+        oldPitch = camera.getXRot();
+        dimension = mc.level.dimension().location().toString();
+        localPreview = true;
+        active = true;
+        performing = true;
+        snapshot = previewSnapshot;
+        title = Component.literal(winTitle);
+        arrange(previewSnapshot);
+        for (var actor : actors) actor.initialRole = actor.role;
+        phase = Phase.PLAYING;
+        playTick = 0;
+        eventIndex = -1;
+        lastCameraFrame = 0;
+        mc.options.hideGui = true;
+        mc.getSoundManager().stop();
+        SettlementAudio.cue("INTRO");
+        SettlementAudio.playSettlementMusic(true);
+    }
+
     /** 只说明当前机位是否由结算接管；交还窗口（FINISHING/DONE）一律为假。 */
     public static boolean ownsCamera() {
         return active && phase != Phase.FINISHING && phase != Phase.DONE;
@@ -615,9 +768,9 @@ public final class SettlementClient {
         // 演出一开始就接管机位：LOADING/READY 阶段用舞台中心，不能等到 PLAYING 才生效，
         // 否则这几帧会按玩家脚下的原始坐标取景，看起来像世界丢失。
         if (phase != Phase.PLAYING) {
-            Vec3 focus = new Vec3(snapshot.x() + .5, snapshot.y() + 3, snapshot.z() + .5);
+            Vec3 focus = new Vec3(snapshot.x() + .5, snapshot.y() + 1.75, snapshot.z() + .5);
             camera.setPosition(focus);
-            camera.setRotation(0, 12);
+            camera.setRotation(0, 2);
             lastCameraPosition = focus;
             return;
         }
@@ -633,7 +786,7 @@ public final class SettlementClient {
             if (entering != null) all = entering;
         }
         if (SettlementPresentation.stageTime(frame.time()) >= 150 && actors.size() > actors.stream().filter(a -> a.fact.winner()).count())
-            all = all.union(new SettlementPresentation.Bounds(-1.5,0,4.5,1.5,3.6,7.5));
+            all = all.union(new SettlementPresentation.Bounds(-1.4,0,4.2,1.4,2.05,6.6));
         ActorState primary = byId.get(frame.primary()), secondary = byId.get(frame.secondary());
         var subject = primary == null ? all : bounds(primary,frame.time());
         if (secondary != null) subject = subject.union(bounds(secondary,frame.time()));
@@ -700,6 +853,21 @@ public final class SettlementClient {
 
     static double smooth(double value) {
         double t = Math.max(0, Math.min(1, value)); return t * t * (3 - 2 * t);
+    }
+
+    private static net.minecraft.world.item.ItemStack resolveShowcaseItem(ActorState mvpActor,
+                                                                          SettlementComic.ComicFeature feature) {
+        if (feature != null && feature.climaxEvent() != null) {
+            String itemStr = feature.climaxEvent().item();
+            if (itemStr != null && !itemStr.isBlank()) {
+                var id = net.minecraft.resources.ResourceLocation.tryParse(itemStr);
+                var item = id == null ? null : net.minecraft.core.registries.BuiltInRegistries.ITEM.getOptional(id).orElse(null);
+                if (item != null && item != net.minecraft.world.item.Items.AIR) {
+                    return new net.minecraft.world.item.ItemStack(item);
+                }
+            }
+        }
+        return mvpActor == null ? net.minecraft.world.item.ItemStack.EMPTY : mvpActor.heldItem;
     }
 
     /** 只生成展示用副本，不购买、不发物品，也不修改职业的初始物品模板。 */

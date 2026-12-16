@@ -18,6 +18,7 @@ package io.wifi.starrailexpress.game.modes.funny;
 import io.wifi.starrailexpress.SRE;
 import io.wifi.starrailexpress.SREConfig;
 import io.wifi.starrailexpress.api.SRERole;
+import io.wifi.starrailexpress.backpack.FactionCardForcing;
 import io.wifi.starrailexpress.api.TMMRoles;
 import io.wifi.starrailexpress.cca.SREGameTimeComponent;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
@@ -257,7 +258,7 @@ public class SREHideAndSeekGameMode extends SREMurderGameMode {
             }
         }
         // 分配修饰符（修饰符放在职业分配后）
-        Harpymodloader.FORCED_MODDED_ROLE.clear();
+        Harpymodloader.clearAllForcedRoles();
         PlayerRoleWeightManager.ForcePlayerTeam.clear();
     }
 
@@ -293,6 +294,9 @@ public class SREHideAndSeekGameMode extends SREMurderGameMode {
                         role.isInnocent() &&
                         role != TMMRoles.CIVILIAN);
 
+        for (RoleAssignmentPool pool : List.of(killerPool, vigilantePool, neutralsPool, civilianPool)) {
+            pool.prioritizeCards(players);
+        }
         List<RoleInstance> expandedRoles = getAllRoles(killerCount, vigilanteCount, 0, players.size(),
                 assignedForcedRoles.size(), killerPool,
                 neutralsPool, vigilantePool, civilianPool, false, assignedForcedRoles);
@@ -307,7 +311,8 @@ public class SREHideAndSeekGameMode extends SREMurderGameMode {
         }
         // 保底
         for (var p : players) {
-            if (PlayerRoleWeightManager.ForcePlayerTeam.containsKey(p.getUUID()))
+            if (PlayerRoleWeightManager.ForcePlayerTeam.containsKey(p.getUUID())
+                    || FactionCardForcing.hasPending(p.getUUID()))
                 continue;
             var manager = PlayerRoleWeightManager.playerWeights.get(p.getUUID());
             if (manager != null) {
@@ -335,6 +340,21 @@ public class SREHideAndSeekGameMode extends SREMurderGameMode {
                         (existing, replacement) -> existing, // 如果键重复，保留第一个值
                         LinkedHashMap::new));
         var hashMap = new LinkedHashMap<>(collect);
+        List<SRERole> roster = new ArrayList<>(roleAssignments.values());
+        expandedRoles.forEach(instance -> roster.add(instance.role()));
+        List<ServerPlayer> shuffledForCards = new ArrayList<>(unassignedPlayers);
+        Collections.shuffle(shuffledForCards);
+        for (ServerPlayer player : shuffledForCards) {
+            RoleInstance match = FactionCardForcing.findAvailableTarget(player.getUUID(), hashMap.keySet(), roster, serverWorld, players.size());
+            if (match == null) {
+                FactionCardForcing.handleRoleFailure(player, player.getUUID());
+                continue;
+            }
+            hashMap.remove(match);
+            roleAssignments.put(player, match.role());
+            unassignedPlayers.remove(player);
+            ProgressionDataManager.onRoleAssigned(player, match.role());
+        }
         FactionCardUtils.assignForcedTeams(unassignedPlayers, ServerPlayer::getUUID,
                 PlayerRoleWeightManager.ForcePlayerTeam, hashMap,
                 role -> PlayerRoleWeightManager.getRoleType(role.role()),

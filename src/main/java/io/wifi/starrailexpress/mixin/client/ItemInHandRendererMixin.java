@@ -19,10 +19,13 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import io.wifi.starrailexpress.event.AllowItemShowInHand;
 import io.wifi.starrailexpress.client.gui.ScopeOverlayRenderer;
 import net.exmo.sre.camera.client.AdvancedCameraDirector;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.ItemInHandRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import pro.fazeclan.river.stupid_express.client.modifier.split_personality.SplitPersonalityControlClient;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -67,7 +70,8 @@ public class ItemInHandRendererMixin {
         // 高级运镜动画期间整只手（含物品）都不渲染，等同原版 F1 的隐藏效果。
         // 在交换字段前直接取消，避免遗留未还原的手持物状态。
         if (AdvancedCameraDirector.shouldOverride() || ScopeOverlayRenderer.shouldHideHands()
-                || org.agmas.noellesroles.client.CommandBlockFinaleClient.isActive()) {
+                || org.agmas.noellesroles.client.CommandBlockFinaleClient.isActive()
+                || org.agmas.noellesroles.client.ZhangAngelLampClient.isLocalMerged()) {
             ci.cancel();
             return;
         }
@@ -103,8 +107,18 @@ public class ItemInHandRendererMixin {
     // ── 公共逻辑 ──────────────────────────────────────────────────────────
 
     private static ItemStack noellesroles$resolveHand(LocalPlayer player, boolean mainHand) {
-        // 修复原代码 bug：根据 mainHand 参数取对应手的物品
-        ItemStack original = mainHand ? player.getMainHandItem() : player.getOffhandItem();
+        ItemStack original;
+        Minecraft mc = Minecraft.getInstance();
+        if (SplitPersonalityControlClient.isSecondMerged(mc)) {
+            Player host = SplitPersonalityControlClient.getMainHost(mc);
+            if (host != null) {
+                original = mainHand ? SplitPersonalityControlClient.getHostHeldItem(host) : host.getOffhandItem();
+            } else {
+                original = mainHand ? player.getMainHandItem() : player.getOffhandItem();
+            }
+        } else {
+            original = mainHand ? player.getMainHandItem() : player.getOffhandItem();
+        }
         ItemStack eventRes = AllowItemShowInHand.EVENT.invoker().allowShowInHand(player, original, mainHand);
         return eventRes != null ? eventRes : original;
     }

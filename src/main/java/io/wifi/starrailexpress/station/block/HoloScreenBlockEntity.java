@@ -1,6 +1,8 @@
 package io.wifi.starrailexpress.station.block;
+import io.wifi.utils.SreI18n;
 
 import io.wifi.starrailexpress.station.StationBlocks;
+import io.wifi.starrailexpress.station.StationInfoService;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
@@ -12,9 +14,11 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
@@ -22,6 +26,7 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * 悬浮电子屏方块实体：存储屏幕尺寸、悬浮高度、Shader 样式与交互动作。
@@ -32,19 +37,21 @@ public class HoloScreenBlockEntity extends BlockEntity {
     public static final int STYLE_COSMIC_CINEMA = 1;
     public static final int STYLE_SILVER_SIGN = 2;
     public static final int STYLE_VIOLET_WARP = 3;
+    public static final int STYLE_AMBER_GOLD = 4;
+    public static final int STYLE_TEAL_MINT = 5;
 
     private static final String[] CINEMA_CHANNELS = {
-            "频道 01 · 星穹奇点引力波",
-            "频道 02 · 终末列车曲速跃迁",
-            "频道 03 · 量子脉冲实时扫描",
-            "频道 04 · 极光深空星云观测"
+            SreI18n.tr("sre.auto.027765b82021"),
+            SreI18n.tr("sre.auto.a9ed1e219a44"),
+            SreI18n.tr("sre.auto.5bfa3cb49a0b"),
+            SreI18n.tr("sre.auto.ec4ca29661f8")
     };
 
-    private String title = "终末星空列车 · 全息终端";
+    private String title = SreI18n.tr("sre.auto.4bd87d93a52c");
     private String subtitle = "THE ENDLESS STAR TRAIN";
     private final List<String> lines = new ArrayList<>(List.of(
-            "系统状态: 在线 · 护盾正常",
-            "右键屏幕与空间站终端交互"
+            SreI18n.tr("sre.auto.dab5b86c7610"),
+            SreI18n.tr("sre.auto.50cf6e08e690")
     ));
     private float width = 4.2f;
     private float height = 2.4f;
@@ -52,6 +59,7 @@ public class HoloScreenBlockEntity extends BlockEntity {
     private int style = STYLE_CYAN_HUD;
     private int channel = 0;
     private String action = "directory";
+    private String infoSource = "";
 
     public HoloScreenBlockEntity(BlockPos pos, BlockState state) {
         super(StationBlocks.HOLO_SCREEN_ENTITY, pos, state);
@@ -60,6 +68,12 @@ public class HoloScreenBlockEntity extends BlockEntity {
     public void configure(String title, String subtitle, List<String> lines,
                           float width, float height, float offsetY,
                           int style, int channel, String action) {
+        configure(title, subtitle, lines, width, height, offsetY, style, channel, action, "");
+    }
+
+    public void configure(String title, String subtitle, List<String> lines,
+                          float width, float height, float offsetY,
+                          int style, int channel, String action, String infoSource) {
         this.title = title != null ? title : "";
         this.subtitle = subtitle != null ? subtitle : "";
         this.lines.clear();
@@ -72,7 +86,39 @@ public class HoloScreenBlockEntity extends BlockEntity {
         this.style = style;
         this.channel = Math.floorMod(channel, 4);
         this.action = action != null ? action : "none";
+        this.infoSource = infoSource != null ? infoSource : "";
+        if (this.level instanceof ServerLevel serverLevel && !this.infoSource.isEmpty()) {
+            refreshDynamicContent(serverLevel, false);
+        }
         sync();
+    }
+
+    public static void serverTick(Level level, BlockPos pos, BlockState state, HoloScreenBlockEntity be) {
+        if (!(level instanceof ServerLevel serverLevel) || be.infoSource.isEmpty()) {
+            return;
+        }
+        if (((level.getGameTime() + Math.abs(pos.asLong())) % 40L) != 0L) {
+            return;
+        }
+        be.refreshDynamicContent(serverLevel, true);
+    }
+
+    private void refreshDynamicContent(ServerLevel level, boolean notifyClient) {
+        StationInfoService.DynamicScreenContent content = StationInfoService.computeContent(level, infoSource);
+        if (content == null) {
+            return;
+        }
+        String nextSub = content.subtitle() != null ? content.subtitle() : "";
+        List<String> nextLines = content.lines() != null ? content.lines() : List.of();
+        if (Objects.equals(this.subtitle, nextSub) && Objects.equals(this.lines, nextLines)) {
+            return;
+        }
+        this.subtitle = nextSub;
+        this.lines.clear();
+        this.lines.addAll(nextLines);
+        if (notifyClient) {
+            sync();
+        }
     }
 
     public void cycleCinemaChannel(ServerPlayer player) {
@@ -84,7 +130,7 @@ public class HoloScreenBlockEntity extends BlockEntity {
                     SoundSource.BLOCKS, 0.8f, 1.15f + this.channel * 0.12f);
         }
         player.displayClientMessage(
-                Component.literal("✦ [星穹观影厅] 已切换投影：" + this.subtitle).withStyle(ChatFormatting.AQUA),
+                Component.literal(SreI18n.tr("sre.auto.9b862902d8a5") + this.subtitle).withStyle(ChatFormatting.AQUA),
                 true);
     }
 
@@ -112,6 +158,7 @@ public class HoloScreenBlockEntity extends BlockEntity {
         tag.putInt("Style", style);
         tag.putInt("Channel", channel);
         tag.putString("Action", action);
+        tag.putString("InfoSource", infoSource);
     }
 
     @Override
@@ -132,6 +179,7 @@ public class HoloScreenBlockEntity extends BlockEntity {
         if (tag.contains("Style")) style = tag.getInt("Style");
         if (tag.contains("Channel")) channel = tag.getInt("Channel");
         if (tag.contains("Action")) action = tag.getString("Action");
+        if (tag.contains("InfoSource")) infoSource = tag.getString("InfoSource");
     }
 
     @Nullable
@@ -154,4 +202,5 @@ public class HoloScreenBlockEntity extends BlockEntity {
     public int getStyle() { return style; }
     public int getChannel() { return channel; }
     public String getAction() { return action; }
+    public String getInfoSource() { return infoSource; }
 }

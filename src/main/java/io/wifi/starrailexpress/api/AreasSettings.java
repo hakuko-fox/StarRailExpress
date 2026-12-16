@@ -104,6 +104,14 @@ public class AreasSettings {
         clear, rain, thunder
     }
 
+    public static enum WorldShaderPreset {
+        NONE, JIANGNAN_INK_SHANSHUI
+    }
+
+    public static enum LandscapeHorizonPreset {
+        NONE, JIANGNAN_MISTY_MOUNTAINS
+    }
+
     /** 背景音效类型：train/wind/sand_storm/snow_storm/circus。空字符串或未设置时默认 train。 */
     public static enum BackgroundAmbienceSound {
         none, train, wind, sand_storm, snow_storm, circus, flower_sea, indoor_music, unwelcome_school, zenrianbanka,
@@ -178,6 +186,18 @@ public class AreasSettings {
     @Category("action")
     public boolean minigameQuestEnabled = false;
 
+    @Category("action")
+    public boolean minigameInMoodTasks = true;
+
+    @Category("action")
+    public boolean minigameOnlyTasks = false;
+
+    @Category("action")
+    public int minigameTaskTokenReward = -1;
+
+    @Category("action")
+    public int minigameMoodExtraCoins = -1;
+
     // 重力modifier（默认0）
     @Category("action")
     public double gravityModifier = 0;
@@ -211,6 +231,10 @@ public class AreasSettings {
     @Category("visual")
     public FogShape fogShape = FogShape.SPHERE;
 
+    // 自定义雾气颜色（十六进制 RGB，如 #2A3B4C，留空使用默认雾色）
+    @Category("visual")
+    public String fogColor = "";
+
     // 天气配置（默认晴天）
     @Category("visual")
     public MinecraftWeather weather = MinecraftWeather.clear; // clear, rain, thunder
@@ -226,6 +250,15 @@ public class AreasSettings {
     // 天气循环配置（默认关闭）
     @Category("visual")
     public boolean weatherCycle = false;
+
+    @Category("visual")
+    public WorldShaderPreset worldShaderPreset = WorldShaderPreset.NONE;
+
+    @Category("visual")
+    public float worldShaderStrength = 0.92f;
+
+    @Category("visual")
+    public LandscapeHorizonPreset landscapeHorizonPreset = LandscapeHorizonPreset.NONE;
 
     // ==================== skybox ====================
     /** 是否启用天空盒（默认不启用）。不启用时地图使用原版天空，不会有天空盒。 */

@@ -14,6 +14,7 @@
  */
 
 package io.wifi.starrailexpress.client.gui.screen.ingame;
+import io.wifi.utils.SreI18n;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -28,10 +29,15 @@ import io.wifi.starrailexpress.api.SRERole;
 import io.wifi.starrailexpress.cca.DynamicShopComponent;
 import io.wifi.starrailexpress.cca.ParticipationComponent;
 import io.wifi.starrailexpress.client.SREClient;
+import io.wifi.starrailexpress.client.gui.screen.RoleJourneyScreen;
 import io.wifi.starrailexpress.client.gui.StoreRenderer;
+import io.wifi.starrailexpress.client.gui.anim.GuiAnim;
+import io.wifi.starrailexpress.client.stats.ClientPlayerStatsCache;
 import io.wifi.starrailexpress.client.ui.SRETheme;
 import io.wifi.starrailexpress.client.ui.UiSurface;
+import io.wifi.starrailexpress.client.ui.UiText;
 import io.wifi.starrailexpress.client.util.ClientSkinCache;
+import io.wifi.starrailexpress.stats.PlayerStats;
 import io.wifi.starrailexpress.event.client.LimitedInventoryScreenEvents;
 import io.wifi.starrailexpress.game.ShopContent;
 import io.wifi.starrailexpress.network.original.StoreBuyPayload;
@@ -39,6 +45,7 @@ import io.wifi.starrailexpress.util.ShopEntry;
 import io.wifi.starrailexpress.client.gui.widget.SreButton;
 import io.wifi.starrailexpress.training.client.TrainingClient;
 import io.wifi.utils.client.betterrender.FakeGuiGraphics;
+import pro.fazeclan.river.stupid_express.client.modifier.split_personality.SplitPersonalityControlClient;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
@@ -83,6 +90,7 @@ public class LimitedInventoryScreen extends LimitedHandledScreen<InventoryMenu> 
     private static final int SHOP_TOP_SAFE_Y = 22;
 
     public final LocalPlayer player;
+    public final Player bodyPlayer;
 
     /** 本次打开背包时创建的职业扩展实例（每次打开新建；resize/reinit 复用同一实例）。 */
     private RoleInventoryScreenExtension roleExtension = null;
@@ -91,8 +99,19 @@ public class LimitedInventoryScreen extends LimitedHandledScreen<InventoryMenu> 
     private SreButton trainingButton;
 
     public LimitedInventoryScreen(@NotNull LocalPlayer player) {
-        super(player.inventoryMenu, player.getInventory(), Component.empty());
+        this(player, SplitPersonalityControlClient.resolveBodyPlayer(player));
+    }
+
+    private LimitedInventoryScreen(@NotNull LocalPlayer player, @NotNull Player bodyPlayer) {
+        super(bodyPlayer.inventoryMenu, bodyPlayer.getInventory(), Component.empty());
         this.player = player;
+        this.bodyPlayer = bodyPlayer;
+    }
+
+    private boolean canOperateSharedBody() {
+        return !SplitPersonalityControlClient.isMainControlledBySecond(this.minecraft)
+                && (!SplitPersonalityControlClient.isSecondMerged(this.minecraft)
+                        || SplitPersonalityControlClient.isSecondControllingMain(this.minecraft));
     }
 
     public Button menuButton = null;
@@ -128,7 +147,7 @@ public class LimitedInventoryScreen extends LimitedHandledScreen<InventoryMenu> 
     private static final int MENU_CELL_CY = 110;
     private static final int MENU_BTN_W = 36, MENU_BTN_H = 28;
     private static final int MENU_PER_PAGE = MENU_CELL_CX.length;
-    private static final String FOUR_CJK_CHARACTERS = "中中中中";
+    private static final String FOUR_CJK_CHARACTERS = SreI18n.tr("sre.auto.1cc0f1eb9c4d");
     // 底部 9 个快捷栏槽位
     private static final int HOTBAR_FIRST_X = 7, HOTBAR_Y = 141, HOTBAR_STEP = 18;
     // 翻页栏（中部分隔条）
@@ -144,6 +163,7 @@ public class LimitedInventoryScreen extends LimitedHandledScreen<InventoryMenu> 
      * 复用同一个包装实例绘制信息行；界面渲染时不在 Gui.render 帧内，FakeGuiGraphics 会直接透传给真实 GuiGraphics。
      */
     private FakeGuiGraphics fakeGraphics = null;
+    private float waitingAvatarHover = 0.0F;
 
     // 右上角：参与 / 不参与本局游戏切换按钮
     private Button participationButton = null;
@@ -162,6 +182,28 @@ public class LimitedInventoryScreen extends LimitedHandledScreen<InventoryMenu> 
         return (this.height - scaled(PANEL_H)) / 2;
     }
 
+    private int waitingAvatarX() {
+        return panelLeft() + scaled(HEAD_CX - HEAD_SIZE / 2);
+    }
+
+    private int waitingAvatarY() {
+        return panelTop() + scaled(HEAD_CY - HEAD_SIZE / 2);
+    }
+
+    private int waitingAvatarSize() {
+        return scaled(HEAD_SIZE);
+    }
+
+    private boolean isMouseOverWaitingAvatar(double mouseX, double mouseY) {
+        if (isGameActive() || echoPanel != null || this.player == null) {
+            return false;
+        }
+        int x = waitingAvatarX();
+        int y = waitingAvatarY();
+        int size = waitingAvatarSize();
+        return mouseX >= x && mouseX < x + size && mouseY >= y && mouseY < y + size;
+    }
+
     /**
      * 判断游戏是否已开始（gameComponent存在且玩家存活在生存模式）
      */
@@ -174,7 +216,7 @@ public class LimitedInventoryScreen extends LimitedHandledScreen<InventoryMenu> 
         if (SREClient.gameComponent == null) {
             return null;
         }
-        return SREClient.gameComponent.getRole(this.player);
+        return SREClient.gameComponent.getRole(this.bodyPlayer);
     }
 
     /** 当前背包界面的职业是否附带了页面技能扩展（用于其它扩展/提示自动避让）。 */
@@ -282,15 +324,17 @@ public class LimitedInventoryScreen extends LimitedHandledScreen<InventoryMenu> 
     }
 
     public List<ShopEntry> getShopEntries() {
-        final var player = Minecraft.getInstance().player;
+        if (!canOperateSharedBody())
+            return List.of();
+        final var body = SplitPersonalityControlClient.resolveBodyPlayer(Minecraft.getInstance().player);
         var gameWorldComponent = SREClient.gameComponent;
         if (gameWorldComponent == null)
             return List.of();
         if (SREClient.gameComponent != null && SREClient.isPlayerAliveAndInSurvival()) {
-            final var role = gameWorldComponent.getRole(player);
+            final var role = gameWorldComponent.getRole(body);
             if (role == null)
                 return List.of();
-            return getRoleShopEntries(role, player);
+            return getRoleShopEntries(role, body);
         }
         return List.of();
     }
@@ -331,7 +375,7 @@ public class LimitedInventoryScreen extends LimitedHandledScreen<InventoryMenu> 
         }
         echoPanel = null;
         var initRole = getCurrentRole();
-        if (roleExtension == null && initRole != null) {
+        if (canOperateSharedBody() && roleExtension == null && initRole != null) {
             roleExtension = initRole.createInventoryScreenExtension();
         }
         LimitedInventoryScreenEvents.INIT.invoker().onInit(this);
@@ -345,12 +389,12 @@ public class LimitedInventoryScreen extends LimitedHandledScreen<InventoryMenu> 
         shopCurrentPage = 0;
 
         List<ShopEntry> entries = getShopEntries();
-        List<ShopEntryDisplayItem> displayAbleEntries = ShopEntryDisplayItem.transferArrayList(entries, player);
+        List<ShopEntryDisplayItem> displayAbleEntries = ShopEntryDisplayItem.transferArrayList(entries, this.bodyPlayer);
 
         if (!displayAbleEntries.isEmpty()) {
             final var gameComponent = SREClient.gameComponent;
             if (gameComponent != null) {
-                final var role = gameComponent.getRole(player);
+                final var role = gameComponent.getRole(this.bodyPlayer);
                 if (role != null && role.getAddChild() != null) {
                     role.getAddChild().accept(this);
                 }
@@ -691,7 +735,7 @@ public class LimitedInventoryScreen extends LimitedHandledScreen<InventoryMenu> 
             renderExtraInventoryPanel(context);
             renderOpenMenuBackdrop(context);
         } else {
-            renderWaitingPanel(context);
+            renderWaitingPanel(context, mouseX, mouseY);
         }
     }
 
@@ -814,17 +858,29 @@ public class LimitedInventoryScreen extends LimitedHandledScreen<InventoryMenu> 
     }
 
     /** 绘制等待面板背景；菜单按钮与真实快捷栏槽位由各自的原生组件绘制。 */
-    private void renderWaitingPanel(GuiGraphics context) {
+    private void renderWaitingPanel(GuiGraphics context, int mouseX, int mouseY) {
         int px = panelLeft();
         int py = panelTop();
         context.blit(WAITED_INVENTORY_2_TEXTURE, px, py, scaled(PANEL_W), scaled(PANEL_H),
                 0, 0, PANEL_W, PANEL_H, 256, 256);
 
-        // 顶部左格：玩家头像
+        // 顶部左格：玩家头像（大厅模式悬停高亮并支持点击进入统计页）
+        int headX = waitingAvatarX();
+        int headY = waitingAvatarY();
+        int headSize = waitingAvatarSize();
         PlayerInfo info = ClientSkinCache.getCachedPlayerInfo(player.getUUID());
         if (info != null && info.getSkin().texture() != null) {
-            PlayerFaceRenderer.draw(context, info.getSkin().texture(),
-                    px + scaled(HEAD_CX - HEAD_SIZE / 2), py + scaled(HEAD_CY - HEAD_SIZE / 2), scaled(HEAD_SIZE));
+            PlayerFaceRenderer.draw(context, info.getSkin().texture(), headX, headY, headSize);
+        }
+        boolean avatarHovered = isMouseOverWaitingAvatar(mouseX, mouseY);
+        waitingAvatarHover = GuiAnim.toggle(waitingAvatarHover, avatarHovered, 12.0F, GuiAnim.frameDeltaSeconds());
+        if (waitingAvatarHover > 0.01F) {
+            int tintAlpha = Math.round(waitingAvatarHover * 38.0F);
+            int borderAlpha = Math.round(waitingAvatarHover * 235.0F);
+            UiSurface.roundRect(context, headX, headY, headX + headSize, headY + headSize,
+                    UiSurface.RADIUS_CHIP, SRETheme.withAlpha(SRETheme.BRASS, tintAlpha));
+            UiSurface.roundBorder(context, headX - 1, headY - 1, headX + headSize + 1, headY + headSize + 1,
+                    UiSurface.RADIUS_CHIP, 1, SRETheme.withAlpha(SRETheme.BRASS_BRIGHT, borderAlpha));
         }
 
         // 顶部右格：玩家名（参与状态由覆盖在下方的切换按钮承担，由原生组件绘制）
@@ -972,6 +1028,16 @@ public class LimitedInventoryScreen extends LimitedHandledScreen<InventoryMenu> 
             editBox.setFocused(false);
             this.setFocused(null);
         }
+        if (button == org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT && isMouseOverWaitingAvatar(mouseX, mouseY)) {
+            if (this.minecraft != null) {
+                this.minecraft.getSoundManager().play(
+                        net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(
+                                net.minecraft.sounds.SoundEvents.UI_BUTTON_CLICK, 1.0F));
+                this.minecraft.setScreen(new io.wifi.starrailexpress.client.gui.screen.PlayerStatsScreen(
+                        this.player.getUUID(), this));
+            }
+            return true;
+        }
         if (echoPanel == null && LimitedInventoryScreenEvents.MOUSE_CLICKED.invoker()
                 .onMouseClicked(this, mouseX, mouseY, button)) {
             return true;
@@ -1011,8 +1077,61 @@ public class LimitedInventoryScreen extends LimitedHandledScreen<InventoryMenu> 
 
         renderTopRightUnifiedCard(context, delta);
         this.drawMouseoverTooltip(context, mouseX, mouseY);
+        if (isMouseOverWaitingAvatar(mouseX, mouseY)) {
+            renderWaitingAvatarTooltip(context, mouseX, mouseY);
+        }
 
         LimitedInventoryScreenEvents.RENDER_TAIL.invoker().onRender(this, context, mouseX, mouseY, delta);
+    }
+
+    /** 大厅模式鼠标悬停头像时浮现「最近统计信息」提示卡（零额外发包，有缓存才附带简报）。 */
+    private void renderWaitingAvatarTooltip(GuiGraphics context, int mouseX, int mouseY) {
+        Component header = UiText.of("screen.limited_inventory.avatar.stats_title");
+        Component actionHint = UiText.of("screen.limited_inventory.avatar.stats_hint");
+        Component summaryLine = null;
+        if (ClientPlayerStatsCache.hasSnapshot(this.player.getUUID())) {
+            PlayerStats cached = ClientPlayerStatsCache.getOrEmpty(this.player.getUUID());
+            int games = cached.getTotalGamesPlayed();
+            double wr = games > 0 ? (double) cached.getTotalWins() / games * 100.0 : 0.0;
+            summaryLine = Component.translatable("screen.limited_inventory.avatar.stats_summary",
+                    games, String.format("%.1f%%", wr), cached.getTotalMvps());
+        }
+
+        int padX = 8;
+        int padY = 6;
+        int textW = Math.max(this.font.width(header), this.font.width(actionHint));
+        if (summaryLine != null) {
+            textW = Math.max(textW, this.font.width(summaryLine));
+        }
+        int lineStep = this.font.lineHeight + 3;
+        int lineCount = summaryLine != null ? 3 : 2;
+        int tipW = textW + padX * 2 + 4;
+        int tipH = padY * 2 + lineCount * lineStep - 3;
+
+        int tipX = mouseX + 10;
+        int tipY = mouseY + 10;
+        if (tipX + tipW > this.width - 4) {
+            tipX = Math.max(4, mouseX - tipW - 10);
+        }
+        if (tipY + tipH > this.height - 4) {
+            tipY = Math.max(4, mouseY - tipH - 10);
+        }
+
+        context.pose().pushPose();
+        context.pose().translate(0, 0, 300.0F);
+        UiSurface.card(context, tipX, tipY, tipW, tipH,
+                SRETheme.withAlpha(SRETheme.SURFACE_TOP, 0xF2), SRETheme.BRASS, UiSurface.RADIUS_CARD);
+        context.fill(tipX + 2, tipY + 3, tipX + 4, tipY + tipH - 3, SRETheme.BRASS);
+        int textX = tipX + padX + 2;
+        int textY = tipY + padY;
+        UiText.draw(context, this.font, header, textX, textY, SRETheme.TITLE);
+        textY += lineStep;
+        if (summaryLine != null) {
+            UiText.draw(context, this.font, summaryLine, textX, textY, SRETheme.TEXT);
+            textY += lineStep;
+        }
+        UiText.draw(context, this.font, actionHint, textX, textY, SRETheme.MUTED);
+        context.pose().popPose();
     }
 
     /** 右上角统一卡片：将金币、代币与信息行收拢到一块与左上角职业卡风格一致的半透明卡片中。 */
@@ -1041,7 +1160,7 @@ public class LimitedInventoryScreen extends LimitedHandledScreen<InventoryMenu> 
 
         SRERole role = getCurrentRole();
         boolean canSeeCoin = role != null && role.canSeeCoin();
-        var minigameTask = io.wifi.starrailexpress.cca.SREPlayerMinigameTaskComponent.KEY.get(this.player);
+        var minigameTask = io.wifi.starrailexpress.cca.SREPlayerMinigameTaskComponent.KEY.get(this.bodyPlayer);
         int tokenCount = minigameTask != null ? minigameTask.getTokens() : 0;
         int headerW = 0;
         if (canSeeCoin) {
@@ -1067,7 +1186,8 @@ public class LimitedInventoryScreen extends LimitedHandledScreen<InventoryMenu> 
             int cardX = this.width - 8 - cardW;
             int cardY = 8;
 
-            UiSurface.card(context, cardX, cardY, cardW, cardH, 0xD818181A, SRETheme.BORDER, UiSurface.RADIUS_CARD);
+            UiSurface.card(context, cardX, cardY, cardW, cardH,
+                    SRETheme.withAlpha(SRETheme.SURFACE_TOP, 0xD8), SRETheme.BORDER, UiSurface.RADIUS_CARD);
             context.fill(cardX + cardW - 3, cardY + 3, cardX + cardW - 1, cardY + cardH - 3, SRETheme.BRASS);
             if (hasHeader && !wrappedLines.isEmpty()) {
                 int dividerY = cardY + padY + headerH;
@@ -1106,6 +1226,20 @@ public class LimitedInventoryScreen extends LimitedHandledScreen<InventoryMenu> 
     @Override
     protected void onMouseClick(Slot slot, int slotId, int button, net.minecraft.world.inventory.ClickType type) {
         if (echoPanel != null) return;
+        if (button == org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_RIGHT
+                && type == net.minecraft.world.inventory.ClickType.PICKUP
+                && this.handler.getCarried().isEmpty()
+                && slot != null && slot.hasItem()
+                && slot.getItem().getItem() instanceof org.agmas.noellesroles.wheelchair.ModularChairItem) {
+            if (this.minecraft != null && this.minecraft.player != null
+                    && slot.container == this.minecraft.player.getInventory()) {
+                this.minecraft.getSoundManager().play(
+                        net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(
+                                net.minecraft.sounds.SoundEvents.UI_BUTTON_CLICK, 1.0F));
+                org.agmas.noellesroles.wheelchair.client.ChairClient.openFromInventory(this, slot.index);
+            }
+            return;
+        }
         if (button == org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_RIGHT
                 && type == net.minecraft.world.inventory.ClickType.PICKUP
                 && this.handler.getCarried().isEmpty()
@@ -1207,9 +1341,12 @@ public class LimitedInventoryScreen extends LimitedHandledScreen<InventoryMenu> 
 
     /** 等待面板中部格子按钮：短版 ESC 同款按钮材质，长标题按四个中文字的宽度折行。 */
     public class WaitingMenuCellButton extends Button {
+        private final boolean journey;
+
         public WaitingMenuCellButton(@NotNull Component label, @NotNull OnPress onPress) {
             super(0, -scaled(MENU_BTN_H), scaled(MENU_BTN_W), scaled(MENU_BTN_H), label, onPress,
                     DEFAULT_NARRATION);
+            journey = RoleJourneyScreen.HUB_LABEL.equals(label);
         }
 
         @Override
@@ -1217,6 +1354,18 @@ public class LimitedInventoryScreen extends LimitedHandledScreen<InventoryMenu> 
             if (!this.visible)
                 return;
             Font font = LimitedInventoryScreen.this.font;
+            if (journey) {
+                int cx = getX() + width / 2;
+                int cy = getY() + height / 2;
+                int accent = isHoveredOrFocused() ? SRETheme.BRASS_BRIGHT : SRETheme.GOLD;
+                context.drawCenteredString(font, getMessage(), cx, cy - 11, SRETheme.TEXT);
+                context.drawCenteredString(font, RoleJourneyScreen.hubCount(), cx, cy + 1, accent);
+                context.fill(cx - 13, cy + 12, cx + 13, cy + 13, accent);
+                if (isHoveredOrFocused()) {
+                    LimitedInventoryScreen.this.setTooltipForNextRenderPass(RoleJourneyScreen.hubHint());
+                }
+                return;
+            }
 
             int maxLineWidth = Math.min(Math.max(20, this.width - 6), font.width(FOUR_CJK_CHARACTERS));
             List<FormattedCharSequence> lines = font.split(this.getMessage(), maxLineWidth);
@@ -1282,20 +1431,22 @@ public class LimitedInventoryScreen extends LimitedHandledScreen<InventoryMenu> 
             basePrice = io.wifi.starrailexpress.shop.client.ShopPriceClientCache.overrideBasePrice(this.index,
                     liveEntry.stack(), basePrice);
             int effectivePrice = basePrice;
-            final var clientPlayer = Minecraft.getInstance().player;
-            if (clientPlayer != null) {
+            final var bodyPlayer = SplitPersonalityControlClient.resolveBodyPlayer(Minecraft.getInstance().player);
+            if (bodyPlayer != null) {
                 // 价格键按物品栈区分（自定义列车物品用其自定义 id），与服务端结算、本地条目一致
-                effectivePrice = DynamicShopComponent.KEY.get(clientPlayer)
+                effectivePrice = DynamicShopComponent.KEY.get(bodyPlayer)
                         .effectivePrice(liveEntry.stack(), basePrice);
             }
             // 价格按条目货币类型显示：数字 + 该货币的字形（字形码位由 ShopEntry.Currency.iconText() 提供）
             ShopEntry.Currency currency = liveEntry.currency() == null
                     ? ShopEntry.Currency.MONEY
                     : liveEntry.currency();
-            // 折扣券预览：玩家背包里有折扣券、且该商品以金币结算时，显示券面折扣 + 原价，并提示购买将消耗一张券。
+            // 折扣券预览：玩家背包里有折扣券、且该商品以金币结算时，价格直接显示折后价。
+            // 这里【不再】在商品上方绘制「折扣券 X 折（原价 Y）」「购买将消耗 1 张折扣券」等描述行：
+            // 商店条目一多，这些额外文字会与上一行商品的价格文字相互重叠。
             // 折后价与服务端结算保持同一算法（applyDiscount，向下取整），保证显示价 = 实际扣费价。
-            ItemStack coupon = currency == ShopEntry.Currency.MONEY && clientPlayer != null
-                    ? io.wifi.starrailexpress.content.item.DiscountCouponItem.findBestCoupon(clientPlayer)
+            ItemStack coupon = currency == ShopEntry.Currency.MONEY && bodyPlayer != null
+                    ? io.wifi.starrailexpress.content.item.DiscountCouponItem.findBestCoupon(bodyPlayer)
                     : null;
             int couponRate = coupon == null ? 100
                     : io.wifi.starrailexpress.content.item.DiscountCouponItem.getDiscount(coupon);
@@ -1307,19 +1458,6 @@ public class LimitedInventoryScreen extends LimitedHandledScreen<InventoryMenu> 
             int displayY = this.getY() - 9;
             List<Component> renders = new ArrayList<>();
 
-            if (coupon != null) {
-                // 折扣行（金色）：折扣券 X 折 + 原价
-                displayY -= 12;
-                renders.add(Component.translatable("gui.starrailexpress.shop.coupon_discount",
-                        io.wifi.starrailexpress.content.item.DiscountCouponItem.formatZhe(couponRate),
-                        couponRate,
-                        currency.formatAmount(effectivePrice).withStyle(net.minecraft.ChatFormatting.GRAY))
-                        .withStyle(net.minecraft.ChatFormatting.GOLD));
-                // 消耗提示（灰色）
-                displayY -= 12;
-                renders.add(Component.translatable("gui.starrailexpress.shop.coupon_consume")
-                        .withStyle(net.minecraft.ChatFormatting.GRAY));
-            }
             if (effectivePrice < basePrice) {
                 displayY -= 12;
                 renders.add(Component.translatable("gui.starrailexpress.shop.discount",

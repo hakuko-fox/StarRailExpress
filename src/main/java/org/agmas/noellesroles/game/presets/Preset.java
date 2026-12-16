@@ -14,6 +14,7 @@
  */
 
 package org.agmas.noellesroles.game.presets;
+import io.wifi.utils.SreI18n;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -222,13 +223,24 @@ public class Preset {
         /**
          * 获取所有预设及其描述
          */
+        public static String getDisplayName(String name) {
+            if (name == null) return "";
+            if (name.equals("low_level")) return SreI18n.tr("preset.noellesroles.low_level");
+            if (name.equals("medium_level")) return SreI18n.tr("preset.noellesroles.medium_level");
+            if (name.equals("high_level")) return SreI18n.tr("preset.noellesroles.high_level");
+            return name;
+        }
+
+        /**
+         * 获取所有预设及其描述
+         */
         public static Map<String, String> getAllPresetDescriptions() {
             Map<String, String> descriptions = new HashMap<>();
             for (Map.Entry<String, Preset> entry : defaultPresets.entrySet()) {
                 descriptions.put(entry.getKey(), entry.getValue().getDescription());
             }
             for (Map.Entry<String, Preset> entry : customPresets.entrySet()) {
-                descriptions.put(entry.getKey() + " (自定义)", entry.getValue().getDescription());
+                descriptions.put(entry.getKey() + SreI18n.tr("sre.auto.a4235cf2bd74"), entry.getValue().getDescription());
             }
             return descriptions;
         }

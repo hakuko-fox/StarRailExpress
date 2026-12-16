@@ -19,6 +19,7 @@ import io.wifi.ConfigCompact.ui.RoleManageConfigUI;
 import io.wifi.starrailexpress.SRE;
 import io.wifi.starrailexpress.api.SRERole;
 import io.wifi.starrailexpress.cca.AreasWorldComponent;
+import io.wifi.starrailexpress.cca.SREPlayerMinigameTaskComponent;
 import io.wifi.starrailexpress.client.SREClient;
 import io.wifi.starrailexpress.client.data.ClientRoleRosterCache;
 import io.wifi.starrailexpress.roster.RoleRosterManager;
@@ -29,10 +30,14 @@ import org.agmas.harpymodloader.config.HarpyModLoaderConfig;
 import org.agmas.harpymodloader.modifiers.SREModifier;
 import org.agmas.noellesroles.client.utils.RoleDisabledUtilsForClient;
 
+import org.agmas.noellesroles.utils.TestRoleHelper;
 import java.util.Set;
 
 public class SREDisableManager {
     public static HarpyModLoaderConfig config = HarpyModLoaderConfig.instance();
+
+    /** 运行期临时放行测试中职业，不写入配置文件。 */
+    public static volatile boolean testRolesTemporarilyEnabled = false;
 
     /** 地图禁用的职业 ID；组件或设置缺失时返回空集合。 */
     private static Set<String> areaDisabledRoles(AreasWorldComponent areas) {
@@ -61,10 +66,18 @@ public class SREDisableManager {
                 || !RoleRosterManager.isModifierEnabled(modifier);
     }
     public static boolean isRoleDisabled(SRERole role) {
+        if (role != null && io.wifi.starrailexpress.unlock.RoleJourney.locked(role.identifier().toString()))
+            return true;
+        if (role != null && testRolesTemporarilyEnabled && TestRoleHelper.isTestRole(role))
+            return false;
         if (role == null)
             return true;
         if (FabricLoader.getInstance().getEnvironmentType().equals(EnvType.CLIENT)) {
             if (SREClient.areaComponent != null) {
+                if (SREPlayerMinigameTaskComponent.isOnlyMinigameTaskModeActive(SREClient.areaComponent.areasSettings)
+                        && SREPlayerMinigameTaskComponent.isRoleExcludedInMinigameOnlyMode(role.identifier())) {
+                    return true;
+                }
                 if (areaDisabledRoles(SREClient.areaComponent).contains(role.identifier().toString()))
                     return true;
             }
@@ -91,6 +104,10 @@ public class SREDisableManager {
         }
         if (SRE.SERVER != null) {
             var cca = AreasWorldComponent.KEY.get(SRE.SERVER.overworld());
+            if (SREPlayerMinigameTaskComponent.isOnlyMinigameTaskModeActive(cca.areasSettings)
+                    && SREPlayerMinigameTaskComponent.isRoleExcludedInMinigameOnlyMode(role.identifier())) {
+                return true;
+            }
             if (areaDisabledRoles(cca).contains(role.identifier().toString())) {
                 return true;
             }
@@ -104,8 +121,14 @@ public class SREDisableManager {
     }
 
     public static boolean isModifierDisabled(SREModifier modifier) {
+        if (modifier == null)
+            return true;
         if (FabricLoader.getInstance().getEnvironmentType().equals(EnvType.CLIENT)) {
             if (SREClient.areaComponent != null) {
+                if (SREPlayerMinigameTaskComponent.isOnlyMinigameTaskModeActive(SREClient.areaComponent.areasSettings)
+                        && SREPlayerMinigameTaskComponent.isModifierExcludedInMinigameOnlyMode(modifier.identifier())) {
+                    return true;
+                }
                 if (areaDisabledModifiers(SREClient.areaComponent).contains(modifier.identifier().toString()))
                     return true;
             }
@@ -133,6 +156,10 @@ public class SREDisableManager {
 
         if (SRE.SERVER != null) {
             var cca = AreasWorldComponent.KEY.get(SRE.SERVER.overworld());
+            if (SREPlayerMinigameTaskComponent.isOnlyMinigameTaskModeActive(cca.areasSettings)
+                    && SREPlayerMinigameTaskComponent.isModifierExcludedInMinigameOnlyMode(modifier.identifier())) {
+                return true;
+            }
             if (areaDisabledModifiers(cca).contains(modifier.identifier().toString())) {
                 return true;
             }
@@ -177,6 +204,8 @@ public class SREDisableManager {
     }
 
     public static boolean isRoleConfigDisabled(SRERole role) {
+        if (role != null && io.wifi.starrailexpress.unlock.RoleJourney.locked(role.identifier().toString()))
+            return true;
         if (FabricLoader.getInstance().getEnvironmentType().equals(EnvType.CLIENT)) {
             if (!RoleManageConfigUI.RoleEnableStatus.isEmpty()) {
                 if (!RoleManageConfigUI.RoleEnableStatus.getOrDefault(role.identifier().toString(), true))

@@ -14,6 +14,7 @@
  */
 
 package io.wifi.starrailexpress.game;
+import io.wifi.utils.SreI18n;
 
 import com.google.gson.*;
 import io.wifi.starrailexpress.SRE;
@@ -92,7 +93,7 @@ public class MapManager {
             throws IOException {
         Path mapConfigPath = resolveMapConfigPath(serverWorld, mapName);
         if (!Files.isRegularFile(mapConfigPath)) {
-            throw new IOException("地图配置不存在: " + mapName);
+            throw new IOException(SreI18n.tr("sre.auto.8d1238bf0637") + mapName);
         }
         JsonObject root;
         try (FileReader reader = new FileReader(mapConfigPath.toFile(), StandardCharsets.UTF_8)) {
@@ -386,6 +387,9 @@ public class MapManager {
                 settings.fogShape = AreasSettings.FogShape
                         .valueOf(jsonObject.get("fogShape").getAsString().toUpperCase());
             }
+            if (jsonObject.has("fogColor") && jsonObject.get("fogColor").isJsonPrimitive()) {
+                settings.fogColor = jsonObject.get("fogColor").getAsString();
+            }
             if (jsonObject.has("weather")) {
                 settings.weather = AreasSettings.MinecraftWeather
                         .valueOf(jsonObject.get("weather").getAsString());
@@ -421,6 +425,18 @@ public class MapManager {
             }
             if (jsonObject.has("minigameQuestEnabled")) {
                 settings.minigameQuestEnabled = jsonObject.get("minigameQuestEnabled").getAsBoolean();
+            }
+            if (jsonObject.has("minigameInMoodTasks")) {
+                settings.minigameInMoodTasks = jsonObject.get("minigameInMoodTasks").getAsBoolean();
+            }
+            if (jsonObject.has("minigameOnlyTasks")) {
+                settings.minigameOnlyTasks = jsonObject.get("minigameOnlyTasks").getAsBoolean();
+            }
+            if (jsonObject.has("minigameTaskTokenReward")) {
+                settings.minigameTaskTokenReward = jsonObject.get("minigameTaskTokenReward").getAsInt();
+            }
+            if (jsonObject.has("minigameMoodExtraCoins")) {
+                settings.minigameMoodExtraCoins = jsonObject.get("minigameMoodExtraCoins").getAsInt();
             }
             if (jsonObject.has("planeCrashEventEnabled")) {
                 settings.planeCrashEventEnabled = jsonObject.get("planeCrashEventEnabled").getAsBoolean();
@@ -487,8 +503,20 @@ public class MapManager {
         if (settings.fogShape == null) {
             settings.fogShape = AreasSettings.FogShape.SPHERE;
         }
+        if (settings.fogColor == null) {
+            settings.fogColor = "";
+        }
         if (settings.skyboxType == null) {
             settings.skyboxType = io.wifi.starrailexpress.skybox.SkyboxType.PIXEL_NIGHT;
+        }
+        if (settings.worldShaderPreset == null) {
+            settings.worldShaderPreset = AreasSettings.WorldShaderPreset.NONE;
+        }
+        if (!Float.isFinite(settings.worldShaderStrength) || settings.worldShaderStrength <= 0f) {
+            settings.worldShaderStrength = 0.92f;
+        }
+        if (settings.landscapeHorizonPreset == null) {
+            settings.landscapeHorizonPreset = AreasSettings.LandscapeHorizonPreset.NONE;
         }
         if (settings.sceneOutsideSound == null) {
             settings.sceneOutsideSound = AreasSettings.BackgroundAmbienceSound.train;
@@ -535,11 +563,99 @@ public class MapManager {
      * @return 是否成功加载
      */
     public static boolean loadMap(ServerLevel serverWorld, String mapName) {
-        // 优先加载统一压缩地图包 (.sremap)，不存在时无缝回退旧版 train_maps/*.json
-        if (io.wifi.starrailexpress.mapsystem.MapPackageLoader.tryLoadPackageConfigSync(serverWorld, mapName, null)) {
-            return true;
+        // 优先加载统一压缩地图包 (.sremap)，失败或不存在时回退旧版 train_maps/*.json
+        if (io.wifi.starrailexpress.mapsystem.MapPackageRepository.hasPackage(serverWorld.getServer(), mapName)) {
+            if (io.wifi.starrailexpress.mapsystem.MapPackageLoader.tryLoadPackageConfigSync(serverWorld, mapName, null)) {
+                // 地图包被应用后如果一个可用的重置区域都没有，说明这是一次「空打包」或损坏的导出
+                //（模板区与粘贴区同时为 0,0,0,0,0,0）。此时若旧版 JSON 配置可用，优先回退到 JSON，
+                // 否则玩家会被送到默认游玩区（世界原点）而不是真正的地图。
+                if (!AreasWorldComponent.KEY.get(serverWorld).hasUsableResetRegion()
+                        && legacyConfigHasUsableResetArea(serverWorld, mapName)) {
+                    SRE.LOGGER.warn(
+                            "Map package '{}' carries no usable reset area (empty/broken export); "
+                                    + "falling back to legacy JSON config in train_maps.",
+                            mapName);
+                    io.wifi.starrailexpress.mapsystem.MapPackageLoader.clearDimension(serverWorld);
+                    return loadLegacyJsonMap(serverWorld, mapName);
+                }
+                return true;
+            }
+            SRE.LOGGER.warn("Failed to load .sremap package '{}' via MapManager.loadMap, falling back to legacy JSON", mapName);
         }
-        return loadLegacyJsonMap(serverWorld, mapName);
+        if (!loadLegacyJsonMap(serverWorld, mapName)) {
+            if (io.wifi.starrailexpress.game.modes.doors.map.DoorMapConfig.isBuiltInId(mapName)) {
+                return io.wifi.starrailexpress.game.modes.doors.map.DoorMapConfig.applyBuiltInMap(serverWorld);
+            }
+            return false;
+        }
+        io.wifi.starrailexpress.mapsystem.MapPackageLoader.clearDimension(serverWorld);
+        return true;
+    }
+
+    /**
+     * 检查旧版 {@code train_maps/<name>.json} 是否存在可用的重置区域。
+     *
+     * <p>用于判定「地图包是空导出、旧版 JSON 才是真正的配置」这一情形，避免空地图包遮蔽正确的 JSON。
+     */
+    public static boolean legacyConfigHasUsableResetArea(ServerLevel serverWorld, String mapName) {
+        try {
+            Path path = resolveMapConfigPath(serverWorld, mapName);
+            if (!Files.isRegularFile(path)) return false;
+            JsonObject root = JsonParser
+                    .parseString(Files.readString(path, StandardCharsets.UTF_8))
+                    .getAsJsonObject();
+            return !isDegenerateJsonBox(root, "resetPasteArea")
+                    || !isDegenerateJsonBox(root, "resetTemplateArea");
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static boolean isDegenerateJsonBox(JsonObject root, String key) {
+        if (!root.has(key) || !root.get(key).isJsonObject()) return true;
+        JsonObject box = root.getAsJsonObject(key);
+        double minX = box.has("minX") ? box.get("minX").getAsDouble() : 0.0D;
+        double minY = box.has("minY") ? box.get("minY").getAsDouble() : 0.0D;
+        double minZ = box.has("minZ") ? box.get("minZ").getAsDouble() : 0.0D;
+        double maxX = box.has("maxX") ? box.get("maxX").getAsDouble() : 0.0D;
+        double maxY = box.has("maxY") ? box.get("maxY").getAsDouble() : 0.0D;
+        double maxZ = box.has("maxZ") ? box.get("maxZ").getAsDouble() : 0.0D;
+        return (maxX - minX) <= 0.001 && (maxY - minY) <= 0.001 && (maxZ - minZ) <= 0.001;
+    }
+
+    /**
+     * 描述当前地图配置的实际来源，便于排查「改了 JSON 却没生效」的问题。
+     *
+     * <p>优先级：{@code <world>/sre_maps/<id>.sremap} &gt; {@code <gameDir>/sre_maps/<id>.sremap} &gt;
+     * {@code <world>/train_maps/<id>.json}。地图包存在时会遮蔽同名的旧版 JSON。
+     */
+    public static String describeConfigSource(ServerLevel serverWorld, String mapName) {
+        if (mapName == null || mapName.isBlank()) return "(no map loaded)";
+        StringBuilder sb = new StringBuilder();
+        try {
+            var pkgPath = io.wifi.starrailexpress.mapsystem.MapPackageRepository.findPackageFile(
+                    serverWorld.getServer(), mapName);
+            Path legacyPath = resolveMapConfigPath(serverWorld, mapName);
+            boolean legacyExists = Files.isRegularFile(legacyPath);
+            boolean packageActive = io.wifi.starrailexpress.mapsystem.MapPackageLoader.activeState(serverWorld)
+                    .map(state -> state.mapId().equals(mapName))
+                    .orElse(false);
+            if (pkgPath.isPresent()) {
+                sb.append("sremap package: ").append(pkgPath.get());
+                sb.append(packageActive ? " [ACTIVE]" : " [will shadow legacy JSON on next load]");
+            } else if (legacyExists) {
+                sb.append("legacy JSON: ").append(legacyPath);
+            } else {
+                sb.append("(no config file found for '").append(mapName).append("')");
+                return sb.toString();
+            }
+            if (pkgPath.isPresent() && legacyExists) {
+                sb.append(" | legacy JSON (shadowed): ").append(legacyPath);
+            }
+        } catch (Exception e) {
+            sb.append("(failed to resolve config source: ").append(e.getMessage()).append(")");
+        }
+        return sb.toString();
     }
 
     /** 兼容旧版 train_maps/*.json 的加载实现。 */
@@ -871,11 +987,11 @@ public class MapManager {
             Files.createDirectories(importsDir);
             Path source = importsDir.resolve(safeFilename).normalize();
             if (!source.startsWith(importsDir) || !Files.isRegularFile(source)) {
-                return ImportResult.failure("导入文件不存在: map_imports/" + safeFilename);
+                return ImportResult.failure(SreI18n.tr("sre.auto.88cb2a1fcf2f") + safeFilename);
             }
             long size = Files.size(source);
             if (size <= 0L || size > MAX_IMPORTED_MAP_BYTES) {
-                return ImportResult.failure("地图配置必须小于 8 MiB 且不能为空");
+                return ImportResult.failure(SreI18n.tr("sre.auto.403208a36815"));
             }
 
             JsonElement parsed;
@@ -883,7 +999,7 @@ public class MapManager {
                 parsed = JsonParser.parseReader(reader);
             }
             if (!parsed.isJsonObject()) {
-                return ImportResult.failure("地图配置根节点必须是 JSON 对象");
+                return ImportResult.failure(SreI18n.tr("sre.auto.b185485cf44f"));
             }
             String validationError = validateImportedMapObject(parsed.getAsJsonObject());
             if (validationError != null) {
@@ -892,7 +1008,7 @@ public class MapManager {
 
             Path target = resolveMapConfigPath(serverWorld, mapName);
             if (Files.exists(target) && !overwrite) {
-                return ImportResult.failure("目标地图已存在，请使用覆盖导入");
+                return ImportResult.failure(SreI18n.tr("sre.auto.924d3de0a299"));
             }
             Files.createDirectories(target.getParent());
             Path temp = target.resolveSibling(target.getFileName() + ".import.tmp");
@@ -902,11 +1018,11 @@ public class MapManager {
             String normalizedName = normalizedMapName(mapName);
             boolean loaded = loadMap(serverWorld, normalizedName);
             return new ImportResult(true, loaded, loaded
-                    ? "已导入并载入地图 " + normalizedName
-                    : "配置已导入，但载入失败，请检查必需字段");
+                    ? SreI18n.tr("sre.auto.c561ead19889") + normalizedName
+                    : SreI18n.tr("sre.auto.be8a747e022a"));
         } catch (Exception e) {
             SRE.LOGGER.error("Failed to import map config {} as {}", filename, mapName, e);
-            return ImportResult.failure("导入失败: " + e.getMessage());
+            return ImportResult.failure(SreI18n.tr("sre.auto.45332d135f83") + e.getMessage());
         }
     }
 
@@ -927,40 +1043,40 @@ public class MapManager {
         Files.createDirectories(mapsDir);
         Path target = mapsDir.resolve(normalizedMapName(mapName) + ".json").normalize();
         if (!target.startsWith(mapsDir)) {
-            throw new IOException("地图名称超出 train_maps 目录");
+            throw new IOException(SreI18n.tr("sre.auto.3b9509218b08"));
         }
         return target;
     }
 
     private static String normalizedMapName(String mapName) {
         if (mapName == null) {
-            throw new IllegalArgumentException("地图名称不能为空");
+            throw new IllegalArgumentException(SreI18n.tr("sre.auto.4f2d7b588cd4"));
         }
         String value = mapName.trim().replace('\\', '/');
         if (value.endsWith(".json")) {
             value = value.substring(0, value.length() - 5);
         }
         if (value.isBlank() || value.length() > 128 || value.startsWith("/") || value.endsWith("/")) {
-            throw new IllegalArgumentException("地图名称为空、过长或格式无效");
+            throw new IllegalArgumentException(SreI18n.tr("sre.auto.50932bd549f3"));
         }
         for (String segment : value.split("/", -1)) {
             if (segment.isBlank() || ".".equals(segment) || "..".equals(segment) || segment.contains(":")) {
-                throw new IllegalArgumentException("地图名称包含不安全的路径片段");
+                throw new IllegalArgumentException(SreI18n.tr("sre.auto.f8df3b95ebd1"));
             }
         }
         Path relative;
         try {
             relative = Path.of(value).normalize();
         } catch (Exception e) {
-            throw new IllegalArgumentException("地图名称包含无效字符", e);
+            throw new IllegalArgumentException(SreI18n.tr("sre.auto.a8e73b6cbf52"), e);
         }
         if (relative.isAbsolute() || relative.getNameCount() == 0) {
-            throw new IllegalArgumentException("地图名称必须是相对路径");
+            throw new IllegalArgumentException(SreI18n.tr("sre.auto.5c5b21f71c3b"));
         }
         for (Path part : relative) {
             String segment = part.toString();
             if (segment.isBlank() || ".".equals(segment) || "..".equals(segment) || segment.contains(":")) {
-                throw new IllegalArgumentException("地图名称包含不安全的路径片段");
+                throw new IllegalArgumentException(SreI18n.tr("sre.auto.f8df3b95ebd1"));
             }
         }
         return relative.toString().replace(File.separatorChar, '/');
@@ -968,7 +1084,7 @@ public class MapManager {
 
     private static String safeImportFilename(String filename) {
         if (filename == null || filename.isBlank()) {
-            throw new IllegalArgumentException("导入文件名不能为空");
+            throw new IllegalArgumentException(SreI18n.tr("sre.auto.e848e42080e8"));
         }
         String value = filename.trim();
         if (!value.endsWith(".json")) {
@@ -976,7 +1092,7 @@ public class MapManager {
         }
         Path name = Path.of(value).getFileName();
         if (!name.toString().equals(value) || value.contains("..")) {
-            throw new IllegalArgumentException("导入文件名不安全");
+            throw new IllegalArgumentException(SreI18n.tr("sre.auto.bf6ad8d3bb78"));
         }
         return value;
     }
@@ -988,7 +1104,7 @@ public class MapManager {
         };
         for (String key : requiredObjects) {
             if (!root.has(key) || !root.get(key).isJsonObject()) {
-                return "地图配置缺少必需对象: " + key;
+                return SreI18n.tr("sre.auto.1b01f0e64ce4") + key;
             }
         }
         return null;
@@ -1009,14 +1125,22 @@ public class MapManager {
     }
 
     /**
-     * 随机加载一个可用的地图配置
-     * 
+     * 随机加载一个可用的地图配置。
+     *
+     * <p>除了 {@code canSelect} 与人数区间，还会按当前预设游戏模式过滤：
+     * {@code train_vote_maps.json} 里 {@code gameModes} 不包含该模式的地图不会参与随机，
+     * 这样投票结果选择「随机」时也不会落到只为别的模式准备的图上。
+     *
      * @param serverWorld 服务器世界
      * @return 是否成功加载随机地图
      */
     public static boolean loadRandomMap(ServerLevel serverWorld) {
         List<String> availableMaps = getAvailableMaps(serverWorld);
         boolean allowN = SREConfig.instance().allowRandomChooseMapNotInMapConfig;
+        // 预设模式为空时视为「不按模式过滤」，避免配置异常把所有地图都筛没。
+        String rawPresetMode = io.wifi.starrailexpress.cca.MapVotingComponent.KEY.get(serverWorld)
+                .getPresetGameMode();
+        final String presetMode = rawPresetMode == null || rawPresetMode.isBlank() ? null : rawPresetMode;
         HashMap<String, MapConfig.MapEntry> mapConfigHashMap = new HashMap<>();
         for (MapEntry map : ServerMapConfig.getInstance(serverWorld).getMaps()) {
             mapConfigHashMap.put(map.id, map);
@@ -1024,6 +1148,9 @@ public class MapManager {
         availableMaps.removeIf(
                 e -> {
                     final var first = mapConfigHashMap.getOrDefault(e, null);
+                    if (io.wifi.starrailexpress.game.modes.doors.map.DoorMapConfig.isBuiltInId(e) && first == null) {
+                        return true;
+                    }
                     if (first == null && !allowN) {
                         // 不在地图里的地图是否参与随机
                         return true;
@@ -1031,6 +1158,7 @@ public class MapManager {
                     AtomicBoolean isNotAvailable = new AtomicBoolean(false);
                     if (first != null) {
                         isNotAvailable.set(!first.canSelect
+                                || !first.isSupportedGameMode(presetMode)
                                 || (first.maxCount >= 0
                                         && serverWorld.players().size() > first.maxCount)
                                 || (first.minCount >= 0
@@ -1072,8 +1200,14 @@ public class MapManager {
      */
     public static List<String> getAvailableMaps(ServerLevel serverWorld, boolean childFolder) {
         try {
-            return io.wifi.starrailexpress.mapsystem.MapPackageRepository.listAllMapIds(
-                    serverWorld.getServer(), childFolder);
+            List<String> list = new ArrayList<>(io.wifi.starrailexpress.mapsystem.MapPackageRepository.listAllMapIds(
+                    serverWorld.getServer(), childFolder));
+            String doorId = io.wifi.starrailexpress.game.modes.doors.map.DoorMapConfig.MAP_ID;
+            if (!list.contains(doorId)) {
+                list.add(doorId);
+                java.util.Collections.sort(list);
+            }
+            return list;
         } catch (Exception e) {
             SRE.LOGGER.error("Failed to list available maps", e);
             return new ArrayList<>();

@@ -55,6 +55,16 @@ public class ModPackets {
 
     public static void registerPackets() {
         PayloadTypeRegistry.playC2S().register(VtuberRoleMenuC2SPacket.ID, VtuberRoleMenuC2SPacket.CODEC);
+        PayloadTypeRegistry.playC2S().register(RivalWeaponSelectC2SPacket.ID, RivalWeaponSelectC2SPacket.CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(RivalWeaponSelectC2SPacket.ID,
+                (payload, context) -> context.server().execute(() ->
+                        org.agmas.noellesroles.game.roles.neutral.rival_blades.RivalBladesRole
+                                .selectWeapon(context.player(), payload.kind())));
+        ScattererFormC2SPayload.register();
+        org.agmas.noellesroles.game.roles.killer.scatterer.ScattererInput.register();
+        PayloadTypeRegistry.playS2C().register(
+                org.agmas.noellesroles.packet.ScattererSyncS2CPayload.ID,
+                org.agmas.noellesroles.packet.ScattererSyncS2CPayload.CODEC);
         PayloadTypeRegistry.playC2S().register(
                 org.agmas.noellesroles.packet.StringerLinkC2SPayload.ID,
                 org.agmas.noellesroles.packet.StringerLinkC2SPayload.CODEC);
@@ -72,6 +82,8 @@ public class ModPackets {
         PayloadTypeRegistry.playS2C().register(CloneDoctorStateS2CPacket.ID, CloneDoctorStateS2CPacket.CODEC);
         PayloadTypeRegistry.playC2S().register(IdentityScannerRequestC2SPacket.ID, IdentityScannerRequestC2SPacket.CODEC);
         PayloadTypeRegistry.playS2C().register(IdentityScannerStateS2CPacket.ID, IdentityScannerStateS2CPacket.CODEC);
+        PayloadTypeRegistry.playC2S().register(DirectorSelectActorC2SPacket.ID, DirectorSelectActorC2SPacket.CODEC);
+        PayloadTypeRegistry.playS2C().register(DirectorScreensSyncS2CPacket.ID, DirectorScreensSyncS2CPacket.CODEC);
         PayloadTypeRegistry.playS2C().register(
                 org.agmas.noellesroles.game.modes.echo.visual.EchoVisualPayload.ID,
                 org.agmas.noellesroles.game.modes.echo.visual.EchoVisualPayload.CODEC);
@@ -183,6 +195,11 @@ public class ModPackets {
         // 时间回溯的客户端镜头/后处理触发包。
         PayloadTypeRegistry.playS2C().register(TimeRewindVisualS2CPacket.ID,
                 TimeRewindVisualS2CPacket.CODEC);
+        PayloadTypeRegistry.playS2C().register(TrueDreamStateS2CPacket.ID,
+                TrueDreamStateS2CPacket.CODEC);
+        PayloadTypeRegistry.playC2S().register(TrueDreamActionC2SPacket.ID,
+                TrueDreamActionC2SPacket.CODEC);
+        org.agmas.noellesroles.packet.TrueDreamChunkRepairC2SPacket.register();
         PayloadTypeRegistry.playS2C().register(ProblemScreenOpenC2SPacket.ID,
                 ProblemScreenOpenC2SPacket.CODEC);
         PayloadTypeRegistry.playC2S().register(ExecutionerSelectTargetC2SPacket.ID,
@@ -200,6 +217,9 @@ public class ModPackets {
         PayloadTypeRegistry.playC2S().register(BroadcasterC2SPacket.ID, BroadcasterC2SPacket.CODEC);
         PayloadTypeRegistry.playC2S().register(TerminalCommandC2SPacket.ID, TerminalCommandC2SPacket.CODEC);
         PayloadTypeRegistry.playC2S().register(NinjaAbilityC2SPacket.ID, NinjaAbilityC2SPacket.CODEC);
+        // 怨灵：附身状态同步（S2C，客户端接收器在 VengefulSpiritClientState）
+        PayloadTypeRegistry.playS2C().register(VengefulSpiritStateS2CPacket.ID,
+                VengefulSpiritStateS2CPacket.CODEC);
         // 下界合金矛：客户端左键直刺
         PayloadTypeRegistry.playC2S().register(
                 org.agmas.noellesroles.packet.SpearStabC2SPacket.ID,
@@ -326,6 +346,10 @@ public class ModPackets {
                 BanditRevolverShootPayload.CODEC);
         RiftActionReceiver.registerGlobalReceiver(BanditRevolverShootPayload.ID,
                 new BanditRevolverShootPayload.Receiver());
+        PayloadTypeRegistry.playC2S().register(SilencedRevolverShootPayload.ID,
+                SilencedRevolverShootPayload.CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(SilencedRevolverShootPayload.ID,
+                new SilencedRevolverShootPayload.Receiver());
 
         // 注册消防斧攻击网络包
         PayloadTypeRegistry.playC2S().register(FireAxeStabPayload.ID,
@@ -385,6 +409,18 @@ public class ModPackets {
         PayloadTypeRegistry.playS2C().register(
                 io.wifi.starrailexpress.synccontent.ContentDataS2CPayload.TYPE,
                 io.wifi.starrailexpress.synccontent.ContentDataS2CPayload.CODEC);
+        PayloadTypeRegistry.playC2S().register(
+                io.wifi.starrailexpress.synccontent.ContentEditC2SPayload.TYPE,
+                io.wifi.starrailexpress.synccontent.ContentEditC2SPayload.CODEC);
+        PayloadTypeRegistry.playS2C().register(
+                io.wifi.starrailexpress.synccontent.ContentEditAckS2CPayload.TYPE,
+                io.wifi.starrailexpress.synccontent.ContentEditAckS2CPayload.CODEC);
+        PayloadTypeRegistry.playC2S().register(
+                io.wifi.starrailexpress.synccontent.ContentDiffRequestC2SPayload.TYPE,
+                io.wifi.starrailexpress.synccontent.ContentDiffRequestC2SPayload.CODEC);
+        PayloadTypeRegistry.playS2C().register(
+                io.wifi.starrailexpress.synccontent.ContentDiffDataS2CPayload.TYPE,
+                io.wifi.starrailexpress.synccontent.ContentDiffDataS2CPayload.CODEC);
 
         // 注册物品展示 ui网络包
         PayloadTypeRegistry.playS2C().register(DisplayItemS2CPacket.ID, DisplayItemS2CPacket.CODEC);
@@ -539,6 +575,20 @@ public class ModPackets {
                 org.agmas.noellesroles.packet.CameraViewLookC2SPacket.ID,
                 org.agmas.noellesroles.packet.CameraViewLookC2SPacket.CODEC);
 
+        // 记者终端：观察关系 + 摄像头盔佩戴者的第一人称视角同步
+        PayloadTypeRegistry.playC2S().register(
+                org.agmas.noellesroles.packet.ReporterTerminalWatchC2SPacket.ID,
+                org.agmas.noellesroles.packet.ReporterTerminalWatchC2SPacket.CODEC);
+        PayloadTypeRegistry.playC2S().register(
+                org.agmas.noellesroles.packet.CameraHelmetLookC2SPacket.ID,
+                org.agmas.noellesroles.packet.CameraHelmetLookC2SPacket.CODEC);
+        PayloadTypeRegistry.playS2C().register(
+                org.agmas.noellesroles.packet.CameraHelmetLookS2CPacket.ID,
+                org.agmas.noellesroles.packet.CameraHelmetLookS2CPacket.CODEC);
+        PayloadTypeRegistry.playS2C().register(
+                org.agmas.noellesroles.packet.CameraHelmetWatchedS2CPacket.ID,
+                org.agmas.noellesroles.packet.CameraHelmetWatchedS2CPacket.CODEC);
+
         // 传递盒：非果果快递 / 文文新闻玩家的通用会话状态同步
         // （这类玩家没有 AyayayaRoleData，走不了 CCA 的 RoleData 同步）
         PayloadTypeRegistry.playS2C().register(PostmanDeliveryStateS2CPacket.ID,
@@ -611,5 +661,22 @@ public class ModPackets {
 
         // 列车场景：发车 / 模型按需下发 / 配置界面 / 框选同步
         org.agmas.noellesroles.packet.TrainPackets.register();
+
+        // 微型调查兵：立体机动挂索移动与脱索输入
+        PayloadTypeRegistry.playC2S().register(OdmScoutInputC2SPacket.ID, OdmScoutInputC2SPacket.CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(OdmScoutInputC2SPacket.ID,
+                (payload, context) -> context.server().execute(() ->
+                        org.agmas.noellesroles.role.vigilante.OdmScoutRole.handleInput(context.player(), payload)));
+
+        // 张天使：融入电中（附身灯操作与状态广播）
+        PayloadTypeRegistry.playC2S().register(ZhangAngelLampActionC2SPacket.ID, ZhangAngelLampActionC2SPacket.CODEC);
+        PayloadTypeRegistry.playS2C().register(ZhangAngelLampStateS2CPacket.ID, ZhangAngelLampStateS2CPacket.CODEC);
+        ServerPlayNetworking.registerGlobalReceiver(ZhangAngelLampActionC2SPacket.ID,
+                (payload, context) -> context.server().execute(() ->
+                        org.agmas.noellesroles.role_data.neutral.ZhangAngelRoleData
+                                .handleLampActionPacket(context.player(), payload.action())));
+
+        PayloadTypeRegistry.playC2S().register(ChalkDrawC2SPacket.ID, ChalkDrawC2SPacket.CODEC);
+        PayloadTypeRegistry.playS2C().register(ChalkMarkSyncS2CPacket.ID, ChalkMarkSyncS2CPacket.CODEC);
     }
 }

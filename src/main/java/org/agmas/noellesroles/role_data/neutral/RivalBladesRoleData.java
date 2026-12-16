@@ -4,6 +4,7 @@ import io.wifi.starrailexpress.api.data.RoleDataContext;
 import io.wifi.starrailexpress.api.impl.SimpleRoleData;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import org.agmas.noellesroles.game.roles.neutral.rival_blades.RivalBladesRefugeeState;
 import org.agmas.noellesroles.game.roles.neutral.rival_blades.RivalBladesRole;
@@ -28,11 +29,20 @@ public final class RivalBladesRoleData extends SimpleRoleData {
         NEUTRAL
     }
 
+    /** 仅服务端使用，绑定本次致死命中，不保存也不同步。 */
+    public record PendingKill(@Nullable UUID attacker, ResourceLocation reason) {}
+    public @Nullable PendingKill pendingKill;
+
     public @Nullable UUID rivalUuid;
     /** 0 = 红刃 (Crimson), 1 = 蓝刃 (Azure) */
     public int side = 0;
     public Phase phase = Phase.DUELING;
     public ChosenFaction chosenFaction = ChosenFaction.NONE;
+    public long stealthReadyAt;
+    public int crouchTicks;
+    public boolean isNeutralWinner() {
+        return phase == Phase.WON_DECIDED && chosenFaction == ChosenFaction.NEUTRAL;
+    }
     public boolean wearingCloak = true;
 
     public long duelElapsedTicks = 0L;
@@ -48,6 +58,8 @@ public final class RivalBladesRoleData extends SimpleRoleData {
 
     public int comboStep = 0;
     public long comboResetAt = 0L;
+    /** 重击技能按下后的有效窗口；窗口内下一次命中宿敌才消耗重击。 */
+    public long heavyReadyUntil = 0L;
     public long lastSwingTick = -100L;
     public long parryUntil = 0L;
     public long parryPerfectUntil = 0L;
@@ -80,6 +92,9 @@ public final class RivalBladesRoleData extends SimpleRoleData {
 
     public void resetForMatch() {
         rivalUuid = null;
+        pendingKill = null;
+        stealthReadyAt = 0;
+        crouchTicks = 0;
         side = 0;
         phase = Phase.DUELING;
         chosenFaction = ChosenFaction.NONE;
@@ -97,6 +112,7 @@ public final class RivalBladesRoleData extends SimpleRoleData {
         soloGraceTicks = 0;
         comboStep = 0;
         comboResetAt = 0L;
+        heavyReadyUntil = 0L;
         lastSwingTick = -100L;
         parryUntil = 0L;
         parryPerfectUntil = 0L;
@@ -140,6 +156,7 @@ public final class RivalBladesRoleData extends SimpleRoleData {
         tag.putInt("Side", side);
         tag.putInt("Phase", phase.ordinal());
         tag.putInt("ChosenFaction", chosenFaction.ordinal());
+        tag.putLong("StealthReadyAt", stealthReadyAt);
         tag.putBoolean("WearingCloak", wearingCloak);
         tag.putLong("DuelElapsed", duelElapsedTicks);
         tag.putInt("OocTicks", outOfCombatTicks);
@@ -152,6 +169,7 @@ public final class RivalBladesRoleData extends SimpleRoleData {
         tag.putInt("SoloGrace", soloGraceTicks);
         tag.putInt("ComboStep", comboStep);
         tag.putLong("ComboResetAt", comboResetAt);
+        tag.putLong("HeavyReadyUntil", heavyReadyUntil);
         tag.putLong("LastSwing", lastSwingTick);
         tag.putLong("ParryUntil", parryUntil);
         tag.putLong("ParryPerfectUntil", parryPerfectUntil);
@@ -178,6 +196,7 @@ public final class RivalBladesRoleData extends SimpleRoleData {
         side = tag.getInt("Side");
         int pOrd = tag.getInt("Phase");
         phase = pOrd >= 0 && pOrd < Phase.values().length ? Phase.values()[pOrd] : Phase.DUELING;
+        stealthReadyAt = tag.getLong("StealthReadyAt");
         int fOrd = tag.getInt("ChosenFaction");
         chosenFaction = fOrd >= 0 && fOrd < ChosenFaction.values().length
                 ? ChosenFaction.values()[fOrd] : ChosenFaction.NONE;
@@ -193,6 +212,7 @@ public final class RivalBladesRoleData extends SimpleRoleData {
         soloGraceTicks = tag.getInt("SoloGrace");
         comboStep = tag.getInt("ComboStep");
         comboResetAt = tag.getLong("ComboResetAt");
+        heavyReadyUntil = tag.getLong("HeavyReadyUntil");
         lastSwingTick = tag.contains("LastSwing") ? tag.getLong("LastSwing") : -100L;
         parryUntil = tag.getLong("ParryUntil");
         parryPerfectUntil = tag.getLong("ParryPerfectUntil");

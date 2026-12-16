@@ -21,6 +21,7 @@ import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import io.wifi.starrailexpress.client.SREClient;
 import io.wifi.starrailexpress.client.gui.screen.BackpackScreen;
 import io.wifi.starrailexpress.client.gui.screen.MapIntroduceScreen;
+import io.wifi.starrailexpress.client.gui.screen.RoleJourneyScreen;
 import io.wifi.starrailexpress.client.gui.screen.SkinManagementScreen;
 import io.wifi.starrailexpress.client.gui.screen.VtuberStoreScreen;
 import io.wifi.starrailexpress.client.gui.screen.roster.RoleRosterEditScreen;
@@ -33,6 +34,7 @@ import net.exmo.sre.record.client.MatchRecordsScreen;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
+import io.wifi.starrailexpress.client.gui.widget.SreButton;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import org.agmas.noellesroles.client.screen.GameManagementScreen;
@@ -69,6 +71,10 @@ public class GameMenuEntries {
         }));
         entries.add(new MenuEntry(Component.translatable("screen.limited_inventory.menu.task_instinct_choices"), (btn)->{
             TaskInstinctManager.showTaskInstinctChoices(parent);
+        }));
+        entries.add(new MenuEntry(Component.translatable("screen.limited_inventory.menu.crosshair_studio"), (btn) -> {
+            minecraft.setScreen(new io.wifi.starrailexpress.client.gui.screen.crosshair.CrosshairEditorScreen(parent));
+            toggleViewMenu.accept(false);
         }));
         // 抽卡页面 —— 已禁用
         // entries.add(new MenuEntry(Component.translatable("screen.limited_inventory.menu.loot_screen"), (btn) -> {
@@ -113,6 +119,10 @@ public class GameMenuEntries {
     }
     public static ArrayList<MenuEntry> entries_hub(Minecraft minecraft, Screen parent, Consumer<Boolean> toggleViewMenu) {
         ArrayList<MenuEntry> entries = new ArrayList<>();
+        entries.add(new MenuEntry(RoleJourneyScreen.HUB_LABEL, btn -> {
+            toggleViewMenu.accept(false);
+            minecraft.setScreen(new RoleJourneyScreen(parent));
+        }));
         // 职业介绍
         entries.add(new MenuEntry(Component.translatable("screen.limited_inventory.menu.introduction"), (btn) -> {
             var role = SREGameWorldComponent.KEY.get(minecraft.level).getRole(minecraft.player);
@@ -153,6 +163,10 @@ public class GameMenuEntries {
         
         entries.add(new MenuEntry(Component.translatable("screen.limited_inventory.menu.task_instinct_choices"), (btn)->{
             TaskInstinctManager.showTaskInstinctChoices(parent);
+        }));
+        entries.add(new MenuEntry(Component.translatable("screen.limited_inventory.menu.crosshair_studio"), (btn) -> {
+            minecraft.setScreen(new io.wifi.starrailexpress.client.gui.screen.crosshair.CrosshairEditorScreen(parent));
+            toggleViewMenu.accept(false);
         }));
         // 邮箱管理已移除：邮箱系统迁移至网站端。
         if (minecraft.player.hasPermissions(2)) {
@@ -210,7 +224,7 @@ public class GameMenuEntries {
         int startY = height - menuMargin - menuButtonHeight - 2;
         for (MenuEntry entry : entries(minecraft, parent, toggleViewMenu)) {
             startY -= (menuButtonHeight + 2);
-            menuSelections.add(Button.builder(entry.label(), entry.action())
+            menuSelections.add(SreButton.create(entry.label(), entry.action())
                     .bounds(width - menuMargin - menuButtonWidth, startY, menuButtonWidth, menuButtonHeight)
                     .build());
         }

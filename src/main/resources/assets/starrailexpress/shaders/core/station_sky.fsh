@@ -25,8 +25,10 @@ uniform vec4 SreParams2;
 uniform float SreMeteorStr; // 流星强度
 // 太极图案：x=启用(0/1) y=缩放 z=旋转(弧度) w=边缘柔化
 uniform vec4 SreTaiji;
-// 模式：x=0 星空，x=1 云隙光
+// x=模式，青溪红日（6）使用 y=日照、z=晚霞。
 uniform vec4 SreMode;
+
+#moj_import <sre_qingxi_sky.glsl>
 
 in vec3 vDir;
 in vec4 vColor;
@@ -134,6 +136,10 @@ void main() {
         discard;
     }
     vec3 dir = normalize(vDir);
+    if (SreMode.x > 5.5 && SreMode.x < 6.5) {
+        fragColor = vec4(qxRsSky(dir) * ColorModulator.rgb, clamp(Intensity, 0.0, 1.0) * vColor.a);
+        return;
+    }
 
     // 太极图案：把经典的太极图按等距柱状投影卷到球面上。
     // 纯解析式计算，不采样任何贴图，所以放大后也不会有像素感。
@@ -333,6 +339,37 @@ void main() {
             col = mix(col, snow, 1.0 - smoothstep(-0.01, 0.03, dir.y));
         }
         fragColor = vec4(col * ColorModulator.rgb, 1.0);
+        return;
+    }
+
+    // 江南山水宣纸画卷天空：熟宣渐变、双层水墨皴染流云、朦胧孤月与地平线烟雨留白
+    if (SreMode.x > 4.5 && SreMode.x < 5.5) {
+        vec3 moonDir = normalize(SreBandDir);
+        float zen = clamp(dir.y * 0.65 + 0.35, 0.0, 1.0);
+        vec3 col = mix(SreVoidA, SreVoidB, smoothstep(0.0, 0.85, zen));
+        float paperGrain = fbm(dir * 26.0) * 0.022 - 0.011;
+        col += paperGrain;
+
+        float drift = Time * 0.006;
+        vec3 cloudCoordA = vec3(dir.x * 2.1 + drift, dir.y * 5.2, dir.z * 2.1 - drift * 0.6);
+        vec3 cloudCoordB = vec3(dir.x * 4.4 - drift * 0.7, dir.y * 9.5 + 1.4, dir.z * 4.4 + drift * 0.4);
+        float cA = fbm(cloudCoordA);
+        float cB = fbm(cloudCoordB);
+        float skyBand = smoothstep(0.02, 0.38, dir.y) * (1.0 - smoothstep(0.55, 0.94, dir.y));
+        float cloudMask = clamp((cA * 0.68 + cB * 0.32 - 0.42) * 2.4 * SreParams0.w, 0.0, 1.0) * skyBand;
+        vec3 inkCloud = mix(SreNebA, SreNebB, smoothstep(0.45, 0.76, cB));
+        col = mix(col, inkCloud, cloudMask * 0.48);
+
+        float mAng = acos(clamp(dot(dir, moonDir), -1.0, 1.0));
+        float mR = max(SreParams2.x, 0.012);
+        float moonCore = 1.0 - smoothstep(mR * 0.86, mR * 1.15, mAng);
+        float moonHalo = exp(-mAng * 8.5) * SreParams2.y;
+        col = mix(col, SreHaloColor, moonCore * 0.72 * (1.0 - cloudMask * 0.45));
+        col += SreNebC * moonHalo * 0.22;
+
+        float mistBand = 1.0 - smoothstep(-0.08, 0.24, dir.y);
+        col = mix(col, SreVoidA, mistBand * 0.88);
+        fragColor = vec4(clamp(col, 0.0, 1.0) * ColorModulator.rgb, clamp(Intensity, 0.0, 1.0) * vColor.a);
         return;
     }
 

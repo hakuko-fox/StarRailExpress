@@ -14,6 +14,7 @@
  */
 
 package io.wifi.starrailexpress.cca;
+import io.wifi.utils.SreI18n;
 
 import io.wifi.starrailexpress.SRE;
 import io.wifi.starrailexpress.SREConfig;
@@ -27,11 +28,13 @@ import io.wifi.starrailexpress.game.GameUtils;
 import io.wifi.starrailexpress.network.original.TaskCompletePayload;
 import io.wifi.starrailexpress.util.BlockTypeChecker;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
@@ -42,6 +45,7 @@ import org.agmas.harpymodloader.component.WorldModifierComponent;
 import org.agmas.noellesroles.role_data.neutral.RavenRoleData;
 import org.agmas.noellesroles.role.ModRoles;
 import org.agmas.noellesroles.role.ModifierEffects;
+import org.agmas.noellesroles.game.modifier.NRModifiers;
 import org.agmas.noellesroles.role.TraitorAndModifiers;
 import org.agmas.noellesroles.client.scene.SceneTaskManager;
 import org.jetbrains.annotations.NotNull;
@@ -86,7 +90,9 @@ public class SREPlayerTaskComponent implements RoleComponent, ServerTickingCompo
 
     @Override
     public boolean shouldSyncWith(ServerPlayer player) {
-        return player == this.player;
+        return player == this.player
+                || pro.fazeclan.river.stupid_express.modifier.split_personality.cca.SplitPersonalityComponent
+                        .isMergedPartnerViewingMain(this.player, player);
     }
 
     /** 防止重复注册场景任务回调。 */
@@ -175,17 +181,17 @@ public class SREPlayerTaskComponent implements RoleComponent, ServerTickingCompo
             boolean minigameDispatched = false;
             SREPlayerMinigameTaskComponent minigameComponent = null;
             boolean rotationActive = false;
-            boolean independentMinigameTiming = false;
+            ServerPlayer serverPlayer = this.player instanceof ServerPlayer sp0 ? sp0 : null;
+            SRERole playerRole = gameWorldComponent.getRole(this.player);
+            boolean independentMinigameTiming = playerRole != null && playerRole.hasIndependentMinigameTiming();
             boolean parallelMinigame = SREConfig.instance().minigameTaskParallelMode;
             if (this.player instanceof ServerPlayer sp
-                    && sp.level() instanceof net.minecraft.server.level.ServerLevel serverLevel
+                    && sp.level() instanceof ServerLevel serverLevel
                     && SREPlayerMinigameTaskComponent.isRotationModeActive(serverLevel)) {
                 rotationActive = true;
                 minigameComponent = SREPlayerMinigameTaskComponent.KEY.get(sp);
                 // 「小游戏任务独立计算」职业豁免：小游戏任务走独立计时派发
                 // （见 SREPlayerMinigameTaskComponent），普通任务刷新槽位不参与轮换替换
-                SRERole playerRole = gameWorldComponent.getRole(sp);
-                independentMinigameTiming = playerRole != null && playerRole.hasIndependentMinigameTiming();
                 if (!independentMinigameTiming && (parallelMinigame || this.tasks.isEmpty())) {
                     if (minigameComponent.shouldReplaceNormalTask(sp)) {
                         // 并列模式：无论当前有无普通任务，均可派发小游戏任务
@@ -195,17 +201,19 @@ public class SREPlayerTaskComponent implements RoleComponent, ServerTickingCompo
                 }
             }
 
+            Task normalTaskType = null;
             if ((!minigameDispatched || parallelMinigame)
                     && !gameWorldComponent.getGameMode().suppressMoodTasks()) {
                 TrainTask task = this.generateTask();
                 if (task != null) {
+                    normalTaskType = task.getType();
                     this.tasks.put(task.getType(), task);
                     this.onTaskAssigned(task.getType());
                     // 任务出现时通过字幕报幕通知玩家（TOP 模式，兼容 broadcast）
                     if (this.player instanceof ServerPlayer sp) {
                         SRERole role = gameWorldComponent.getRole(sp);
                         if (role != null && role.getMoodType() != SRERole.MoodType.NONE) {
-                            Component taskTitle = Component.translatable("task." + task.getName());
+                            Component taskTitle = getTaskDisplayComponent(task);
                             Component taskSub = Component.translatable("subtitle.task.new");
                             net.exmo.sre.subtitle.SubtitleCommand.sendToPlayerTop(sp, taskTitle, taskSub, 75, false);
                             // 轮换模式：普通任务刷新计数（供轮换到小游戏任务判断）
@@ -213,6 +221,28 @@ public class SREPlayerTaskComponent implements RoleComponent, ServerTickingCompo
                         if (minigameComponent != null) {
                             minigameComponent.onNormalTaskGenerated(sp);
                         }
+                        // 较难的小游戏任务（2048/点灯/华容道/扫雷）照常派发，
+                        // 但额外再刷新一个普通任务，让玩家可以选做普通任务跳过它
+                        if (isHardMinigameTask(task)) {
+                            assignSkippableNormalTask(sp);
+                        }
+                    }
+                }
+            }
+            // 轮换模式派发的较难小游戏任务（待办系统）：同样要给玩家一个可用来跳过的普通任务
+            if (minigameDispatched && minigameComponent != null
+                    && minigameComponent.isPendingMinigameSkippable()) {
+                if (normalTaskType != null) {
+                    // 本次刷新已派发普通任务：把它标记为「可跳过该小游戏」的那一个
+                    minigameComponent.markPendingMinigameSkippable(normalTaskType);
+                } else {
+                    Task existingNormalTask = findNormalTaskType();
+                    if (existingNormalTask != null) {
+                        // 任务栏里已有普通任务：直接标记它
+                        minigameComponent.markPendingMinigameSkippable(existingNormalTask);
+                    } else if (serverPlayer != null) {
+                        // 还没有普通任务：额外再刷新一个供玩家跳过小游戏
+                        assignSkippableNormalTask(serverPlayer);
                     }
                 }
             }
@@ -224,15 +254,25 @@ public class SREPlayerTaskComponent implements RoleComponent, ServerTickingCompo
             this.nextTaskTimer = (int) (this.player.getRandom().nextFloat()
                     * (maxCooldown - minCooldown)
                     + minCooldown);
-            // 小游戏任务未启用或者并列小游戏任务模式时，正常任务刷新加快 30%
-            if (parallelMinigame
-                    || !AreasWorldComponent.KEY.get(this.player.level()).areasSettings.minigameQuestEnabled) {
-                this.nextTaskTimer = (int) (this.nextTaskTimer * 0.7f);
-            }
-            // 轮换模式：非并列小游戏任务模式则全局任务刷新速率减缓 15%
-            // （「小游戏任务独立计算」职业豁免：小游戏任务独立计时，普通任务刷新不减速）
-            if (rotationActive && !parallelMinigame && !independentMinigameTiming) {
-                this.nextTaskTimer = (int) (this.nextTaskTimer * GameConstants.MINIGAME_ROTATION_REFRESH_SLOWDOWN);
+            boolean forceIndependent = gameWorldComponent.getGameMode() != null
+                    && gameWorldComponent.getGameMode().usesIndependentMinigameTasks();
+            boolean onlyMinigameActive = SREPlayerMinigameTaskComponent.isOnlyMinigameTaskModeActive(this.player.level());
+            boolean moodMinigameActive = !forceIndependent
+                    && (onlyMinigameActive
+                            || (SREPlayerMinigameTaskComponent.isMoodMinigameModeActive(this.player.level())
+                                    && !independentMinigameTiming));
+            // 小游戏并入 Mood 任务后，不再触发旧轮换/并列模式的 0.7f 加速或 1.15f 减速
+            if (!moodMinigameActive) {
+                // 小游戏任务未启用或者并列小游戏任务模式时，正常任务刷新加快 30%
+                if (parallelMinigame
+                        || !AreasWorldComponent.KEY.get(this.player.level()).areasSettings.minigameQuestEnabled) {
+                    this.nextTaskTimer = (int) (this.nextTaskTimer * 0.7f);
+                }
+                // 轮换模式：非并列小游戏任务模式则全局任务刷新速率减缓 15%
+                // （「小游戏任务独立计算」职业豁免：小游戏任务独立计时，普通任务刷新不减速）
+                if (rotationActive && !parallelMinigame && !independentMinigameTiming) {
+                    this.nextTaskTimer = (int) (this.nextTaskTimer * GameConstants.MINIGAME_ROTATION_REFRESH_SLOWDOWN);
+                }
             }
             this.nextTaskTimer = isNineOneTaskCycleActive()
                     ? 40 * 20 : Math.max(this.nextTaskTimer, 2);
@@ -269,7 +309,7 @@ public class SREPlayerTaskComponent implements RoleComponent, ServerTickingCompo
                         if (this.player instanceof ServerPlayer sp) {
                             SRERole role = gameWorldComponent.getRole(sp);
                             if (role != null && role.getMoodType() != SRERole.MoodType.NONE) {
-                                Component taskTitle = Component.translatable("task." + parallelTask.getName());
+                                Component taskTitle = getTaskDisplayComponent(parallelTask);
                                 Component taskSub = Component.translatable("subtitle.task.parallel");
                                 net.exmo.sre.subtitle.SubtitleCommand.sendToPlayerTop(sp, taskTitle, taskSub, 75,
                                         false);
@@ -310,6 +350,11 @@ public class SREPlayerTaskComponent implements RoleComponent, ServerTickingCompo
         for (TrainTask task : removals) {
             this.tasks.remove(task.getType());
             this.parallelTaskTypes.remove(task.getType());
+            // 较难的小游戏任务可以被普通任务跳过：
+            // 玩家完成了那个普通任务即视为跳过该待办小游戏任务
+            if (task.getType() != Task.MINIGAME && this.player instanceof ServerPlayer sp) {
+                SREPlayerMinigameTaskComponent.KEY.get(sp).skipPendingMinigameTaskIfSkippable(task.getType());
+            }
             // 更新计分板上的任务计数
             if (this.player instanceof ServerPlayer) {
                 // 调用角色的任务完成方法（完整奖励，并列任务不再减少奖励）
@@ -326,6 +371,7 @@ public class SREPlayerTaskComponent implements RoleComponent, ServerTickingCompo
             if (this.player instanceof ServerPlayer sp) {
                 // 网警：完成普通任务获得游戏代币
                 org.agmas.noellesroles.role_data.vigilante.NetCopRoleData.grantTokenOnNormalTask(sp);
+                io.wifi.starrailexpress.game.modes.doors.SREDoorGameMode.onSurvivorTaskCompleted(sp);
                 notifyNearbyTaskComplete(sp);
             }
         }
@@ -334,6 +380,9 @@ public class SREPlayerTaskComponent implements RoleComponent, ServerTickingCompo
             this.tasks.remove(task.getType());
             this.parallelTaskTypes.remove(task.getType());
             clearSceneTask(task.getType());
+            // 较难的小游戏任务被「跳过」时只会走到这里：仅移除任务，
+            // 不发放任何小游戏奖励（代币、额外金币、心情等价完成等
+            // 只在 completeMinigameTask / onMinigameBlockCompleted 中发放）。
             shouldSync = true;
         }
         // 所有任务完成后重置并列任务追踪
@@ -364,8 +413,118 @@ public class SREPlayerTaskComponent implements RoleComponent, ServerTickingCompo
         ServerPlayNetworking.send(sp, new TaskCompletePayload());
         io.wifi.starrailexpress.api.RoleMethodDispatcher.callOnFinishQuest(sp, quest, this.taskStreak, false);
         this.taskStreak++;
+        io.wifi.starrailexpress.game.modes.doors.SREDoorGameMode.onSurvivorTaskCompleted(sp);
         notifyNearbyTaskComplete(sp);
         this.sync();
+    }
+
+    public boolean completeMinigameTask(ServerPlayer sp, BlockPos pos, int tokenReward, String blockMinigameId) {
+        if (sp == null || !(this.tasks.get(Task.MINIGAME) instanceof MinigameTask mt)) {
+            return false;
+        }
+        String targetId = mt.getMinigameId();
+        if (targetId != null && !targetId.isEmpty() && !targetId.equals(blockMinigameId)) {
+            return false;
+        }
+        if (this.playerMoodComponent == null) {
+            this.playerMoodComponent = SREPlayerMoodComponent.KEY.get(this.player);
+        }
+        float moodGain = GameConstants.MOOD_GAIN;
+        if (this.parallelTaskGenerated) {
+            moodGain += GameConstants.PARALLEL_TASK_COMPLETION_BONUS;
+        }
+        if (this.playerMoodComponent != null) {
+            this.playerMoodComponent.addMood(moodGain);
+        }
+        ServerPlayNetworking.send(sp, new TaskCompletePayload());
+        this.tasks.remove(Task.MINIGAME);
+        this.parallelTaskTypes.remove(Task.MINIGAME);
+        if (this.parallelTaskGenerated && !this.tasks.isEmpty()) {
+            ArrayList<Task> dismissedTypes = new ArrayList<>(this.tasks.keySet());
+            for (Task leftoverType : dismissedTypes) {
+                this.tasks.remove(leftoverType);
+                this.parallelTaskTypes.remove(leftoverType);
+                clearSceneTask(leftoverType);
+            }
+        }
+        io.wifi.starrailexpress.api.RoleMethodDispatcher.callOnFinishQuest(sp, "minigame", this.taskStreak, false);
+        this.taskStreak++;
+        if (this.tasks.isEmpty()) {
+            this.currentTaskAge = 0;
+            this.parallelTaskGenerated = false;
+            this.parallelTaskTypes.clear();
+        }
+        notifyNearbyTaskComplete(sp);
+        this.sync();
+        applyMinigameMoodRewards(sp, pos, tokenReward, blockMinigameId);
+        return true;
+    }
+
+    public static void grantMinigameMoodExtraCoins(ServerPlayer sp) {
+        if (sp == null) {
+            return;
+        }
+        int extraCoins = SREPlayerMinigameTaskComponent.getMinigameMoodExtraCoins(sp.level());
+        if (extraCoins <= 0) {
+            return;
+        }
+        if (org.agmas.noellesroles.game.roles.killer.clone_doctor.CloneDoctorRole.isCivilianCopy(sp)) {
+            return;
+        }
+        if (!(sp.level() instanceof ServerLevel serverLevel)) {
+            return;
+        }
+        SREGameWorldComponent gameWorld = SREGameWorldComponent.KEY.get(serverLevel);
+        SRERole role = gameWorld.getRole(sp);
+        if (role == null) {
+            return;
+        }
+        var gameMode = gameWorld.getGameMode();
+        boolean grantDefaultMoney = gameMode == null || gameMode.shouldGrantDefaultQuestMoneyOnFinish();
+        if (grantDefaultMoney && (role.isInnocent() || role.isNeutrals())) {
+            SREPlayerShopComponent shop = SREPlayerShopComponent.KEY.get(sp);
+            if (shop != null) {
+                org.agmas.noellesroles.game.economy.MoneyFlow.recordIncome(sp,
+                        org.agmas.noellesroles.game.economy.MoneyFlow.IncomeType.TASK,
+                        extraCoins);
+                shop.addToBalance(extraCoins);
+            }
+        }
+    }
+
+    public static void applyMinigameMoodRewards(ServerPlayer sp, BlockPos pos, int tokenReward,
+            String blockMinigameId) {
+        if (sp == null) {
+            return;
+        }
+        grantMinigameMoodExtraCoins(sp);
+        SREPlayerMinigameTaskComponent mgComp = SREPlayerMinigameTaskComponent.KEY.get(sp);
+        if (mgComp != null) {
+            mgComp.lastCompletedMinigameId = blockMinigameId;
+            mgComp.addTokens(tokenReward);
+        }
+        org.agmas.noellesroles.role_data.vigilante.NetCopRoleData.restoreSanityAfterMinigame(sp);
+        org.agmas.noellesroles.role_data.vigilante.NetCopRoleData.grantBonusTokenAfterMinigame(sp);
+        io.wifi.starrailexpress.progression.ProgressionDataManager.onMinigameTaskComplete(sp, blockMinigameId);
+        io.wifi.starrailexpress.event.GameplayExtensionEvents.MINIGAME_COMPLETED.invoker()
+                .accept(sp, pos, tokenReward, blockMinigameId);
+    }
+
+    public static Component getTaskDisplayComponent(TrainTask task) {
+        if (task instanceof MinigameTask mt) {
+            String mgId = mt.getMinigameId();
+            var targetMg = (mgId != null && !mgId.isEmpty())
+                    ? io.wifi.starrailexpress.content.minigame.QuestMinigames.get(mgId)
+                    : null;
+            if (targetMg != null) {
+                return Component.translatable("task.minigame", targetMg.displayName());
+            }
+            return Component.translatable("task.minigame_any");
+        }
+        if (task.getType() == Task.CUSTOM) {
+            return Component.literal(task.getName());
+        }
+        return Component.translatable("task." + task.getName());
     }
 
     public boolean completeManicTask() {
@@ -517,6 +676,38 @@ public class SREPlayerTaskComponent implements RoleComponent, ServerTickingCompo
     }
 
     public @Nullable TrainTask generateTaskInternal() {
+        return generateTaskInternal(true);
+    }
+
+    /**
+     * 生成任务。
+     * <p>
+     * {@code allowMinigame} 为 false 时只生成普通任务（用于给「较难的小游戏任务」
+     * 追加一个可供玩家跳过的普通任务，见 {@link #assignSkippableNormalTask}）。
+     *
+     * @param allowMinigame 是否允许把小游戏任务纳入候选池。
+     */
+    private @Nullable TrainTask generateTaskInternal(boolean allowMinigame) {
+        if (allowMinigame
+                && this.player instanceof ServerPlayer sp
+                && sp.level() instanceof ServerLevel sl
+                && SREPlayerMinigameTaskComponent.isOnlyMinigameTaskModeActive(sl)) {
+            AreasWorldComponent areas = AreasWorldComponent.KEY.maybeGet(sl).orElse(null);
+            var gameMode = SREGameWorldComponent.KEY.get(sl).getGameMode();
+            boolean modeIndependent = gameMode != null && gameMode.usesIndependentMinigameTasks();
+            if (areas != null && !areas.availableMinigameIds.isEmpty() && !modeIndependent) {
+                if (this.tasks.containsKey(Task.MINIGAME)) {
+                    return null;
+                }
+                Set<String> disabledTasks = getDisabledTasks();
+                SRERole role = SREGameWorldComponent.KEY.get(sl).getRole(this.player);
+                if (disabledTasks.contains(Task.MINIGAME.name())
+                        || (role != null && !role.canRefreshTask(this.player, Task.MINIGAME))) {
+                    return null;
+                }
+                return createTaskInstance(Task.MINIGAME);
+            }
+        }
         HashMap<Task, Float> map = new HashMap<>();
         float total = 0f;
         // 获取当前情绪状态用于动态权重调整
@@ -524,8 +715,10 @@ public class SREPlayerTaskComponent implements RoleComponent, ServerTickingCompo
         // 获取当前地图禁用的任务
         Set<String> disabledTasks = getDisabledTasks();
         // 获取职业用于任务刷新控制（SRERole.canRefreshTask）
-        io.wifi.starrailexpress.api.SRERole role = SREGameWorldComponent.KEY.get(this.player.level())
-                .getRole(this.player);
+        SREGameWorldComponent taskGameWorld = SREGameWorldComponent.KEY.get(this.player.level());
+        boolean isDoorMode = taskGameWorld != null
+                && taskGameWorld.getGameMode() instanceof io.wifi.starrailexpress.game.modes.doors.SREDoorGameMode;
+        io.wifi.starrailexpress.api.SRERole role = taskGameWorld.getRole(this.player);
         WorldModifierComponent modifiers = (!this.player.level().isClientSide && this.player instanceof ServerPlayer)
                 ? WorldModifierComponent.KEY.get(this.player.level())
                 : null;
@@ -534,6 +727,8 @@ public class SREPlayerTaskComponent implements RoleComponent, ServerTickingCompo
         for (Task task : Task.getAvailableTasksList()) {
             if (this.tasks.containsKey(task))
                 continue;
+            if (isDoorMode && task == Task.OUTSIDE)
+                continue;
             // 检查任务是否被当前地图禁用
             if (disabledTasks.contains(task.name()))
                 continue;
@@ -541,6 +736,9 @@ public class SREPlayerTaskComponent implements RoleComponent, ServerTickingCompo
             if (role != null && !role.canRefreshTask(this.player, task))
                 continue;
             float weight = 1f / this.timesGotten.getOrDefault(task, 1);
+            if (isDoorMode && (task == Task.EXERCISE || task == Task.EAT || task == Task.DRINK)) {
+                weight *= 2.0f;
+            }
             // 情绪驱动的任务权重调整（基于任务种类）
             weight = applyMoodWeight(weight, task.category, currentMood);
             weight = applyModifierWeight(weight, task, modifiers, playerUuid);
@@ -549,7 +747,7 @@ public class SREPlayerTaskComponent implements RoleComponent, ServerTickingCompo
         }
         // 遍历启用的场景任务
         Set<String> enabledSceneTasks = getEnabledSceneTasks();
-        if (!enabledSceneTasks.isEmpty()) {
+        if (!enabledSceneTasks.isEmpty() && !isDoorMode) {
             for (Task task : Task.getSceneTasksList()) {
                 if (this.tasks.containsKey(task))
                     continue;
@@ -566,6 +764,26 @@ public class SREPlayerTaskComponent implements RoleComponent, ServerTickingCompo
             }
         }
 
+        // 小游戏并入 Mood 任务候选池
+        if (allowMinigame
+                && this.player instanceof ServerPlayer sp
+                && sp.level() instanceof ServerLevel sl
+                && SREPlayerMinigameTaskComponent.isMoodMinigameModeActive(sl)
+                && !this.tasks.containsKey(Task.MINIGAME)
+                && !disabledTasks.contains(Task.MINIGAME.name())) {
+            AreasWorldComponent areas = AreasWorldComponent.KEY.maybeGet(sl).orElse(null);
+            var gameMode = SREGameWorldComponent.KEY.get(sl).getGameMode();
+            boolean modeIndependent = gameMode != null && gameMode.usesIndependentMinigameTasks();
+            boolean roleAllowed = role == null
+                    || (role.canRefreshTask(this.player, Task.MINIGAME) && !role.hasIndependentMinigameTiming());
+            if (areas != null && !areas.availableMinigameIds.isEmpty() && !modeIndependent && roleAllowed) {
+                float weight = 1f / this.timesGotten.getOrDefault(Task.MINIGAME, 1);
+                weight = applyMoodWeight(weight, Task.MINIGAME.category, currentMood);
+                map.put(Task.MINIGAME, weight);
+                total += weight;
+            }
+        }
+
         if (total <= 0)
             return null;
 
@@ -576,6 +794,58 @@ public class SREPlayerTaskComponent implements RoleComponent, ServerTickingCompo
             random -= entry.getValue();
             if (random <= 0) {
                 return createTaskInstance(entry.getKey());
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 判断任务是否为「较难」的小游戏任务（2048 / 点灯 / 华容道 / 扫雷）。
+     * 这类小游戏任务单独作为任务刷新时，会额外再刷新一个普通任务，
+     * 让玩家可以选做普通任务来跳过这个小游戏任务。
+     */
+    public static boolean isHardMinigameTask(@Nullable TrainTask task) {
+        if (task instanceof MinigameTask mt) {
+            return io.wifi.starrailexpress.content.minigame.QuestMinigames.isHard(mt.getMinigameId());
+        }
+        return false;
+    }
+
+    /**
+     * 为「较难的小游戏任务」追加一个普通任务（并列任务）。
+     * <p>
+     * 小游戏任务（2048 / 点灯 / 华容道 / 扫雷）本身照常派发，
+     * 但玩家同时会多出一个普通任务：完成这个普通任务即可跳过该小游戏任务。
+     * <ul>
+     *   <li>小游戏任务在任务栏里时：按并列任务规则，完成普通任务会让小游戏任务自动消失；</li>
+     *   <li>小游戏任务是待办派发时：完成该普通任务会清掉这条待办小游戏任务。</li>
+     * </ul>
+     *
+     * @return 是否成功追加
+     */
+    private boolean assignSkippableNormalTask(ServerPlayer sp) {
+        TrainTask normalTask = generateTaskInternal(false);
+        if (normalTask == null || this.tasks.containsKey(normalTask.getType())) {
+            return false;
+        }
+        this.tasks.put(normalTask.getType(), normalTask);
+        this.parallelTaskTypes.add(normalTask.getType());
+        this.onTaskAssigned(normalTask.getType());
+        // 标记为并列任务：完成其中任意一个，另一个自动消失（普通任务即「跳过小游戏」）
+        this.parallelTaskGenerated = true;
+        // 待办系统里的小游戏任务：记录「该普通任务可以跳过它」
+        SREPlayerMinigameTaskComponent mgComp = SREPlayerMinigameTaskComponent.KEY.get(sp);
+        if (mgComp != null && mgComp.isPendingMinigameSkippable()) {
+            mgComp.markPendingMinigameSkippable(normalTask.getType());
+        }
+        return true;
+    }
+
+    /** 任务栏中已存在的普通任务类型（没有则返回 null）。 */
+    private @Nullable Task findNormalTaskType() {
+        for (Task type : this.tasks.keySet()) {
+            if (type != Task.MINIGAME && type != Task.CUSTOM && type != Task.MANIC) {
+                return type;
             }
         }
         return null;
@@ -615,7 +885,8 @@ public class SREPlayerTaskComponent implements RoleComponent, ServerTickingCompo
             case TOILET -> modifiers.isModifier(uuid, TraitorAndModifiers.NATURE_CALLS) ? weight * 1.75f : weight;
             case EXERCISE -> modifiers.isModifier(uuid, TraitorAndModifiers.SWEATING) ? weight * 1.75f : weight;
             case MEDITATE -> modifiers.isModifier(uuid, TraitorAndModifiers.DEEP_THOUGHT) ? weight * 1.75f : weight;
-            case SLEEP -> modifiers.isModifier(uuid, TraitorAndModifiers.SLEEPY) ? weight * 1.75f : weight;
+            case SLEEP -> (modifiers.isModifier(uuid, TraitorAndModifiers.SLEEPY)
+                    || modifiers.isModifier(uuid, NRModifiers.DREAMER)) ? weight * 1.75f : weight;
             default -> weight;
         };
     }
@@ -636,7 +907,26 @@ public class SREPlayerTaskComponent implements RoleComponent, ServerTickingCompo
     }
 
     private @Nullable TrainTask createTaskInstance(Task taskType) {
-        TrainTask task = createFreshTask(taskType);
+        if (taskType == Task.MINIGAME) {
+            if (this.player instanceof ServerPlayer sp && sp.level() instanceof ServerLevel sl) {
+                SREPlayerMinigameTaskComponent mgComp = SREPlayerMinigameTaskComponent.KEY.maybeGet(sp).orElse(null);
+                String lastId = mgComp != null ? mgComp.lastCompletedMinigameId : null;
+                String pickedId = SREPlayerMinigameTaskComponent.pickNearestMinigameId(sp, sl, lastId);
+                if (pickedId == null || pickedId.isEmpty()) {
+                    return null;
+                }
+                return new MinigameTask(pickedId);
+            }
+            return null;
+        }
+        float speedMultiplier = 1.0f;
+        if (this.player != null && !this.player.level().isClientSide) {
+            SREGameWorldComponent gwc = SREGameWorldComponent.KEY.maybeGet(this.player.level()).orElse(null);
+            if (gwc != null && gwc.getGameMode() instanceof io.wifi.starrailexpress.game.modes.doors.SREDoorGameMode) {
+                speedMultiplier = io.wifi.starrailexpress.game.modes.doors.SREDoorGameMode.MOOD_TASK_SPEED_MULTIPLIER;
+            }
+        }
+        TrainTask task = createFreshTask(taskType, speedMultiplier);
         if (task instanceof SceneTriggeredTask && this.player instanceof ServerPlayer sp) {
             SceneTaskManager.Type sceneType = sceneTypeOf(taskType);
             if (sceneType != null) {
@@ -652,20 +942,24 @@ public class SREPlayerTaskComponent implements RoleComponent, ServerTickingCompo
      * 任务会在下一 tick 被 isFulfilled() 判定为已完成。
      */
     public static @Nullable TrainTask createFreshTask(Task taskType) {
+        return createFreshTask(taskType, 1.0f);
+    }
+
+    public static @Nullable TrainTask createFreshTask(Task taskType, float speedMultiplier) {
         return switch (taskType) {
-            case SLEEP -> new SleepTask(GameConstants.SLEEP_TASK_DURATION);
-            case OUTSIDE -> new OutsideTask(GameConstants.OUTSIDE_TASK_DURATION);
-            case RAED_BOOK -> new ReadBookTask(GameConstants.READ_BOOK_TASK_DURATION);
+            case SLEEP -> new SleepTask(io.wifi.starrailexpress.game.modes.doors.SREDoorGameMode.scaleMoodTaskDuration(GameConstants.SLEEP_TASK_DURATION, speedMultiplier));
+            case OUTSIDE -> new OutsideTask(io.wifi.starrailexpress.game.modes.doors.SREDoorGameMode.scaleMoodTaskDuration(GameConstants.OUTSIDE_TASK_DURATION, speedMultiplier));
+            case RAED_BOOK -> new ReadBookTask(io.wifi.starrailexpress.game.modes.doors.SREDoorGameMode.scaleMoodTaskDuration(GameConstants.READ_BOOK_TASK_DURATION, speedMultiplier));
             case EAT -> new EatTask();
             case DRINK -> new DrinkTask();
-            case EXERCISE -> new ExerciseTask(GameConstants.EXERCISE_TASK_DURATION);
-            case MEDITATE -> new MeditateTask(GameConstants.MEDITATE_TASK_DURATION);
-            case BATHE -> new BatheTask(GameConstants.BATHE_TASK_DURATION);
-            case NOTE_BLOCK -> new NoteBlockTask(GameConstants.NOTE_BLOCK_TASK_CLICK_COUNTS);
-            case TOILET -> new ToiletTask(GameConstants.TOILET_TASK_DURATION);
-            case CHAIR -> new ChairTask(GameConstants.CHAIR_TASK_DURATION);
-            case BREATHE -> new BreatheTask(GameConstants.BREATHE_TASK_DURATION);
-            case BE_ALONE -> new BeAloneTask(GameConstants.BE_ALONE_TASK_DURATION);
+            case EXERCISE -> new ExerciseTask(io.wifi.starrailexpress.game.modes.doors.SREDoorGameMode.scaleMoodTaskDuration(GameConstants.EXERCISE_TASK_DURATION, speedMultiplier));
+            case MEDITATE -> new MeditateTask(io.wifi.starrailexpress.game.modes.doors.SREDoorGameMode.scaleMoodTaskDuration(GameConstants.MEDITATE_TASK_DURATION, speedMultiplier));
+            case BATHE -> new BatheTask(io.wifi.starrailexpress.game.modes.doors.SREDoorGameMode.scaleMoodTaskDuration(GameConstants.BATHE_TASK_DURATION, speedMultiplier));
+            case NOTE_BLOCK -> new NoteBlockTask(io.wifi.starrailexpress.game.modes.doors.SREDoorGameMode.scaleMoodTaskDuration(GameConstants.NOTE_BLOCK_TASK_CLICK_COUNTS, speedMultiplier));
+            case TOILET -> new ToiletTask(io.wifi.starrailexpress.game.modes.doors.SREDoorGameMode.scaleMoodTaskDuration(GameConstants.TOILET_TASK_DURATION, speedMultiplier));
+            case CHAIR -> new ChairTask(io.wifi.starrailexpress.game.modes.doors.SREDoorGameMode.scaleMoodTaskDuration(GameConstants.CHAIR_TASK_DURATION, speedMultiplier));
+            case BREATHE -> new BreatheTask(io.wifi.starrailexpress.game.modes.doors.SREDoorGameMode.scaleMoodTaskDuration(GameConstants.BREATHE_TASK_DURATION, speedMultiplier));
+            case BE_ALONE -> new BeAloneTask(io.wifi.starrailexpress.game.modes.doors.SREDoorGameMode.scaleMoodTaskDuration(GameConstants.BE_ALONE_TASK_DURATION, speedMultiplier));
             case LIGHT_STOVE -> new SceneTriggeredTask("light_stove");
             case CLEAN_DUST -> new SceneTriggeredTask("clean_dust");
             case TRANSPORT -> new SceneTriggeredTask("transport");
@@ -673,8 +967,28 @@ public class SREPlayerTaskComponent implements RoleComponent, ServerTickingCompo
             case PRUNE_BUSH -> new SceneTriggeredTask("prune_bush");
             case HARVEST_CROP -> new SceneTriggeredTask("harvest_crop");
             case MANIC -> new ManicTask();
+            case MINIGAME -> new MinigameTask("");
+            case BREW_TEA -> new SceneTriggeredTask("brew_tea");
+            case DYE_CLOTH -> new SceneTriggeredTask("dye_cloth");
+            case WRITE_SCROLL -> new SceneTriggeredTask("write_scroll");
+            case DRAW_WELL_WATER -> new SceneTriggeredTask("draw_well_water");
+            case STRIKE_GONG -> new SceneTriggeredTask("strike_gong");
             default -> null;
         };
+    }
+
+    public boolean hasActiveTask(Task taskType) {
+        TrainTask task = this.tasks.get(taskType);
+        return task != null && !task.isFulfilled(this.player);
+    }
+
+    public boolean completeSceneTriggeredTask(Task taskType) {
+        if (this.tasks.get(taskType) instanceof SceneTriggeredTask stt && !stt.isFulfilled(this.player)) {
+            stt.setFulfilled(true);
+            this.sync();
+            return true;
+        }
+        return false;
     }
 
     public static @Nullable SceneTaskManager.Type sceneTypeOf(Task taskType) {
@@ -772,7 +1086,13 @@ public class SREPlayerTaskComponent implements RoleComponent, ServerTickingCompo
         // ───────── 不可刷新任务 ─────────
         CUSTOM(nbt -> new CustomTask(nbt.getString("customName"), nbt.getString("customId")),
                 TaskCategory.NON_REFRESHABLE),
-        MANIC(nbt -> new ManicTask(), TaskCategory.NON_REFRESHABLE);
+        MANIC(nbt -> new ManicTask(), TaskCategory.NON_REFRESHABLE),
+        MINIGAME(nbt -> new MinigameTask(nbt.getString("minigameId")), TaskCategory.ACTIVE),
+        BREW_TEA(nbt -> new SceneTriggeredTask("brew_tea"), TaskCategory.SOOTHING),
+        DYE_CLOTH(nbt -> new SceneTriggeredTask("dye_cloth"), TaskCategory.ACTIVE),
+        WRITE_SCROLL(nbt -> new SceneTriggeredTask("write_scroll"), TaskCategory.STATIC),
+        DRAW_WELL_WATER(nbt -> new SceneTriggeredTask("draw_well_water"), TaskCategory.ACTIVE),
+        STRIKE_GONG(nbt -> new SceneTriggeredTask("strike_gong"), TaskCategory.ACTIVE);
 
         /**
          * 任务种类：用于任务生成时的权重调整。
@@ -798,7 +1118,8 @@ public class SREPlayerTaskComponent implements RoleComponent, ServerTickingCompo
             if (this.category == TaskCategory.NON_REFRESHABLE)
                 return true;
             return switch (this) {
-                case BREATHE, LIGHT_STOVE, CLEAN_DUST, TRANSPORT, PRAY, PRUNE_BUSH, HARVEST_CROP -> true;
+                case BREATHE, LIGHT_STOVE, CLEAN_DUST, TRANSPORT, PRAY, PRUNE_BUSH, HARVEST_CROP, MINIGAME,
+                        BREW_TEA, DYE_CLOTH, WRITE_SCROLL, DRAW_WELL_WATER, STRIKE_GONG -> true;
                 default -> false;
             };
         }
@@ -823,7 +1144,8 @@ public class SREPlayerTaskComponent implements RoleComponent, ServerTickingCompo
 
         /** 场景任务列表（仅在地图启用时才能刷出）。 */
         private static final List<Task> sceneTasksList = List.of(
-                BREATHE, LIGHT_STOVE, CLEAN_DUST, TRANSPORT, PRAY, PRUNE_BUSH, HARVEST_CROP);
+                BREATHE, LIGHT_STOVE, CLEAN_DUST, TRANSPORT, PRAY, PRUNE_BUSH, HARVEST_CROP,
+                BREW_TEA, DYE_CLOTH, WRITE_SCROLL, DRAW_WELL_WATER, STRIKE_GONG);
 
         public static List<Task> getSceneTasksList() {
             return sceneTasksList;
@@ -1435,7 +1757,7 @@ public class SREPlayerTaskComponent implements RoleComponent, ServerTickingCompo
         private boolean fulfilled = false;
 
         public CustomTask(String customName, String customId) {
-            this.customName = customName != null ? customName : "自定义任务";
+            this.customName = customName != null ? customName : SreI18n.tr("sre.auto.e1faab64d7a7");
             this.customId = customId != null ? customId : "custom_" + System.currentTimeMillis();
         }
 
@@ -1499,6 +1821,47 @@ public class SREPlayerTaskComponent implements RoleComponent, ServerTickingCompo
         public CompoundTag toNbt() {
             CompoundTag nbt = new CompoundTag();
             nbt.putInt("type", Task.MANIC.ordinal());
+            return nbt;
+        }
+    }
+
+    public static class MinigameTask implements TrainTask {
+        private final String minigameId;
+        private boolean fulfilled = false;
+
+        public MinigameTask(String minigameId) {
+            this.minigameId = minigameId != null ? minigameId : "";
+        }
+
+        public String getMinigameId() {
+            return this.minigameId;
+        }
+
+        public void setFulfilled(boolean fulfilled) {
+            this.fulfilled = fulfilled;
+        }
+
+        @Override
+        public boolean isFulfilled(@NotNull Player player) {
+            return this.fulfilled;
+        }
+
+        @Override
+        public String getName() {
+            return "minigame";
+        }
+
+        @Override
+        public Task getType() {
+            return Task.MINIGAME;
+        }
+
+        @Override
+        public CompoundTag toNbt() {
+            CompoundTag nbt = new CompoundTag();
+            nbt.putInt("type", Task.MINIGAME.ordinal());
+            nbt.putString("minigameId", this.minigameId);
+            nbt.putBoolean("fulfilled", this.fulfilled);
             return nbt;
         }
     }

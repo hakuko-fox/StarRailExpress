@@ -76,6 +76,7 @@ import org.agmas.noellesroles.role_data.innocence.ReturnTravelerRoleData;
 import org.agmas.noellesroles.role_data.innocence.RiftWalkerRoleData;
 import org.agmas.noellesroles.role_data.innocence.SaltedFishRoleData;
 import org.agmas.noellesroles.role_data.killer.BloodFeudistRoleData;
+import org.agmas.noellesroles.role_data.killer.ScattererRoleData;
 import org.agmas.noellesroles.role_data.killer.DIORoleData;
 import org.agmas.noellesroles.role_data.killer.DelayerRoleData;
 import org.agmas.noellesroles.role_data.killer.EmbalmerRoleData;
@@ -162,6 +163,7 @@ public class ModRolesInitialEventRegister {
         LeatherPigRoleData.registerEvents();
         TomatoHeadRoleData.registerEvents();
         PhantomSpiritRoleData.registerEvents();
+        ZhangAngelRoleData.registerEvents();
         BarbarianRoleData.registerEvents();
         // 欧拉一拳（不限职业，按玩家 UUID 维护连打状态）
         OraPunchManager.registerEvents();
@@ -170,8 +172,12 @@ public class ModRolesInitialEventRegister {
         ModdedRoleAssigned.EVENT.register((player, role) -> {
             SREAbilityPlayerComponent abilityPlayerComponent = (SREAbilityPlayerComponent) SREAbilityPlayerComponent.KEY
                     .get(player);
-            // 通用：设置职业的初始金币数（未配置则不改变，默认 -1）
+            // 通用：设置职业的初始金币数（未配置则不改变，默认 -1）；自定义职业已在 CustomNormalRole.onInit 中应用，避免覆盖开局指令对余额的调整
             int initialCoin = role.getInitialCoinCount();
+            if (initialCoin >= 0 && !(role instanceof io.wifi.starrailexpress.customrole.CustomNormalRole)) {
+                SREPlayerShopComponent.KEY.get(player).setBalance(initialCoin);
+            }
+
 
             // 白狐被動：修仙成狐 — 開局失明60秒，屆時自動化身
             if (RoleUtils.compareRole(role, ModRoles.HAKUKO_FOX)
@@ -1000,6 +1006,30 @@ public class ModRolesInitialEventRegister {
                         .charges(1)
                         .announceToSelf(false).showOnHud(false).build());
 
+        // 导演：构想（100秒冷却）、预演（无冷却，潜行删除最后胶片）、开幕（一局一次）；由 DirectorHud 自绘。
+        RoleSkill.register(ModRoles.DIRECTOR,
+                RoleSkill.skill(SRE.id("director_conceive"),
+                        "skill.noellesroles.director.conceive",
+                        org.agmas.noellesroles.game.roles.neutral.director.DirectorRole::useConceive)
+                        .cooldownSeconds(org.agmas.noellesroles.game.roles.neutral.director.DirectorRole.CONCEIVE_COOLDOWN_SECONDS)
+                        .announceToSelf(false).showOnHud(false).build(),
+                RoleSkill.skill(SRE.id("director_rehearse"),
+                        "skill.noellesroles.director.rehearse",
+                        org.agmas.noellesroles.game.roles.neutral.director.DirectorRole::useRehearse)
+                        .announceToSelf(false).showOnHud(false).build(),
+                RoleSkill.skill(SRE.id("director_opening"),
+                        "skill.noellesroles.director.opening",
+                        org.agmas.noellesroles.game.roles.neutral.director.DirectorRole::useOpening)
+                        .announceToSelf(false).showOnHud(false).build());
+
+        // 主演：相遇（传送到导演身边，30秒冷却）。
+        RoleSkill.register(ModRoles.LEAD_ACTOR,
+                RoleSkill.skill(SRE.id("lead_actor_meet"),
+                        "skill.noellesroles.lead_actor.meet",
+                        org.agmas.noellesroles.game.roles.neutral.director.LeadActorRole::useMeetDirector)
+                        .cooldownSeconds(org.agmas.noellesroles.game.roles.neutral.director.LeadActorRole.MEET_COOLDOWN_SECONDS)
+                        .announceToSelf(true).showOnHud(true).build());
+
         // 幻音师技能注册：花费100金币传送到30格外随机一人的身边
         RoleSkill.register(ModRoles.PHANTOM_MUSICIAN, context -> {
             ServerPlayer player = context.player();
@@ -1380,6 +1410,20 @@ public class ModRolesInitialEventRegister {
                         context -> org.agmas.noellesroles.game.roles.neutral.chef.ChefRole.switchTrayMode(context))
                         .modeSwitch(true).announceToSelf(false).showOnHud(false).build());
 
+        RoleSkill.register(ModRoles.CHALK_MASTER,
+                RoleSkill.skill(SRE.id("chalk_master_unlock"),
+                        "skill.noellesroles.chalk_master.unlock_color",
+                        org.agmas.noellesroles.game.roles.innocence.chalk_master.ChalkMasterRole::unlockColorSkill)
+                        .cooldownSeconds(org.agmas.noellesroles.config.NoellesRolesConfig.HANDLER.instance().chalkMasterColorCooldownSeconds)
+                        .showOnHud(true)
+                        .recordReplay()
+                        .build(),
+                RoleSkill.skill(SRE.id("chalk_master_switch_color"),
+                        "skill.noellesroles.chalk_master.switch_color",
+                        context -> org.agmas.noellesroles.game.roles.innocence.chalk_master.ChalkMasterRole
+                                .switchColorSkill(context.player()))
+                        .shifted(true).modeSwitch(true).announceToSelf(false).showOnHud(false).build());
+
         // ==================== 葬仪技能注册：普通按 G 使用技能，按技能切换键(Y) 切换模式 ====================
         RoleSkill.register(ModRoles.MORTICIAN_BODYMAKER,
                 RoleSkill.skill(SRE.id("mortician_bodymaker_ability"),
@@ -1494,6 +1538,29 @@ public class ModRolesInitialEventRegister {
                             .ifPresent(BloodFeudistRoleData::toggleEffects);
                     return true;
                 }).toggleable(true).build());
+
+        // 散相客的残响是独立的第二技能，借相选择走背包控件。
+        RoleSkill.register(ModRoles.SCATTERER,
+                RoleSkill.skill(ScattererRoleData.SKILL, "skill.noellesroles.scatterer.reform",
+                        context -> {
+                            var data = ScattererRoleData.get(context.player());
+                            if (data == null) return false;
+                            if (!context.skillReady() && !data.escapeOnly()) {
+                                context.abilityCCA().showUnavailableMessage(context.skillId());
+                                return false;
+                            }
+                            boolean exiting = data.escapeOnly();
+                            if (!data.useSkill(context.player())) return false;
+                            // 开关型技能不走框架的自动回放记录。
+                            if (!exiting && SRE.REPLAY_MANAGER != null) {
+                                SRE.REPLAY_MANAGER.recordSkillUsedId(context.player(), context.definition().nameKey(), null);
+                            }
+                            return true;
+                        }).toggleable(true).showOnHud(true).initialCooldownSeconds(20).build(),
+                RoleSkill.skill(SRE.id("scatterer_echo"), "skill.noellesroles.scatterer.echo",
+                        context -> RoleData.getOptional(ScattererRoleData.class, context.player())
+                                .map(data -> data.useEcho(context.player())).orElse(false))
+                        .showOnHud(true).cooldownSeconds(35).recordReplay().build());
 
         // 钟表匠技能注册：削减他人回合时间
         RoleSkill.register(ModRoles.CLOCKMAKER, RoleSkill.skill(
@@ -1637,6 +1704,14 @@ public class ModRolesInitialEventRegister {
                         })
                         .cooldownSeconds(1)
                         .withTarget()
+                        .showOnHud(true).announceToSelf(false).build(),
+                RoleSkill.skill(ZhangAngelRoleData.MERGE_SKILL_ID, "skill.noellesroles.zhang_angel.merge_electricity",
+                        context -> {
+                            var data = RoleData.getNullable(ZhangAngelRoleData.class, context.player());
+                            return data != null && data.useMergeElectricity(context);
+                        })
+                        .cooldownSeconds(ZhangAngelRoleData.MERGE_COOLDOWN_SECONDS)
+                        .toggleable(true)
                         .showOnHud(true).announceToSelf(false).build());
 
         // 出题人不适用于统一的技能注册：其需要不同的触发方式但这个api不兼容。
@@ -2323,6 +2398,11 @@ public class ModRolesInitialEventRegister {
                             return true;
                         })
                         .cooldownTicks(0)
+                        // G 键冷却在释放成功时写入本技能状态（见 SwapperRoleData#frontSwap），
+                        // 统一技能 HUD 因此能正常显示冷却倒计时。
+                        // 背包交换技能沿用旧的 SREAbilityPlayerComponent.cooldown，
+                        // 若让本技能回写旧字段，mirrorSelectedSkill 每 tick 会把背包冷却覆盖成 0。
+                        .noCastCCA(true)
                         .showOnHud(true)
                         .build());
 
@@ -2352,6 +2432,18 @@ public class ModRolesInitialEventRegister {
                         .cooldownTicks(0)
                         .showOnHud(true)
                         .recordReplay()
+                        .build());
+
+        // 微型调查兵：全局击杀冷却与碰撞事件 + 瓦斯突袭技能（回旋刃舞改为 Shift+左键）
+        org.agmas.noellesroles.role.vigilante.OdmScoutRole.registerEvents();
+        RoleSkill.register(ModRoles.ODM_SCOUT,
+                RoleSkill.skill(SRE.id("odm_scout_gas_surge"),
+                        "skill.noellesroles.odm_scout.gas_surge",
+                        org.agmas.noellesroles.role.vigilante.OdmScoutRole::triggerGasSurge)
+                        .cooldownSeconds(8)
+                        .showOnHud(true)
+                        .recordReplay()
+                        .announceToSelf(false)
                         .build());
     }
 

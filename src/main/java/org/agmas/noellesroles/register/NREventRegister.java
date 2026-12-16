@@ -27,8 +27,10 @@ public class NREventRegister {
     public static void registerWorldSystemsAndEvents() {
         io.wifi.starrailexpress.api.RoleSkill.registerInitialCooldownEvents();
         org.agmas.noellesroles.game.roles.innocence.decree.DecreeService.register();
+        org.agmas.noellesroles.init.events.BreachMapHooks.register();
         org.agmas.noellesroles.init.events.GameUtilityRoleHooks.register();
         org.agmas.noellesroles.init.events.ShopRoleEventHandlers.register();
+        org.agmas.noellesroles.game.roles.neutral.cockroach.CockroachRole.registerEvents();
         org.agmas.noellesroles.init.events.CoreGameplayRoleEvents.register();
         org.agmas.noellesroles.init.events.KnifeCooldownRoleEvents.register();
         // 注册C4系统
@@ -60,6 +62,7 @@ public class NREventRegister {
 
         // 注册入梦药水效果处理
         org.agmas.noellesroles.content.effects.DreamEffectHandler.register();
+        org.agmas.noellesroles.game.modifier.dreamer.DreamerModifierHandler.register();
 
         // 注册疫使胜利检测
         org.agmas.noellesroles.game.roles.neutral.infected.InfectedWinChecker.registerEvent();
@@ -72,5 +75,8 @@ public class NREventRegister {
         // 返魂义警：复活否决链的最后一步，只有真的复活才断开附魂。
         org.agmas.noellesroles.game.roles.vigilante.returnvigilante.ReturnVigilanteRole
                 .registerRevivePossessionGuard();
+        org.agmas.noellesroles.game.roles.killer.navigator.NavigatorRole.registerEvents();
+        org.agmas.noellesroles.game.roles.neutral.director.DirectorEventHandler.register();
+        org.agmas.noellesroles.game.roles.innocence.chalk_master.ChalkMarkServerManager.registerEvents();
     }
 }

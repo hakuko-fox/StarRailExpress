@@ -49,8 +49,10 @@ public class ReasonerCompassScreen extends Screen {
     private static final int ROLE_WIDGET_H = 24;
     private static final int ROLE_SPACING_X = 6;
     private static final int ROLE_SPACING_Y = 4;
-    /** RAED_BOOK 是服务端枚举的 typo，对应翻译键 task.read_book。 */
-    private static final Map<String, String> TASK_NAME_FIX = Map.of("RAED_BOOK", "READ_BOOK");
+    /** RAED_BOOK 是服务端枚举的 typo，对应翻译键 task.read_book；MINIGAME 在列表中使用无参翻译键。 */
+    private static final Map<String, String> TASK_NAME_FIX = Map.of(
+            "RAED_BOOK", "READ_BOOK",
+            "MINIGAME", "MINIGAME_ANY");
 
     private final ReasonerOpenScreenS2CPacket payload;
     private EditBox aliveCountInput;
@@ -76,6 +78,11 @@ public class ReasonerCompassScreen extends Screen {
 
     private List<String> allDeathReasonIds() {
         List<String> reasons = new ArrayList<>(GameConstants.DeathReasons.getAllDeathReasonIds());
+        // 回廊（doors）模式的死因只在回廊玩法里出现，普通对局不作为推理选项。
+        reasons.removeIf(id -> {
+            ResourceLocation parsed = ResourceLocation.tryParse(id);
+            return parsed != null && GameConstants.DeathReasons.isDoorDeathReason(parsed);
+        });
         reasons.sort(Comparator.naturalOrder());
         return reasons;
     }
