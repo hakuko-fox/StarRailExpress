@@ -21,6 +21,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 
 import io.wifi.starrailexpress.SRE;
 import io.wifi.starrailexpress.api.*;
+import io.wifi.starrailexpress.backpack.BackpackRoleChoiceResolver;
 import io.wifi.starrailexpress.client.SREClient;
 import io.wifi.starrailexpress.client.gui.HudMoodRenderer;
 import io.wifi.starrailexpress.client.gui.screen.ingame.LimitedInventoryScreen;
@@ -461,7 +462,7 @@ public class RoleIntroduceScreen extends Screen {
         onSelectionChanged();
         if (roleSelectionMode) {
             roleSelectButton = Button.builder(Component.translatable("gui.roleintroduce.select"), button -> {
-                if (selectedRole instanceof SRERole role && roleSelectionHandler != null) {
+                if (selectedRole instanceof SRERole role && isRoleChoiceEligible(role) && roleSelectionHandler != null) {
                     roleSelectionHandler.accept(role);
                 }
             }).bounds(rightX + rightW - PANEL_PAD - 86, panelY + panelH - 24, 86, 20).build();
@@ -653,8 +654,8 @@ public class RoleIntroduceScreen extends Screen {
     }
 
     private boolean isRoleChoiceEligible(SRERole role) {
-        if (role == null || role == TMMRoles.DISCOVERY_CIVILIAN || role == TMMRoles.LOOSE_END
-                || role.isOtherModeRole() || role.getOccupiedRoleCount() > 1
+        if (!BackpackRoleChoiceResolver.canChooseAlone(role)
+                || role == TMMRoles.DISCOVERY_CIVILIAN || role == TMMRoles.LOOSE_END
                 || SREDisableManager.isRoleDisabled(role)) {
             return false;
         }
@@ -662,9 +663,15 @@ public class RoleIntroduceScreen extends Screen {
         return !roster.enabled || roster.countFor(role.identifier().toString()) > 0;
     }
 
+    @Override
+    public void tick() {
+        super.tick();
+        if (roleSelectionMode) updateRoleSelectButton();
+    }
+
     private void updateRoleSelectButton() {
         if (roleSelectButton != null)
-            roleSelectButton.active = selectedRole instanceof SRERole;
+            roleSelectButton.active = selectedRole instanceof SRERole role && isRoleChoiceEligible(role);
     }
 
     /**

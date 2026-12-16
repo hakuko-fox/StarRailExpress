@@ -149,10 +149,7 @@ public abstract class PlayerEntityMixin extends LivingEntity implements PlayerSt
             if (RoleUtils.isPlayerTheModifier(player, NRModifiers.FRAIL)) {
                 speedModifier *= 0.8f;
             }
-            if (player.hasEffect(MobEffects.MOVEMENT_SPEED)) {
-                final var speedEffect = player.getEffect(MobEffects.MOVEMENT_SPEED);
-                speedModifier *= (1f + (speedEffect.getAmplifier() + 1) * 0.25f);
-            }
+            speedModifier *= VtuberTraits.speedMultiplier(player);
 
             if (player.hasEffect(MobEffects.MOVEMENT_SLOWDOWN)) {
                 final var slowEffect = player.getEffect(MobEffects.MOVEMENT_SLOWDOWN);

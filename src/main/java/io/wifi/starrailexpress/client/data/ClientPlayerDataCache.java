@@ -19,12 +19,12 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import io.wifi.starrailexpress.backpack.BackpackManager;
 import io.wifi.starrailexpress.backpack.BackpackState;
+import io.wifi.starrailexpress.backpack.FactionCardCooldown;
 import io.wifi.starrailexpress.backpack.PendingCardState;
 import io.wifi.starrailexpress.progression.ProgressionState;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -46,7 +46,7 @@ public final class ClientPlayerDataCache {
                     }
                     return new PartRecord(json, updatedAt, "economy".equals(part) ? decodeEconomy(json) : null,
                             BackpackManager.CARD_PART.equals(part) ? decodePool(json) : null,
-                            BackpackManager.PART.equals(part) ? decodePurchases(json) : Set.of());
+                            BackpackManager.PART.equals(part) ? decodeBackpack(json) : null);
                 });
     }
 
@@ -69,7 +69,8 @@ public final class ClientPlayerDataCache {
         if (state != null && state.isSkinUnlocked(itemType, skinName)) return true;
         if (playerUuid == null || itemType == null || skinName == null) return false;
         PartRecord backpack = PARTS.getOrDefault(playerUuid, Map.of()).get(BackpackManager.PART);
-        return backpack != null && backpack.purchases.contains(BackpackManager.storeSkinKey(itemType, skinName));
+        return backpack != null && backpack.backpack != null
+                && backpack.backpack.purchasedSkins.contains(BackpackManager.storeSkinKey(itemType, skinName));
     }
 
     private static EconomyState cachedEconomy(UUID playerUuid) {
@@ -100,8 +101,12 @@ public final class ClientPlayerDataCache {
 
     /** Returns a fresh snapshot, or null while the server has not supplied a valid backpack. */
     public static BackpackState backpackIfLoaded(UUID playerUuid) {
-        BackpackState state = read(playerUuid, BackpackManager.PART, BackpackState.class, null);
-        return state == null ? null : state.normalized();
+        if (playerUuid == null) return null;
+        PartRecord record = PARTS.getOrDefault(playerUuid, Map.of()).get(BackpackManager.PART);
+        if (record == null || record.backpack == null) return null;
+        var state = BackpackState.createDefault();
+        state.copyFrom(record.backpack);
+        return state;
     }
 
     /**
@@ -150,17 +155,22 @@ public final class ClientPlayerDataCache {
         }
     }
 
-    // 收藏统计每帧都会查询多个皮肤，只在接收背包快照时解析一次购买记录。
-    private static Set<String> decodePurchases(String json) {
+    // 快照到达时只解码一次，重复打开界面或查询皮肤时不重置倒计时。
+    private static BackpackState decodeBackpack(String json) {
         try {
-            BackpackState state = GSON.fromJson(json, BackpackState.class);
-            return state == null ? Set.of() : Set.copyOf(state.normalized().purchasedSkins);
+            var tree = com.google.gson.JsonParser.parseString(json).getAsJsonObject();
+            var state = GSON.fromJson(tree, BackpackState.class).normalized();
+            if (tree.has("cooldownServerTime") && tree.has("cooldownWindowMs")) {
+                state.cooldownClock = new FactionCardCooldown.ClientClock(tree.get("cooldownServerTime").getAsLong(),
+                        tree.get("cooldownWindowMs").getAsLong(), net.minecraft.Util.getMillis());
+            }
+            return state;
         } catch (RuntimeException ignored) {
-            return Set.of();
+            return null;
         }
     }
 
-    private record PartRecord(String json, long updatedAt, EconomyState economy, List<String> pool, Set<String> purchases) {
+    private record PartRecord(String json, long updatedAt, EconomyState economy, List<String> pool, BackpackState backpack) {
     }
 
     public static final class EconomyState {

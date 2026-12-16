@@ -246,4 +246,44 @@ class BackpackReplicaTest {
         state.copyFrom(original);
         return state;
     }
+
+    @Test
+    void settingTheSameCoinBalanceOnTwoServersIsNotTwoGrants() {
+        var replica = new BackpackReplica(backpack(30, 2));
+        var a = replica.baseline();
+        var b = replica.baseline();
+        a.setCoinBalance(100);
+        b.setCoinBalance(100);
+        assertTrue(a.buyFactionCard(KILLER, 16));
+        assertTrue(b.adjustCoins(2));
+        var reboot = GSON.fromJson(GSON.toJson(a), BackpackState.class).normalized();
+        var result = replica.receive(b, null, reboot);
+        assertEquals(86, result.coinBalance());
+        assertEquals(3, result.cards.get(KILLER));
+        assertEquals(86, replica.receive(b, null, result).coinBalance());
+        assertTrue(result.adjustCoins(5));
+        assertTrue(b.adjustCoins(5));
+        assertEquals(96, replica.receive(b, null, result).coinBalance());
+    }
+
+    @Test
+    void absoluteCardAssignmentsDoNotStackAndOverdraftIsRejectedWithoutAnyChange() {
+        for (var type : new FactionCardType[]{KILLER, FactionCardType.NONE}) {
+            var base = backpack(0, 2);
+            base.roleChoiceCards = 2;
+            var replica = new BackpackReplica(base);
+            var other = replica.baseline();
+            assertFalse(base.adjustCardCount(type, -3));
+            assertEquals(2, base.cardBalance(type));
+            assertTrue(base.setCardCount(type, 5));
+            assertTrue(other.setCardCount(type, 5));
+            var merged = replica.receive(other, null, base);
+            assertEquals(5, merged.cardBalance(type));
+            assertTrue(merged.adjustCardCount(type, -5));
+            assertFalse(merged.adjustCardCount(type, -1));
+            assertEquals(0, merged.cardBalance(type));
+            assertTrue(merged.adjustCardCount(type, 2));
+            assertEquals(2, replica.receive(other, null, merged).cardBalance(type));
+        }
+    }
 }

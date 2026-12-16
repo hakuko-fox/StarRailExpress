@@ -22,7 +22,10 @@ final class PendingVtuberRewards extends SavedData {
     private final Map<UUID, LinkedHashMap<UUID, Reward>> byPlayer = new LinkedHashMap<>();
     private final Map<UUID, Long> retryAfter = new LinkedHashMap<>();
 
-    record Reward(UUID playerId, UUID roundId, int baseAmount, boolean winner, boolean alive) {
+    record Reward(UUID playerId, UUID roundId, int baseAmount, boolean winner, boolean alive, long endedAt) {
+        Reward(UUID playerId, UUID roundId, int baseAmount, boolean winner, boolean alive) {
+            this(playerId, roundId, baseAmount, winner, alive, System.currentTimeMillis());
+        }
     }
 
     static PendingVtuberRewards get(MinecraftServer server) {
@@ -35,7 +38,8 @@ final class PendingVtuberRewards extends SavedData {
         for (Tag value : tag.getList("Rewards", Tag.TAG_COMPOUND)) {
             if (value instanceof CompoundTag reward && reward.hasUUID("Player") && reward.hasUUID("Round")) {
                 data.add(new Reward(reward.getUUID("Player"), reward.getUUID("Round"),
-                        Math.max(0, reward.getInt("Amount")), reward.getBoolean("Winner"), reward.getBoolean("Alive")));
+                        Math.max(0, reward.getInt("Amount")), reward.getBoolean("Winner"), reward.getBoolean("Alive"),
+                        reward.getLong("EndedAt")));
             }
         }
         data.setDirty(false);
@@ -96,6 +100,7 @@ final class PendingVtuberRewards extends SavedData {
                 entry.putInt("Amount", reward.baseAmount());
                 entry.putBoolean("Winner", reward.winner());
                 entry.putBoolean("Alive", reward.alive());
+                entry.putLong("EndedAt", reward.endedAt());
                 entries.add(entry);
             }
         }

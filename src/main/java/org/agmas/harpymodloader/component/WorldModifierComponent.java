@@ -121,6 +121,47 @@ public class WorldModifierComponent implements AutoSyncedComponent, ServerTickin
             }
         }
 
+        /** 旧版存档只有顶层的持有列表，缺少单独的隐藏列表时默认公开。 */
+        public void readFromNbt(CompoundTag tag, Collection<SREModifier> registry) {
+            synchronized (modifiers) {
+                clearAll();
+                CompoundTag hidden = tag.getCompound("HiddenModifiers");
+                for (var modifier : registry) {
+                    String key = modifier.identifier().toString();
+                    for (Tag value : tag.getList(key, Tag.TAG_INT_ARRAY)) {
+                        addModifier(NbtUtils.loadUUID(value), modifier);
+                    }
+                    for (Tag value : hidden.getList(key, Tag.TAG_INT_ARRAY)) {
+                        UUID id = NbtUtils.loadUUID(value);
+                        if (isModifier(id, modifier)) addHiddenModifier(id, modifier);
+                    }
+                }
+            }
+        }
+
+        public void writeToNbt(CompoundTag tag, Collection<SREModifier> registry) {
+            synchronized (modifiers) {
+                CompoundTag hidden = new CompoundTag();
+                for (var modifier : registry) {
+                    String key = modifier.identifier().toString();
+                    ListTag owners = new ListTag();
+                    ListTag concealed = new ListTag();
+                    modifiers.forEach((id, assigned) -> {
+                        if (!assigned.contains(modifier)) return;
+                        owners.add(NbtUtils.createUUID(id));
+                        if (hiddenModifiers.getOrDefault(id, Set.of()).contains(modifier)) {
+                            concealed.add(NbtUtils.createUUID(id));
+                        }
+                    });
+                    if (owners.isEmpty()) tag.remove(key);
+                    else tag.put(key, owners);
+                    if (!concealed.isEmpty()) hidden.put(key, concealed);
+                }
+                if (hidden.isEmpty()) tag.remove("HiddenModifiers");
+                else tag.put("HiddenModifiers", hidden);
+            }
+        }
+
         public ArrayList<SREModifier> getDisplayableModifiers(UUID uuid) {
             Set<SREModifier> raw = this.modifiers.get(uuid);
             ArrayList<SREModifier> list = new ArrayList<>(raw != null ? raw : Set.of());
@@ -336,13 +377,7 @@ public class WorldModifierComponent implements AutoSyncedComponent, ServerTickin
     @Override
     public void readFromNbt(CompoundTag nbtCompound, HolderLookup.Provider wrapperLookup) {
         synchronized (this.modifiers) {
-            modifiers.clear();
-            for (SREModifier modifier : HMLModifiers.MODIFIERS) {
-                for (UUID uuid : this.uuidListFromNbt(nbtCompound, modifier.identifier().toString())) {
-                    this.modifiers.computeIfAbsent(uuid, k -> new HashSet<>()).add(modifier);
-                }
-            }
-            // 读档只是填充服务端状态，不广播；新玩家加入时CCA会发送全量快照
+            store.readFromNbt(nbtCompound, HMLModifiers.MODIFIERS);
             this.dirtyUuids.clear();
             this.syncPending = false;
         }
@@ -350,17 +385,7 @@ public class WorldModifierComponent implements AutoSyncedComponent, ServerTickin
 
     @Override
     public void writeToNbt(CompoundTag nbtCompound, HolderLookup.Provider wrapperLookup) {
-        for (SREModifier modifier : HMLModifiers.MODIFIERS) {
-            List<UUID> uuidsWithModifier = new ArrayList<>();
-            for (Map.Entry<UUID, Set<SREModifier>> entry : this.modifiers.entrySet()) {
-                if (entry.getValue().contains(modifier)) {
-                    uuidsWithModifier.add(entry.getKey());
-                }
-            }
-            if (uuidsWithModifier.isEmpty())
-                continue;
-            nbtCompound.put(modifier.identifier().toString(), this.nbtFromUuidList(uuidsWithModifier));
-        }
+        store.writeToNbt(nbtCompound, HMLModifiers.MODIFIERS);
     }
 
     /**
@@ -497,26 +522,6 @@ public class WorldModifierComponent implements AutoSyncedComponent, ServerTickin
     @Override
     public void clientTick() {
 
-    }
-
-    private ArrayList<UUID> uuidListFromNbt(CompoundTag nbtCompound, String listName) {
-        ArrayList<UUID> ret = new ArrayList<>();
-        if (nbtCompound.contains(listName, Tag.TAG_LIST)) {
-            for (Tag e : nbtCompound.getList(listName, 11)) {
-                ret.add(NbtUtils.loadUUID(e));
-            }
-        }
-        return ret;
-    }
-
-    private ListTag nbtFromUuidList(List<UUID> list) {
-        ListTag ret = new ListTag();
-
-        for (UUID player : list) {
-            ret.add(NbtUtils.createUUID(player));
-        }
-
-        return ret;
     }
 
     public ArrayList<SREModifier> getDisplayableModifiers(Player player) {

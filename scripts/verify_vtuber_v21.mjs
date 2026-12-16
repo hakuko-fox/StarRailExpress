@@ -31,6 +31,23 @@ checkJson('src/main/resources');
 const ponderAssets = 'src/main/resources/assets/starrailexpress';
 const ponderIndex = json(`${ponderAssets}/ponderer/content/role_tutorials.json`);
 const locales = ['zh_tw', 'zh_cn', 'en_us'];
+const modifierSources = [
+  [`${java}/game/modifier/NRModifiers.java`, 'noellesroles'],
+  [`${java}/role/TraitorAndModifiers.java`, 'noellesroles'],
+  ['src/main/java/pro/fazeclan/river/stupid_express/constants/SEModifiers.java', 'stupid_express'],
+  ['src/main/java/io/wifi/starrailexpress/game/modifier/ShopModifiers.java', 'starrailexpress'],
+  ['src/main/java/io/wifi/starrailexpress/game/roles/SpecialGameModeModifiers.java', 'wifi'],
+];
+const modifiers = modifierSources.flatMap(([file, namespace]) => {
+  const code = read(file).replace(/\/\*[^]*?\*\/|\/\/[^\n]*/g, '');
+  const ids = [...code.matchAll(/new\s+SREModifier\(\s*\w+\.(?:id|wifiId)\("([\w.-]+)"\)/g)];
+  assert.ok(ids.length, `Missing modifier declarations in ${file}`);
+  return ids.map(match => [namespace, match[1]]);
+});
+for (const match of read(`${java}/modifier/AnimeModifiers.java`).matchAll(/\w+_ID\s*=\s*id\("([\w.-]+)"\)/g)) {
+  modifiers.push(['anime', match[1]]);
+}
+assert.ok(new Set(modifiers.map(parts => parts.join(':'))).size >= 73, 'Missing registered modifiers');
 for (const id of Object.values(roles)) {
   const resource = `ponderer/scenes/role_tutorial_${id}.json`;
   const sceneId = `starrailexpress:role_tutorial.${id}`;
@@ -76,6 +93,11 @@ for (const locale of locales) {
     const name = `src/main/resources/assets/${namespace}/lang/${locale}.json`;
     if (fs.existsSync(path.join(root, name))) Object.assign(merged, json(name));
   }
+  for (const [namespace, id] of modifiers) {
+    const display = merged[`announcement.star.modifier.${namespace}.${id}`] || merged[`announcement.star.modifier.${id}`];
+    assert.ok(display?.trim(), `${locale}: missing modifier name for ${id}`);
+    assert.ok(merged[`info.screen.modifier.${id}`]?.trim(), `${locale}: missing modifier description for ${id}`);
+  }
   for (const [name, id] of Object.entries(roles)) {
     const filename = files.find(file => file.endsWith(` ${name}.txt`));
     assert.ok(filename, name);
@@ -120,5 +142,5 @@ for (const match of declarations) {
   assert.ok(registrations.length <= 1, `${name}: duplicate skill registration`);
   if (registrations.length) assert.ok(events.includes(`${owner}.registerSkills();`), `${name}: skills not wired`);
 }
-console.log(`PASS: ${files.length} v2.2 source documents, existing Ponder scenes, three-locale text/runtime keys, skill wiring, ${parsed} resource JSON files.`);
+console.log(`PASS: ${files.length} v2.2 source documents, existing Ponder scenes, ${modifiers.length} modifiers, three-locale text/runtime keys, skill wiring, ${parsed} resource JSON files.`);
 console.log('This checks authoring/resources; Minecraft multiplayer behavior still requires in-game verification.');

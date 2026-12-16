@@ -22,7 +22,6 @@ import io.wifi.starrailexpress.game.GameUtils;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
@@ -31,7 +30,6 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
 import org.agmas.harpymodloader.component.WorldModifierComponent;
-import org.agmas.noellesroles.init.ModEffects;
 
 import java.util.Set;
 import java.util.UUID;
@@ -56,41 +54,19 @@ public class ModifierEffects {
         long gameTime = server.overworld().getGameTime();
 
         for (ServerPlayer player : server.getPlayerList().getPlayers()) {
-            // === 回光返照 - 游戏时间3秒后真正死亡 ===
-            if (TraitorAndModifiers.LAST_GASP_TRIGGERED.contains(player.getUUID())) {
-                player.addEffect(new MobEffectInstance(ModEffects.INVINCIBLE, 5, 5, false, false, false));
-                Long triggerTime = TraitorAndModifiers.LAST_GASP_TRIGGER_GAME_TIME.get(player.getUUID());
-                if (triggerTime != null && gameTime - triggerTime >= 60) { // 60 ticks = 3秒游戏时间
-                    if (player.isAlive()) {
-                        // 播放死亡粒子效果
-                        if (player.level() instanceof ServerLevel serverLevel) {
-                            serverLevel.sendParticles(ParticleTypes.SOUL,
-                                    player.getX(), player.getY() + 1.0, player.getZ(),
-                                    20, 0.5, 0.8, 0.5, 0.02);
-                        }
-                        player.displayClientMessage(
-                                net.minecraft.network.chat.Component
-                                        .translatable("modifier.noellesroles.last_gasp.death"),
-                                true);
-
-                        // 获取死亡原因（保留死亡原因显示，但不传 killer 避免重复计算击杀/金币）
-                        var deathReason = TraitorAndModifiers.LAST_GASP_DEATH_REASON.get(player.getUUID());
-                        player.removeEffect(ModEffects.INVINCIBLE);
-                        // killer 传 null，避免第二次 OnPlayerKilledPlayer.EVENT 重复计杀和发金币
-                        GameUtils.forceKillPlayer(player, true, null, deathReason);
-                        // 延后清理，确保 forceKillPlayer 不会再次触发回光返照
-                        TraitorAndModifiers.LAST_GASP_TRIGGERED.remove(player.getUUID());
-                        TraitorAndModifiers.LAST_GASP_TRIGGER_GAME_TIME.remove(player.getUUID());
-                        TraitorAndModifiers.LAST_GASP_KILLER.remove(player.getUUID());
-                        TraitorAndModifiers.LAST_GASP_DEATH_REASON.remove(player.getUUID());
-                    } else {
-                        TraitorAndModifiers.LAST_GASP_TRIGGERED.remove(player.getUUID());
-                        TraitorAndModifiers.LAST_GASP_TRIGGER_GAME_TIME.remove(player.getUUID());
-                        TraitorAndModifiers.LAST_GASP_KILLER.remove(player.getUUID());
-                        TraitorAndModifiers.LAST_GASP_DEATH_REASON.remove(player.getUUID());
-                    }
+            if (TraitorAndModifiers.DELAYED_DEATHS.active(player.getUUID())) {
+                if (!player.isAlive() || !GameUtils.isPlayerAliveAndSurvival(player)
+                        || !SREGameWorldComponent.KEY.get(player.level()).isRunning()) {
+                    TraitorAndModifiers.DELAYED_DEATHS.cancel(player.getUUID());
+                    continue;
                 }
-                continue; // 回光返照中的玩家跳过其他效果检查
+                TraitorAndModifiers.DELAYED_DEATHS.finishDue(player.getUUID(), player.level().getGameTime(), player, () -> {
+                    player.serverLevel().sendParticles(ParticleTypes.SOUL,
+                            player.getX(), player.getY() + 1.0, player.getZ(), 20, 0.5, 0.8, 0.5, 0.02);
+                    player.displayClientMessage(net.minecraft.network.chat.Component
+                            .translatable("modifier.noellesroles.last_gasp.death"), true);
+                });
+                continue;
             }
 
             if (!GameUtils.isPlayerAliveAndSurvival(player))

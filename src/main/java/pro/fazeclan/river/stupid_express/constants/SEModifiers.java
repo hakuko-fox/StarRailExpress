@@ -32,7 +32,6 @@ import io.wifi.starrailexpress.game.GameUtils;
 import io.wifi.starrailexpress.rules.CollisionRules;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.ItemStack;
@@ -46,7 +45,6 @@ import org.agmas.harpymodloader.events.ResetPlayerEvent;
 import org.agmas.harpymodloader.modifiers.HMLModifiers;
 import org.agmas.harpymodloader.modifiers.SREModifier;
 import org.agmas.noellesroles.game.roles.killer.manipulator.InControlCCA;
-import org.agmas.noellesroles.init.ModEffects;
 import org.agmas.noellesroles.role.ModRoles;
 import org.agmas.noellesroles.role.touhou.THLostForestRoles;
 import org.agmas.noellesroles.role.touhou.THMiscRoles;
@@ -595,29 +593,10 @@ public class SEModifiers {
                 player.getAttribute(Attributes.SCALE).addPermanentModifier(TALL_MODIFIER);
             }
 
-            if (modifier.equals(VIGOROUS)) {
-                if (player instanceof ServerPlayer sp) {
-                    // 给玩家长期的体力提升/恢复效果（通过已有 ModEffects）
-                    sp.addEffect(new MobEffectInstance(ModEffects.STAMINA_BOOST, 10000000, 0, false, false, false));
-                    sp.addEffect(new MobEffectInstance(ModEffects.STAMINA_RECOVERY, 10000000, 0, false, false, false));
-                }
-            }
+            // 体力加成在 ModEffects 中按当前修饰符计算，不占用药水效果。
             if (modifier.equals(UNYIELDING)) {
-                // 分配时重置一次性免疫标记（允许新一轮免疫）
                 UNYIELDING_IMMUNITY_USED.remove(player.getUUID());
-                // 如果玩家当前为中立阵营，则给予二级体力提升效果
-                if (player instanceof ServerPlayer sp) {
-                    var gameComponent = SREGameWorldComponent.KEY.get(sp.serverLevel());
-                    if (gameComponent != null) {
-                        var role = gameComponent.getRole(player);
-                        if (RoleTeam.NEUTRAL.matches(role)) {
-                            sp.addEffect(
-                                    new MobEffectInstance(ModEffects.STAMINA_BOOST, 10000000, 1, false, false, false));
-                        }
-                    }
-                }
             }
-
         }));
         GameInitializeEvent.EVENT.register((level, gameWorldComponent, readyPlayerList) -> {
             // Reset refugee component

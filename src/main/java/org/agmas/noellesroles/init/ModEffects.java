@@ -15,6 +15,7 @@
 
 package org.agmas.noellesroles.init;
 
+import io.wifi.starrailexpress.api.RoleTeam;
 import io.wifi.starrailexpress.api.TMMRoles;
 import io.wifi.starrailexpress.api.data.RoleData;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
@@ -36,10 +37,14 @@ import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectCategory;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.flag.FeatureFlagSet;
+import org.agmas.harpymodloader.component.WorldModifierComponent;
 import org.agmas.noellesroles.Noellesroles;
+import org.agmas.noellesroles.game.roles.vtuber.VtuberV21Rules;
+import pro.fazeclan.river.stupid_express.constants.SEModifiers;
 import org.agmas.noellesroles.component.GhostStateComponent;
 import org.agmas.noellesroles.content.effects.DomainMarkEffect;
 import org.agmas.noellesroles.content.effects.GravityFlipEffect;
@@ -1141,18 +1146,20 @@ public class ModEffects {
     }
 
     public static float getStaminaCapacityMultiplier(LivingEntity entity) {
-        boolean demon = entity instanceof net.minecraft.world.entity.player.Player player
-                && org.agmas.noellesroles.role.vtuber.VtuberTraits.isDemon(player);
-        return org.agmas.noellesroles.game.roles.vtuber.VtuberV21Rules.staminaMultiplier(
-                demon, getAmplifier(entity, STAMINA_BOOST));
+        int potion = getAmplifier(entity, STAMINA_BOOST);
+        if (!(entity instanceof Player player)) return VtuberV21Rules.staminaMultiplier(false, potion);
+        var modifiers = WorldModifierComponent.KEY.get(player.level());
+        boolean vigorous = modifiers.isModifier(player, SEModifiers.VIGOROUS);
+        boolean neutralUnyielding = modifiers.isModifier(player, SEModifiers.UNYIELDING)
+                && RoleTeam.NEUTRAL.matches(SREGameWorldComponent.KEY.get(player.level()).getRole(player));
+        return VtuberV21Rules.staminaMultiplier(org.agmas.noellesroles.role.vtuber.VtuberTraits.isDemon(player),
+                potion, vigorous, neutralUnyielding);
     }
 
     public static float getStaminaRecoveryMultiplier(LivingEntity entity) {
-        int amp = getAmplifier(entity, STAMINA_RECOVERY);
-        if (amp < 0) {
-            return 1f;
-        }
-        return 1f + 0.75f * (amp + 1);
+        boolean vigorous = entity instanceof Player player
+                && WorldModifierComponent.KEY.get(player.level()).isModifier(player, SEModifiers.VIGOROUS);
+        return VtuberV21Rules.recoveryMultiplier(getAmplifier(entity, STAMINA_RECOVERY), vigorous);
     }
 
     public static float getLowSanShaderResistance(LivingEntity entity) {

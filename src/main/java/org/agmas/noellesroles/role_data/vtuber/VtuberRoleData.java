@@ -27,6 +27,7 @@ public class VtuberRoleData extends SimpleRoleData {
     private java.util.UUID knifeGrant;
     public boolean ayersEvil;
     private boolean hoshizoraBlocked;
+    private boolean yuzuSleepWeaponBlocked;
 
     // Server-only state belongs to the current role and is never broadcast.
     public long weaponBlockedUntil;
@@ -37,7 +38,6 @@ public class VtuberRoleData extends SimpleRoleData {
     public long sleepDeadline;
     public OldAge ziyuanOldAge;
     public long yuzuSleepDeadline;
-    public boolean yuzuSleepWeaponBlocked;
     public int passerbyTicks;
     public int yozoraDeathNotices;
     public long ayersNextSwitch;
@@ -177,6 +177,30 @@ public class VtuberRoleData extends SimpleRoleData {
         player.refreshDimensions();
     }
 
+    /** 变身提供速度等级下限，不添加或移除糖果和其他角色给予的速度效果。 */
+    public static float speedMultiplier(int disguise, MobEffectInstance speed) {
+        int formLevel = switch (disguise) {
+            case BLOOD_FOX -> 2;
+            case YOZORA_CAT -> 3;
+            default -> 0;
+        };
+        return 1.0F + 0.25F * Math.max(formLevel, speed == null ? 0 : speed.getAmplifier() + 1);
+    }
+
+    public boolean isYuzuSleepWeaponBlocked() {
+        return yuzuSleepWeaponBlocked;
+    }
+
+    public boolean updateYuzuSleep(long now, boolean sleeping) {
+        if (sleeping) yuzuSleepDeadline = now + org.agmas.noellesroles.role.vtuber.YuzuFenglingRole.SLEEP_DEADLINE_TICKS;
+        boolean blocked = !sleeping && now >= yuzuSleepDeadline;
+        if (blocked != yuzuSleepWeaponBlocked) {
+            yuzuSleepWeaponBlocked = blocked;
+            sync();
+        }
+        return blocked;
+    }
+
     public boolean isHoshizoraBlocked() {
         return hoshizoraBlocked;
     }
@@ -207,9 +231,9 @@ public class VtuberRoleData extends SimpleRoleData {
                 ServerPlayer target = serverPlayer.getServer().getPlayerList().getPlayer(uuid);
                 if (target != null) voice.release(target);
             });
-            if (disguise != NONE) player.removeEffect(net.minecraft.world.effect.MobEffects.MOVEMENT_SPEED);
         }
         applyDisguise(NONE);
+        yuzuSleepWeaponBlocked = false;
         hoshizoraBlocked = false;
         hoshizoraWeaponBlockedUntil = 0;
         ayersEvil = false;
@@ -248,6 +272,7 @@ public class VtuberRoleData extends SimpleRoleData {
     public void writeToSyncNbt(CompoundTag tag, HolderLookup.Provider provider) {
         tag.putBoolean("AyersEvil", ayersEvil);
         tag.putBoolean("HoshizoraBlocked", hoshizoraBlocked);
+        tag.putBoolean("YuzuSleepWeaponBlocked", yuzuSleepWeaponBlocked);
         tag.putInt("Disguise", disguise);
         tag.putLong("MenuCooldownUntil", menuCooldownUntil);
         tag.putString("MarkedTargetName", markedTargetName);
@@ -260,6 +285,7 @@ public class VtuberRoleData extends SimpleRoleData {
     public void readFromSyncNbt(CompoundTag tag, HolderLookup.Provider provider) {
         ayersEvil = tag.getBoolean("AyersEvil");
         hoshizoraBlocked = tag.getBoolean("HoshizoraBlocked");
+        yuzuSleepWeaponBlocked = tag.getBoolean("YuzuSleepWeaponBlocked");
         applyDisguise(tag.getInt("Disguise"));
         menuCooldownUntil = tag.getLong("MenuCooldownUntil");
         markedTargetName = tag.getString("MarkedTargetName");

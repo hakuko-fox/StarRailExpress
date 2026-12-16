@@ -40,6 +40,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BiConsumer;
 import java.util.function.Function;
 
 public final class VtuberStoreManager {
@@ -97,13 +98,44 @@ public final class VtuberStoreManager {
             last = purchase.apply(request);
             return last;
         }
+
+        /** 必须先记录回执，再发送可能失败的网络通知。重发只补发数据和原回执。 */
+        void dispatch(VtuberStorePurchasePayload request,
+                Function<VtuberStorePurchasePayload, VtuberStorePurchaseResultPayload> purchase,
+                BiConsumer<VtuberStorePurchaseResultPayload, Boolean> reply) {
+            var previous = last;
+            var result = process(request, purchase);
+            if (result != null) reply.accept(result, result == previous);
+        }
     }
 
     public static void handlePurchase(ServerPlayer player, VtuberStorePurchasePayload request) {
         if (player.hasDisconnected()) return;
         var session = PURCHASES.computeIfAbsent(player.connection, ignored -> new PurchaseSession());
-        var result = session.process(request, order -> purchase(player, order));
-        if (result != null) ServerPlayNetworking.send(player, result);
+        session.dispatch(request, order -> purchase(player, order), (result, replay) -> {
+            try {
+                if (result.success()) BackpackManager.resendBackpack(player);
+                if ("message.sre.vtuber_store.offer_changed".equals(result.messageKey())) sendCatalog(player);
+                ServerPlayNetworking.send(player, result);
+                if (!replay) notifyPurchase(player, result);
+            } catch (RuntimeException failure) {
+                SRE.LOGGER.warn("商店订单 {} 的通知未完成，玩家 {}", request.requestId(), player.getUUID(), failure);
+            }
+        });
+    }
+
+    private static void notifyPurchase(ServerPlayer player, VtuberStorePurchaseResultPayload result) {
+        if (!result.success()) {
+            player.displayClientMessage(Component.translatable(result.messageKey()), true);
+            return;
+        }
+        var product = findProduct(result.productId());
+        var setting = config.setting(result.productId());
+        if (product == null || setting == null) return;
+        Component message = Component.translatable(result.messageKey(),
+                Component.translatable(product.translationKey()), setting.price);
+        player.sendSystemMessage(message);
+        player.displayClientMessage(message, true);
     }
 
     private static VtuberStorePurchaseResultPayload purchase(ServerPlayer player, VtuberStorePurchasePayload request) {
@@ -129,7 +161,6 @@ public final class VtuberStoreManager {
         }
         boolean repaysDebt = card != null && card.repaysDebt();
         if (!request.matchesQuote(setting.price, repaysDebt)) {
-            sendCatalog(player);
             return fail(player, request, "message.sre.vtuber_store.offer_changed");
         }
         if (product.kind() == CatalogProduct.Kind.SKIN) {
@@ -155,9 +186,6 @@ public final class VtuberStoreManager {
             return fail(player, request, "message.sre.vtuber_store.insufficient");
         }
         String messageKey = repaysDebt ? "message.sre.vtuber_store.repaid" : "message.sre.vtuber_store.purchased";
-        Component message = Component.translatable(messageKey, Component.translatable(product.translationKey()), setting.price);
-        player.sendSystemMessage(message);
-        player.displayClientMessage(message, true);
         int cardCount = switch (product.kind()) {
             case CARD -> BackpackManager.getCardCount(player, product.cardType());
             case ROLE_CHOICE_CARD -> BackpackManager.getRoleChoiceCards(player);
@@ -181,6 +209,7 @@ public final class VtuberStoreManager {
         RewardRound round = ACTIVE_ROUNDS.remove(world.dimension());
         if (round == null || roundEnd.isVoided()) return;
         PendingVtuberRewards pending = PendingVtuberRewards.get(world.getServer());
+        long endedAt = System.currentTimeMillis();
         Set<UUID> seen = new HashSet<>();
         for (var result : roundEnd.players) {
             UUID playerId = result.player.getId();
@@ -189,7 +218,7 @@ public final class VtuberStoreManager {
             boolean alive = !result.wasDead();
             int amount = config.rewards.amountForRound(winner, alive);
             boolean previousPending = pending.hasPending(playerId);
-            pending.add(new PendingVtuberRewards.Reward(playerId, round.id(), amount, winner, alive));
+            pending.add(new PendingVtuberRewards.Reward(playerId, round.id(), amount, winner, alive, endedAt));
             ServerPlayer player = world.getServer().getPlayerList().getPlayer(playerId);
             if (!previousPending && player != null && BackpackManager.isLoaded(playerId)) {
                 pending.deliverNext(playerId, net.minecraft.Util.getMillis(), reward -> deliverReward(player, reward, false));
@@ -216,7 +245,8 @@ public final class VtuberStoreManager {
 
     private static boolean deliverReward(ServerPlayer player, PendingVtuberRewards.Reward reward, boolean queued) {
         if (BackpackManager.isQueuedVtuberRewardSaved(player.getUUID(), reward.roundId())) return true;
-        long amount = BackpackManager.awardRoundReward(player, reward.roundId(), reward.baseAmount(), reward.winner(), queued);
+        long amount = BackpackManager.awardRoundReward(player, reward.roundId(), reward.baseAmount(),
+                reward.winner(), queued, reward.endedAt());
         if (amount < 0) return false;
         notifyRoundReward(player, amount, reward.winner(), reward.alive());
         return true;
@@ -275,7 +305,6 @@ public final class VtuberStoreManager {
 
     private static VtuberStorePurchaseResultPayload fail(ServerPlayer player, VtuberStorePurchasePayload request,
             String translationKey) {
-        player.displayClientMessage(Component.translatable(translationKey), true);
         return new VtuberStorePurchaseResultPayload(false, request.productId(), translationKey,
                 BackpackManager.isLoaded(player.getUUID()) ? BackpackManager.getVtuberCoins(player) : 0, -1,
                 request.requestId());

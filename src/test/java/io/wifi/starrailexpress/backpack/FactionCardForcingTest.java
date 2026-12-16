@@ -214,4 +214,28 @@ class FactionCardForcingTest {
         assertFalse(gson.fromJson("{}", PendingCardState.class).active());
         assertFalse(gson.fromJson("{\"card\":\"custom\",\"target\":\"\"}", PendingCardState.class).active());
     }
+
+    @Test
+    void failureToStoreACardNeverPublishesAFreeAssignment() {
+        var state = BackpackState.createDefault();
+        state.cards.put(FactionCardType.KILLER, 1);
+        try {
+            assertThrows(java.io.UncheckedIOException.class, () ->
+                    FactionCardForcing.activate(PLAYER, state, FactionCardType.KILLER, 4, 500, () -> {
+                        throw new java.io.UncheckedIOException(new java.io.IOException("journal unavailable"));
+                    }));
+            assertEquals(1, state.cards.get(FactionCardType.KILLER));
+            assertEquals(0, state.lastUsedAt(FactionCardType.KILLER));
+            assertFalse(PlayerRoleWeightManager.ForcePlayerTeam.containsKey(PLAYER));
+            assertEquals(1f, PlayerRoleWeightManager.getCardFactionBoost(PLAYER, 4));
+            assertTrue(FactionCardForcing.activate(PLAYER, state, FactionCardType.KILLER, 4, 800, () -> {
+                assertFalse(PlayerRoleWeightManager.ForcePlayerTeam.containsKey(PLAYER));
+                assertEquals(0, state.cards.get(FactionCardType.KILLER));
+            }));
+            assertEquals(4, PlayerRoleWeightManager.ForcePlayerTeam.get(PLAYER).roleType());
+            assertEquals(6f, PlayerRoleWeightManager.getCardFactionBoost(PLAYER, 4));
+        } finally {
+            PlayerRoleWeightManager.ForcePlayerTeam.remove(PLAYER);
+        }
+    }
 }

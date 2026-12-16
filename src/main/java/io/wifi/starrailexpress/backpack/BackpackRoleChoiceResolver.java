@@ -1,5 +1,7 @@
 package io.wifi.starrailexpress.backpack;
 
+import io.wifi.starrailexpress.api.SRERole;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -12,6 +14,12 @@ import java.util.UUID;
 /** Pure conflict resolver for concrete role reservations. */
 public final class BackpackRoleChoiceResolver {
     private BackpackRoleChoiceResolver() {
+    }
+
+    /** 单人选角卡不能指定组合中的任意一员，包括只占一个位置的从属职业。 */
+    public static boolean canChooseAlone(SRERole role) {
+        return role != null && !role.isOtherModeRole() && role.getOccupiedRoleCount() == 1
+                && role.occupationedRoles.isEmpty() && role.occupationRoles.isEmpty();
     }
 
     public record Request(UUID playerId, String roleId, int roleType, int occupiedSlots) {

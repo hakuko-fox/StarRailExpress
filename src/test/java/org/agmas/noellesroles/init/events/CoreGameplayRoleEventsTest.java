@@ -30,7 +30,10 @@ class CoreGameplayRoleEventsTest {
     void publicEventsAreFabricEventsWithoutBusinessDependencies() throws Exception {
         String events = source("io/wifi/starrailexpress/event/GameplayExtensionEvents.java");
         assertTrue(events.contains("createArrayBacked("));
-        assertEquals(29, count(events, "public static final Event<"));
+        assertEquals(30, count(events, "public static final Event<"));
+        assertTrue(events.contains("Event<DeathDeferral> DEFER_PLAYER_DEATH"));
+        String modifiers = source("org/agmas/noellesroles/role/TraitorAndModifiers.java");
+        assertEquals(1, count(modifiers, "GameplayExtensionEvents.DEFER_PLAYER_DEATH.register("));
         for (String dependency : new String[]{"org.agmas.noellesroles", "pro.fazeclan", "ModRoles", "RoleData", "Halloween"}) {
             assertFalse(events.contains(dependency), dependency);
         }

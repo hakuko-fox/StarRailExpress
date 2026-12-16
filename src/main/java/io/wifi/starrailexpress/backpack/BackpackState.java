@@ -47,9 +47,12 @@ public final class BackpackState {
     /** 可指定下一局具體職業的自選卡數量。 */
     public int roleChoiceCards;
     public long roleChoiceCardDebt;
+    /** 多服同时买到最后一张时保留超出的数量。NONE 表示自选卡。 */
+    Map<FactionCardType, Long> cardReserve = new EnumMap<>(FactionCardType.class);
     public Map<FactionCardType, Long> factionCardDebts = new EnumMap<>(FactionCardType.class);
     /** 已扣除但尚未結算的自選職業 ID；空字串表示沒有預約。 */
     public String pendingRoleId = "";
+    UUID pendingReservationId;
     /** 已啟用但尚未結算的陣營卡；與 pendingRoleId 互斥。 */
     public FactionCardType pendingFactionCard = FactionCardType.NONE;
     /** Exact target of a custom faction card. Empty for faction-only cards and regular role choices. */
@@ -59,11 +62,15 @@ public final class BackpackState {
     public int pendingFactionCardTargetRoleType;
     /** 最近一次已發獎的場次 UUID，防止同一結算重複入帳。 */
     public String lastVtuberCoinRoundId = "";
+    VtuberRewardHistory rewardHistory = new VtuberRewardHistory();
     public Set<String> appliedQueuedVtuberRewards = new HashSet<>();
     /** 一次性「移动」迁移守卫：通行证卡牌已搬入背包后置 true。 */
     public boolean migrated = false;
+    /** 仅记录本次从旧通行证搬入的数量，不能把之后购买的卡一起去重。 */
+    Map<FactionCardType, Long> migrationGrant = new EnumMap<>(FactionCardType.class);
     /** 各阵营卡最近一次成功激活的墙钟时间（epoch ms）。用于同种类使用间隔。 */
     public Map<FactionCardType, Long> cardLastUsedAt = new EnumMap<>(FactionCardType.class);
+    public transient FactionCardCooldown.ClientClock cooldownClock;
     public long version;
 
     public static BackpackState createDefault() {
@@ -87,22 +94,15 @@ public final class BackpackState {
         }
         // 钳制负值
         cards.replaceAll((type, count) -> count == null ? 0 : Math.max(0, count));
-        setCoinBalance(coinBalance());
+        writeCoinBalance(coinBalance());
         vtuberWinStreak = Math.max(0, vtuberWinStreak);
         vtuberLossStreak = Math.max(0, vtuberLossStreak);
         roleChoiceCards = Math.max(0, roleChoiceCards);
         roleChoiceCardDebt = Math.max(0L, roleChoiceCardDebt);
-        int repaidChoiceCards = (int) Math.min(roleChoiceCardDebt, roleChoiceCards);
-        roleChoiceCards -= repaidChoiceCards;
-        roleChoiceCardDebt -= repaidChoiceCards;
         factionCardDebts = positiveValuesByFaction(factionCardDebts);
-        factionCardDebts.replaceAll((type, debt) -> {
-            int count = cards.getOrDefault(type, 0);
-            int paid = (int) Math.min(debt, count);
-            cards.put(type, count - paid);
-            return debt - paid;
-        });
-        factionCardDebts.values().removeIf(debt -> debt == 0L);
+        migrationGrant = positiveValuesByFaction(migrationGrant);
+        if (cardReserve == null) cardReserve = new EnumMap<>(FactionCardType.class);
+        if (cardSets == null) cardSets = new EnumMap<>(FactionCardType.class);
         if (purchasedSkins == null) {
             purchasedSkins = new HashSet<>();
         }
@@ -113,6 +113,7 @@ public final class BackpackState {
         if (appliedQueuedVtuberRewards == null) {
             appliedQueuedVtuberRewards = new HashSet<>();
         }
+        if (rewardHistory == null) rewardHistory = new VtuberRewardHistory();
         if (lastVtuberCoinRoundId == null) {
             lastVtuberCoinRoundId = "";
         }
@@ -128,9 +129,13 @@ public final class BackpackState {
         if (pendingFactionCard != FactionCardType.CUSTOM || pendingCustomRoleId == null) {
             pendingCustomRoleId = "";
         }
+        if (pendingRoleId.isBlank() && pendingFactionCard == FactionCardType.NONE) pendingReservationId = null;
         pendingFactionCardPreviousUsedAt = pendingFactionCard == FactionCardType.NONE
                 ? 0L : Math.max(0L, pendingFactionCardPreviousUsedAt);
         cardLastUsedAt = positiveValuesByFaction(cardLastUsedAt);
+        for (FactionCardType type : FactionCardType.values()) {
+            setCardBalance(type, cardBalance(type));
+        }
         return this;
     }
 
@@ -162,24 +167,86 @@ public final class BackpackState {
         long balance = coinBalance();
         if (amount < 0 && balance < -(long) amount) return false;
         if (amount > 0 && balance > Long.MAX_VALUE - amount) return false;
-        setCoinBalance(balance + amount);
+        writeCoinBalance(balance + amount);
         return true;
     }
 
+    /** 管理员设置绝对余额，与普通奖励、消费和存档规范化分开。 */
+    record BalanceSet(long time, UUID id, long amount) {
+        static BalanceSet create(long amount) {
+            return new BalanceSet(System.currentTimeMillis(), UUID.randomUUID(), amount);
+        }
+    }
+    BalanceSet coinSet;
+    Map<FactionCardType, BalanceSet> cardSets = new EnumMap<>(FactionCardType.class);
+
     void setCoinBalance(long balance) {
+        writeCoinBalance(balance);
+        coinSet = BalanceSet.create(coinBalance());
+    }
+
+    void writeCoinBalance(long balance) {
         vtuberCoins = (int) Math.clamp(balance, 0L, Integer.MAX_VALUE);
         vtuberCoinReserve = balance > Integer.MAX_VALUE ? balance - Integer.MAX_VALUE : 0;
         vtuberCoinDebt = balance < 0 ? -Math.max(-Long.MAX_VALUE, balance) : 0;
     }
 
+    boolean adjustCardCount(FactionCardType type, int delta) {
+        if (type == null || delta == 0) return false;
+        long previous = cardBalance(type);
+        if (delta < 0 && previous < -(long) delta) return false;
+        long limit = reserved(type) ? Integer.MAX_VALUE - 1L : Integer.MAX_VALUE;
+        if (delta > 0 && previous > limit - delta) return false;
+        setCardBalance(type, previous + delta);
+        return true;
+    }
+
+    boolean setCardCount(FactionCardType type, int value) {
+        if (type == null || value < 0 || (reserved(type) && value == Integer.MAX_VALUE)) return false;
+        setCardBalance(type, value);
+        cardSets.put(type, BalanceSet.create(value + (reserved(type) ? 1L : 0L)));
+        return true;
+    }
+
+    boolean reserved(FactionCardType type) {
+        return type == FactionCardType.NONE ? !pendingRoleId.isBlank() : pendingFactionCard == type;
+    }
+
+    long cardBalance(FactionCardType type) {
+        int count = type == FactionCardType.NONE ? roleChoiceCards : cards.getOrDefault(type, 0);
+        long debt = type == FactionCardType.NONE ? roleChoiceCardDebt : factionCardDebts.getOrDefault(type, 0L);
+        Long reserve = cardReserve.get(type);
+        return count + Math.clamp(reserve == null ? 0L : reserve, 0L, Long.MAX_VALUE - count) - debt;
+    }
+
+    void setCardBalance(FactionCardType type, long balance) {
+        int limit = reserved(type) ? Integer.MAX_VALUE - 1 : Integer.MAX_VALUE;
+        int count = (int) Math.clamp(balance, 0L, limit);
+        long debt = balance < 0 ? -Math.max(-Long.MAX_VALUE, balance) : 0;
+        if (type == FactionCardType.NONE) {
+            roleChoiceCards = count;
+            roleChoiceCardDebt = debt;
+        } else {
+            cards.put(type, count);
+            if (debt > 0) factionCardDebts.put(type, debt);
+            else factionCardDebts.remove(type);
+        }
+        if (balance > limit) cardReserve.put(type, balance - limit);
+        else cardReserve.remove(type);
+    }
+
     /** 客户端预览与服务端扣款共用相同的抵债、上限规则。 */
-    public record CardPurchase(int current, long debt) {
+    public record CardPurchase(int current, long debt, boolean reserved) {
+        public CardPurchase(int current, long debt) {
+            this(current, debt, false);
+        }
+
         public boolean repaysDebt() {
             return debt > 0;
         }
 
         public boolean atLimit() {
-            return current == Integer.MAX_VALUE;
+            return current >= (reserved ? Integer.MAX_VALUE - 1 : Integer.MAX_VALUE);
         }
 
         public int after() {
@@ -188,17 +255,17 @@ public final class BackpackState {
     }
 
     public CardPurchase previewRoleChoiceCard() {
-        return new CardPurchase(roleChoiceCards, roleChoiceCardDebt);
+        return new CardPurchase(roleChoiceCards, roleChoiceCardDebt, !pendingRoleId.isBlank());
     }
 
     public CardPurchase previewFactionCard(FactionCardType type) {
-        return new CardPurchase(cards.getOrDefault(type, 0), factionCardDebts.getOrDefault(type, 0L));
+        return new CardPurchase(cards.getOrDefault(type, 0), factionCardDebts.getOrDefault(type, 0L), reserved(type));
     }
 
     boolean buyRoleChoiceCard(int price) {
         CardPurchase purchase = previewRoleChoiceCard();
         if (price < 0 || vtuberCoins < price || purchase.atLimit()) return false;
-        setCoinBalance(coinBalance() - price);
+        writeCoinBalance(coinBalance() - price);
         if (purchase.repaysDebt()) roleChoiceCardDebt--;
         else roleChoiceCards = purchase.after();
         return true;
@@ -208,7 +275,7 @@ public final class BackpackState {
         if (type == null || type == FactionCardType.NONE || price < 0 || vtuberCoins < price) return false;
         CardPurchase purchase = previewFactionCard(type);
         if (purchase.atLimit()) return false;
-        setCoinBalance(coinBalance() - price);
+        writeCoinBalance(coinBalance() - price);
         if (purchase.repaysDebt()) {
             if (purchase.debt() == 1) factionCardDebts.remove(type);
             else factionCardDebts.put(type, purchase.debt() - 1);
@@ -221,37 +288,54 @@ public final class BackpackState {
     boolean buyStoreSkin(String key, int price) {
         if (price < 0 || vtuberCoins < price || !purchasedSkins.add(key)) return false;
         skinPurchasePrices.put(key, price);
-        setCoinBalance(coinBalance() - price);
+        writeCoinBalance(coinBalance() - price);
         return true;
     }
 
     boolean hasRoundReward(UUID round) {
         String id = round.toString();
-        return id.equals(lastVtuberCoinRoundId) || appliedQueuedVtuberRewards.contains(id);
+        return id.equals(lastVtuberCoinRoundId) || appliedQueuedVtuberRewards.contains(id) || rewardHistory.contains(round);
     }
 
     /** 收据和余额始终一起写入，金额用 long 计算，避免连胜加成溢出。 */
     long applyRoundReward(UUID round, int base, Boolean winner, boolean queued) {
+        return applyRoundReward(round, base, winner, queued, 0);
+    }
+
+    long applyRoundReward(UUID round, int base, Boolean winner, boolean queued, long endedAt) {
         if (round == null || base < 0 || hasRoundReward(round)) return -1;
-        int bonus = 0;
-        if (winner != null) {
-            vtuberWinStreak = winner ? (int) Math.min(Integer.MAX_VALUE, vtuberWinStreak + 1L) : 0;
-            vtuberLossStreak = winner ? 0 : (int) Math.min(Integer.MAX_VALUE, vtuberLossStreak + 1L);
-            if (vtuberWinStreak >= 3) bonus = 25;
-            if (vtuberLossStreak >= 3) bonus = 10;
-        }
-        long amount = (base * (100L + bonus) + 99L) / 100L;
+        long amount = rewardHistory.add(this, round, base, winner, endedAt);
         long balance = coinBalance();
-        if (balance > Long.MAX_VALUE - amount) amount = Long.MAX_VALUE - balance;
-        setCoinBalance(balance + amount);
-        lastVtuberCoinRoundId = round.toString();
-        if (queued) appliedQueuedVtuberRewards.add(lastVtuberCoinRoundId);
-        return amount;
+        if (amount > 0 && balance > Long.MAX_VALUE - amount) amount = Long.MAX_VALUE - balance;
+        if (amount < 0 && balance < -Long.MAX_VALUE - amount) amount = -Long.MAX_VALUE - balance;
+        writeCoinBalance(balance + amount);
+        if (queued) appliedQueuedVtuberRewards.add(round.toString());
+        return Math.max(0L, amount);
     }
 
     public int pendingFactionCardRoleType() {
         return pendingFactionCard == FactionCardType.CUSTOM
                 ? pendingFactionCardTargetRoleType : pendingFactionCard.getTypeRoleId();
+    }
+
+    public boolean canSelectRoleChoice() {
+        return pendingCustomRoleId.isBlank() && (roleChoiceCards > 0 || !pendingRoleId.isBlank());
+    }
+
+    /** 检查数量和预约冲突，冷却与当前局状态另行检查。 */
+    public boolean canActivateCard(FactionCardType type) {
+        return type != null && type != FactionCardType.NONE && cards.getOrDefault(type, 0) > 0
+                && pendingFactionCard == FactionCardType.NONE
+                && (type != FactionCardType.CUSTOM || pendingRoleId.isBlank());
+    }
+
+    boolean reserveRoleChoice(String roleId) {
+        if (roleId == null || roleId.isBlank() || !canSelectRoleChoice()) return false;
+        if (pendingRoleId.isBlank()) roleChoiceCards--;
+        refundFactionCard(pendingFactionCard);
+        pendingRoleId = roleId;
+        pendingReservationId = UUID.randomUUID();
+        return true;
     }
 
     public boolean reserveFactionCard(FactionCardType type, long now) {
@@ -268,12 +352,11 @@ public final class BackpackState {
     }
 
     boolean reserveFactionCard(FactionCardType type, int targetRoleType, long now) {
-        int count = cards.getOrDefault(type, 0);
-        if (targetRoleType <= 0 || type == FactionCardType.NONE || pendingFactionCard != FactionCardType.NONE || count < 1) {
-            return false;
-        }
+        if (targetRoleType <= 0 || !canActivateCard(type)) return false;
+        int count = cards.get(type);
         pendingFactionCardPreviousUsedAt = lastUsedAt(type);
         pendingFactionCard = type;
+        pendingReservationId = UUID.randomUUID();
         pendingCustomRoleId = "";
         pendingFactionCardTargetRoleType = targetRoleType;
         cards.put(type, count - 1);
@@ -300,6 +383,7 @@ public final class BackpackState {
             markUsed(pendingFactionCard, pendingFactionCardPreviousUsedAt);
         }
         pendingFactionCard = FactionCardType.NONE;
+        pendingReservationId = null;
         pendingCustomRoleId = "";
         pendingFactionCardPreviousUsedAt = 0L;
         pendingFactionCardTargetRoleType = 0;
@@ -311,6 +395,10 @@ public final class BackpackState {
             this.cards.putAll(other.cards);
         }
         this.migrated = other.migrated;
+        this.migrationGrant = other.migrationGrant;
+        this.coinSet = other.coinSet;
+        this.cardSets = new EnumMap<>(FactionCardType.class);
+        if (other.cardSets != null) this.cardSets.putAll(other.cardSets);
         this.vtuberCoins = other.vtuberCoins;
         this.vtuberCoinDebt = other.vtuberCoinDebt;
         this.vtuberCoinReserve = other.vtuberCoinReserve;
@@ -319,7 +407,10 @@ public final class BackpackState {
         this.roleChoiceCards = other.roleChoiceCards;
         this.roleChoiceCardDebt = other.roleChoiceCardDebt;
         this.factionCardDebts = other.factionCardDebts;
+        this.cardReserve = new EnumMap<>(FactionCardType.class);
+        if (other.cardReserve != null) this.cardReserve.putAll(other.cardReserve);
         this.pendingRoleId = other.pendingRoleId;
+        this.pendingReservationId = other.pendingReservationId;
         this.pendingFactionCard = other.pendingFactionCard;
         this.pendingCustomRoleId = other.pendingCustomRoleId;
         this.pendingFactionCardPreviousUsedAt = other.pendingFactionCardPreviousUsedAt;
@@ -330,10 +421,12 @@ public final class BackpackState {
         this.skinPurchasePrices = other.skinPurchasePrices == null
                 ? new HashMap<>() : new HashMap<>(other.skinPurchasePrices);
         this.lastVtuberCoinRoundId = other.lastVtuberCoinRoundId;
+        this.rewardHistory = other.rewardHistory == null ? new VtuberRewardHistory() : other.rewardHistory.copy();
         this.appliedQueuedVtuberRewards = other.appliedQueuedVtuberRewards == null
                 ? new HashSet<>() : new HashSet<>(other.appliedQueuedVtuberRewards);
         this.version = other.version;
         this.cardLastUsedAt = other.cardLastUsedAt;
+        this.cooldownClock = other.cooldownClock;
         normalized();
     }
 

@@ -32,6 +32,8 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
 import org.agmas.noellesroles.utils.RoleUtils;
 
+import static io.wifi.starrailexpress.client.gui.screen.BackpackLayout.*;
+
 /**
  * 场外背包 GUI：展示各阵营卡牌计数，点击非空卡可激活（沿用 {@code sre:pass activate} 路径）。
  * 视觉风格参考 {@link MapIntroduceScreen}：暖金色描边 + 深棕渐变面板 + 手绘列表行。
@@ -54,11 +56,7 @@ public class BackpackScreen extends Screen {
     private static final int[] ACCENT = { 0xFFC75450, 0xFF5EB7D8, 0xFFE0AD5B, 0xFFB18AE6, 0xFFF1C674 };
     private static final int ROLE_ACCENT = 0xFF8FC7A8;
 
-    private static final int PAD = 8;
-    private static final int HEADER_H = 34;
-    private static final int ROW_H = 33;
-    private static final int ROW_GAP = 5;
-    private static final int FOOTER_H = 22;
+    private BackpackLayout layout;
 
     private final LocalPlayer player;
     private BackpackState backpack;
@@ -71,36 +69,35 @@ public class BackpackScreen extends Screen {
     public BackpackScreen(Screen parent) {
         super(Component.translatable("sre.backpack.title"));
         this.player = Minecraft.getInstance().player;
-        this.backpack = player == null ? BackpackState.createDefault()
-                : ClientPlayerDataCache.backpack(player.getUUID()).normalized();
+        this.backpack = player == null ? null : ClientPlayerDataCache.backpackIfLoaded(player.getUUID());
         this.parent = parent;
     }
 
     @Override
     protected void init() {
         super.init();
-        this.backpack = player == null ? BackpackState.createDefault()
-                : ClientPlayerDataCache.backpack(player.getUUID()).normalized();
+        this.backpack = player == null ? null : ClientPlayerDataCache.backpackIfLoaded(player.getUUID());
         computeLayout();
         cancelChoiceButton = addRenderableWidget(Button.builder(
                 Component.translatable("sre.backpack.cancel_choice"), button -> {
                     ClientPlayNetworking.send(new BackpackRoleChoicePayload("cancel", ""));
                     button.active = false;
-                }).bounds(rowX, rowY(DISPLAY_ORDER.length) + 9, 76, 20).build());
+                }).bounds(layout.cancelX(), layout.cancelY(), CANCEL_W, 20).build());
         cancelChoiceButton.visible = hasPendingSelection();
     }
 
     private void computeLayout() {
-        panelW = Mth.clamp((int) (width * 0.55F), 260, 360);
-        panelH = PAD * 2 + HEADER_H + (DISPLAY_ORDER.length + 1) * (ROW_H + ROW_GAP) - ROW_GAP + FOOTER_H;
-        panelX = (width - panelW) / 2;
-        panelY = (height - panelH) / 2;
+        layout = BackpackLayout.forScreen(width, height, DISPLAY_ORDER.length + 1);
+        panelX = layout.x();
+        panelY = layout.y();
+        panelW = layout.width();
+        panelH = layout.height();
         rowX = panelX + PAD;
         rowW = panelW - PAD * 2;
     }
 
     private int rowY(int index) {
-        return panelY + PAD + HEADER_H + index * (ROW_H + ROW_GAP);
+        return layout.rowY(index);
     }
 
     private int count(FactionCardType type) {
@@ -112,11 +109,13 @@ public class BackpackScreen extends Screen {
     }
 
     private net.minecraft.resources.ResourceLocation pendingCustomRole() {
+        if (backpack == null || backpack.pendingFactionCard != FactionCardType.CUSTOM) return null;
+        if (!backpack.pendingCustomRoleId.isBlank()) return ResourceLocation.tryParse(backpack.pendingCustomRoleId);
         return player == null ? null : ClientPlayerDataCache.pendingCard(player.getUUID()).targetRoleId();
     }
 
     private boolean hasPendingSelection() {
-        return hasPendingRole() || backpack.pendingFactionCard != FactionCardType.NONE || pendingCustomRole() != null;
+        return backpack != null && (hasPendingRole() || backpack.pendingFactionCard != FactionCardType.NONE);
     }
 
     private Component pendingRoleName() {
@@ -133,17 +132,20 @@ public class BackpackScreen extends Screen {
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         // Draw the backdrop before the cards; Screen.render() runs after the panel.
         g.fillGradient(0, 0, width, height, 0xC0050302, 0xE00C0805);
-        if (player != null) {
-            backpack = ClientPlayerDataCache.backpack(player.getUUID()).normalized();
-        }
-        computeLayout();
+        backpack = player == null ? null : ClientPlayerDataCache.backpackIfLoaded(player.getUUID());
 
         drawPanelBg(g, panelX, panelY, panelW, panelH);
 
         // ---- 顶部渐隐 + 标题 ----
         g.fillGradient(0, 0, width, panelY - 4, 0xBB000000, 0x00000000);
         g.drawCenteredString(font, title, panelX + panelW / 2, panelY + PAD + 4, 0xF5E8C8);
-        int total = 0;
+        if (backpack == null) {
+            cancelChoiceButton.visible = false;
+            g.drawCenteredString(font, Component.translatable("message.sre.backpack.choice.not_loaded"),
+                    width / 2, height / 2, MUTED);
+            return;
+        }
+        long total = 0L;
         for (FactionCardType type : DISPLAY_ORDER) {
             total += count(type);
         }
@@ -159,14 +161,12 @@ public class BackpackScreen extends Screen {
         renderRoleChoiceRow(g, mouseX, mouseY);
 
         // ---- 底部提示 ----
-        g.drawCenteredString(font, Component.translatable("sre.backpack.hint").withStyle(ChatFormatting.GRAY),
-                panelX + panelW / 2, panelY + panelH - FOOTER_H + 6, MUTED);
-
-        if (cancelChoiceButton != null) {
-            cancelChoiceButton.setPosition(rowX + rowW - 78, rowY(DISPLAY_ORDER.length) + 9);
-            cancelChoiceButton.visible = hasPendingSelection();
-            cancelChoiceButton.active = hasPendingSelection();
-        }
+        boolean pending = hasPendingSelection();
+        cancelChoiceButton.visible = pending;
+        cancelChoiceButton.active = pending;
+        int space = pending ? rowW - CANCEL_W - 6 : rowW;
+        String hint = Component.translatable("sre.backpack.hint").getString();
+        g.drawCenteredString(font, font.plainSubstrByWidth(hint, space), rowX + space / 2, layout.cancelY() + 6, MUTED);
 
         // Widgets are rendered after the custom panel so the cancel action stays clickable.
         super.render(g, mouseX, mouseY, partialTick);
@@ -176,26 +176,28 @@ public class BackpackScreen extends Screen {
         int index = DISPLAY_ORDER.length;
         int count = backpack.roleChoiceCards;
         boolean pending = hasPendingRole();
-        boolean actionable = count > 0 || pending;
+        boolean actionable = backpack.canSelectRoleChoice();
         int x = rowX;
         int y = rowY(index);
-        boolean hovered = actionable && inside(mouseX, mouseY, x, y, rowW, ROW_H);
+        boolean hovered = actionable && inside(mouseX, mouseY, x, y, rowW, layout.rowHeight());
         int background = hovered ? blendColors(PANEL_TOP, ROLE_ACCENT, 0.42F)
                 : actionable ? blendColors(PANEL_TOP, ROLE_ACCENT, 0.22F) : 0x66120A04;
-        g.fillGradient(x, y, x + rowW, y + ROW_H, background,
+        g.fillGradient(x, y, x + rowW, y + layout.rowHeight(), background,
                 actionable ? blendColors(PANEL_BOTTOM, ROLE_ACCENT, 0.10F) : 0x66120A04);
-        g.renderOutline(x, y, rowW, ROW_H, hovered ? GOLD : (actionable ? 0xFF5A4530 : 0xFF3A2C1E));
-        g.fill(x + 1, y + 1, x + 4, y + ROW_H - 1,
+        g.renderOutline(x, y, rowW, layout.rowHeight(), hovered ? GOLD : (actionable ? 0xFF5A4530 : 0xFF3A2C1E));
+        g.fill(x + 1, y + 1, x + 4, y + layout.rowHeight() - 1,
                 actionable ? ROLE_ACCENT : (ROLE_ACCENT & 0x66FFFFFF));
-        g.drawString(font, Component.translatable("sre.backpack.role_choice"), x + 12, y + 8,
+        g.drawString(font, Component.translatable("sre.backpack.role_choice"), x + 12, y + layout.rowHeight() / 2 - 10,
                 actionable ? TEXT : MUTED, false);
         Component hint = pending
                 ? Component.translatable("sre.backpack.pending_role", pendingRoleName())
+                : !backpack.pendingCustomRoleId.isBlank() ? Component.translatable("sre.backpack.cancel_first")
                 : Component.translatable(actionable ? "sre.backpack.click_choose_role" : "sre.backpack.unavailable");
-        g.drawString(font, hint, x + 12, y + 20, actionable ? 0xFFB8C9A8 : 0xFF6A5A48, false);
         String countText = "×" + count;
         int cw = font.width(countText);
-        g.drawString(font, countText, x + rowW - 14 - cw, y + 14,
+        g.drawString(font, font.plainSubstrByWidth(hint.getString(), rowW - cw - 32),
+                x + 12, y + layout.rowHeight() / 2 + 2, actionable ? 0xFFB8C9A8 : 0xFF6A5A48, false);
+        g.drawString(font, countText, x + rowW - 14 - cw, y + layout.rowHeight() / 2 - 4,
                 actionable ? ROLE_ACCENT : MUTED, false);
     }
 
@@ -207,28 +209,28 @@ public class BackpackScreen extends Screen {
         long remaining = FactionCardCooldown.remainingMs(backpack, type);
         boolean cooling = remaining > 0L;
         var customRole = pendingCustomRole();
-        boolean usable = owned && !cooling && backpack.pendingFactionCard == FactionCardType.NONE && customRole == null;
+        boolean usable = backpack.canActivateCard(type) && !cooling;
         int x = rowX;
         int y = rowY(index);
-        boolean hovered = usable && inside(mouseX, mouseY, x, y, rowW, ROW_H);
+        boolean hovered = usable && inside(mouseX, mouseY, x, y, rowW, layout.rowHeight());
 
         // 行背景：拥有时金色渐变，悬停更亮；空卡/冷却暗淡
         if (hovered) {
-            g.fillGradient(x, y, x + rowW, y + ROW_H,
+            g.fillGradient(x, y, x + rowW, y + layout.rowHeight(),
                     blendColors(PANEL_TOP, accent, 0.42F), blendColors(PANEL_BOTTOM, accent, 0.24F));
         } else if (usable) {
-            g.fillGradient(x, y, x + rowW, y + ROW_H,
+            g.fillGradient(x, y, x + rowW, y + layout.rowHeight(),
                     blendColors(PANEL_TOP, accent, 0.22F), blendColors(PANEL_BOTTOM, accent, 0.10F));
         } else {
-            g.fillGradient(x, y, x + rowW, y + ROW_H, 0x66120A04, 0x66120A04);
+            g.fillGradient(x, y, x + rowW, y + layout.rowHeight(), 0x66120A04, 0x66120A04);
         }
-        g.renderOutline(x, y, rowW, ROW_H, hovered ? GOLD : (usable ? 0xFF5A4530 : 0xFF3A2C1E));
+        g.renderOutline(x, y, rowW, layout.rowHeight(), hovered ? GOLD : (usable ? 0xFF5A4530 : 0xFF3A2C1E));
         // 左侧阵营色条
-        g.fill(x + 1, y + 1, x + 4, y + ROW_H - 1, usable ? accent : (accent & 0x66FFFFFF));
+        g.fill(x + 1, y + 1, x + 4, y + layout.rowHeight() - 1, usable ? accent : (accent & 0x66FFFFFF));
 
         // 卡名 + 状态副行
         Component name = Component.translatable("sre.pass.faction." + type.questKey);
-        g.drawString(font, name, x + 12, y + 8, usable ? TEXT : MUTED, false);
+        g.drawString(font, name, x + 12, y + layout.rowHeight() / 2 - 10, usable ? TEXT : MUTED, false);
         Component hint;
         if (type == FactionCardType.CUSTOM && customRole != null) {
             var role = io.wifi.starrailexpress.api.TMMRoles.getRole(customRole);
@@ -236,17 +238,18 @@ public class BackpackScreen extends Screen {
                     role == null ? Component.literal(customRole.toString()) : RoleUtils.getRoleName(role));
         } else if (backpack.pendingFactionCard == type) {
             hint = Component.translatable("sre.backpack.pending_faction");
+        } else if (owned && !backpack.canActivateCard(type)) {
+            hint = Component.translatable("sre.backpack.cancel_first");
         } else if (cooling) {
             hint = Component.translatable("sre.backpack.cooldown", FactionCardCooldown.formatRemaining(remaining));
         } else {
             hint = Component.translatable(owned ? "sre.backpack.click_activate" : "sre.backpack.unavailable");
         }
-        g.drawString(font, hint, x + 12, y + 20, usable ? 0xFFB8C9A8 : 0xFF6A5A48, false);
-
-        // 右侧计数
         String countText = "×" + count;
         int cw = font.width(countText);
-        g.drawString(font, countText, x + rowW - 14 - cw, y + 14, owned ? (accent | 0xFF000000) : MUTED, false);
+        g.drawString(font, font.plainSubstrByWidth(hint.getString(), rowW - cw - 32),
+                x + 12, y + layout.rowHeight() / 2 + 2, usable ? 0xFFB8C9A8 : 0xFF6A5A48, false);
+        g.drawString(font, countText, x + rowW - 14 - cw, y + layout.rowHeight() / 2 - 4, owned ? (accent | 0xFF000000) : MUTED, false);
     }
 
     @Override
@@ -260,15 +263,17 @@ public class BackpackScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        backpack = player == null ? null : ClientPlayerDataCache.backpackIfLoaded(player.getUUID());
+        if (backpack == null) return false;
         if (super.mouseClicked(mouseX, mouseY, button)) {
             return true;
         }
         if (button == 0) {
             for (int i = 0; i < DISPLAY_ORDER.length; i++) {
                 FactionCardType type = DISPLAY_ORDER[i];
-                if (count(type) > 0 && backpack.pendingFactionCard == FactionCardType.NONE && pendingCustomRole() == null
+                if (backpack.canActivateCard(type)
                         && !FactionCardCooldown.isOnCooldown(backpack, type)
-                        && inside(mouseX, mouseY, rowX, rowY(i), rowW, ROW_H)) {
+                        && inside(mouseX, mouseY, rowX, rowY(i), rowW, layout.rowHeight())) {
                     if (type == FactionCardType.CUSTOM && minecraft != null) {
                         minecraft.setScreen(new FactionCardTargetScreen(this));
                     } else {
@@ -279,12 +284,17 @@ public class BackpackScreen extends Screen {
                 }
             }
             int roleIndex = DISPLAY_ORDER.length;
-            if ((backpack.roleChoiceCards > 0 || hasPendingRole())
-                    && inside(mouseX, mouseY, rowX, rowY(roleIndex), rowW, ROW_H)) {
+            if (backpack.canSelectRoleChoice()
+                    && inside(mouseX, mouseY, rowX, rowY(roleIndex), rowW, layout.rowHeight())) {
                 var roleId = net.minecraft.resources.ResourceLocation.tryParse(backpack.pendingRoleId);
                 var role = roleId == null ? null : io.wifi.starrailexpress.api.TMMRoles.getRole(roleId);
                 minecraft.setScreen(new org.agmas.noellesroles.client.screen.RoleIntroduceScreen(this, role,
                         selected -> {
+                            var current = ClientPlayerDataCache.backpackIfLoaded(player.getUUID());
+                            if (current == null || !current.canSelectRoleChoice()) {
+                                minecraft.setScreen(this);
+                                return;
+                            }
                             ClientPlayNetworking.send(new BackpackRoleChoicePayload("select",
                                     selected.identifier().toString()));
                             onClose();

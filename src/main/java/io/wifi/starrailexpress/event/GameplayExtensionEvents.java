@@ -27,6 +27,7 @@ import net.minecraft.world.phys.shapes.VoxelShape;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
+import java.util.function.Consumer;
 
 import static net.fabricmc.fabric.api.event.EventFactory.createArrayBacked;
 
@@ -40,6 +41,9 @@ public final class GameplayExtensionEvents {
 
     @FunctionalInterface public interface KillGate {
         boolean allow(Player victim, boolean body, @Nullable Player killer, ResourceLocation reason, boolean forced);
+    }
+    @FunctionalInterface public interface DeathDeferral {
+        boolean defer(ServerPlayer victim, Player killer, ResourceLocation reason, Consumer<ServerPlayer> finish);
     }
     @FunctionalInterface public interface KillCoins {
         boolean allow(Player victim, Player killer, ResourceLocation reason);
@@ -92,6 +96,12 @@ public final class GameplayExtensionEvents {
     public static final Event<KillGate> ALLOW_KILLER_RESOLUTION = killGate();
     /** 真实凶手及已有入口保护处理之后，OnKillPlayerTriggered 字段访问之前。 */
     public static final Event<KillGate> ALLOW_KILL_AFTER_ATTRIBUTION = killGate();
+    /** 护盾与免死检查通过后，首个返回 true 的监听器接管本次结算，只能在同局调用一次 finish。 */
+    public static final Event<DeathDeferral> DEFER_PLAYER_DEATH = createArrayBacked(DeathDeferral.class,
+            listeners -> (victim, killer, reason, finish) -> {
+                for (var listener : listeners) if (listener.defer(victim, killer, reason, finish)) return true;
+                return false;
+            });
     /** 弱盾组件非 null 后、读取层数之前；非 null 结果代替 getter，避免多余求值。 */
     public static final Event<PlayerIntOverride> WEAK_ARMOR_OVERRIDE = playerIntOverride();
     /** shouldGiveKillerBalance 调用之前；否决不会调用原方法或其内部事件。 */

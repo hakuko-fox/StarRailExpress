@@ -120,8 +120,11 @@ public final class ProgressionCommand {
         if (result == ActivateResult.SUCCESS) {
             return 1;
         }
+        if (result == ActivateResult.ON_COOLDOWN || result == ActivateResult.ALREADY_ACTIVE
+                || result == ActivateResult.NO_CARD) BackpackManager.resend(player);
         Component message = switch (result) {
             case NOT_LOADED -> Component.translatable("message.sre.backpack.choice.not_loaded");
+            case NOT_SAVED -> Component.translatable("message.sre.backpack.choice.not_saved");
             case GAME_RUNNING -> Component.translatable("message.sre.backpack.choice.game_running");
             case NO_CARD -> Component.translatable("message.sre.backpack.faction_no_card");
             case ON_COOLDOWN -> Component.translatable("message.sre.progression.faction_card_on_cooldown",

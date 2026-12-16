@@ -178,4 +178,46 @@ class VtuberFormLifecycleTest {
         assertEquals(300, voices.getFirst().getDuration());
         assertFalse(assertInstanceOf(CompoundTag.class, voices.getFirst().save()).contains("hidden_effect"));
     }
+
+    @Test void sleepDeadlineSynchronizesEveryTransitionIncludingWakingUpAndRoleRemoval() {
+        var server = new ObservedData();
+        var client = server.recipient = new ObservedData();
+        server.yuzuSleepDeadline = 2000;
+        assertFalse(server.updateYuzuSleep(1999, false));
+        assertEquals(0, server.sent);
+        assertTrue(server.updateYuzuSleep(2000, false));
+        assertTrue(client.isYuzuSleepWeaponBlocked());
+        assertTrue(server.updateYuzuSleep(2001, false));
+        assertEquals(1, server.sent);
+        assertFalse(server.updateYuzuSleep(2002, true));
+        assertFalse(client.isYuzuSleepWeaponBlocked());
+        assertFalse(server.updateYuzuSleep(2003, false));
+        assertEquals(2, server.sent);
+        assertTrue(server.updateYuzuSleep(4002, false));
+        assertTrue(client.isYuzuSleepWeaponBlocked());
+        server.clear();
+        server.sync();
+        assertFalse(client.isYuzuSleepWeaponBlocked());
+        client.readFromSyncNbt(new CompoundTag(), null);
+        assertFalse(client.isYuzuSleepWeaponBlocked());
+    }
+
+    @Test void transformationsUseTheStrongerSpeedWithoutOwningTheCandyEffect() {
+        for (int form : List.of(VtuberRoleData.BLOOD_FOX, VtuberRoleData.YOZORA_CAT)) {
+            var server = new ObservedData();
+            var client = server.recipient = new ObservedData();
+            var candy = new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 400, 2, false, true, true);
+            var weak = new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 200, 0);
+            server.setDisguise(form);
+            float formSpeed = form == VtuberRoleData.BLOOD_FOX ? 1.5F : 1.75F;
+            assertEquals(formSpeed, VtuberRoleData.speedMultiplier(client.getDisguise(), null));
+            assertEquals(formSpeed, VtuberRoleData.speedMultiplier(client.getDisguise(), weak));
+            assertEquals(1.75F, VtuberRoleData.speedMultiplier(client.getDisguise(), candy));
+            server.setDisguise(VtuberRoleData.NONE);
+            assertEquals(1.75F, VtuberRoleData.speedMultiplier(client.getDisguise(), candy));
+            assertEquals(400, candy.getDuration());
+            assertEquals(1.25F, VtuberRoleData.speedMultiplier(client.getDisguise(), weak));
+            assertEquals(1.0F, VtuberRoleData.speedMultiplier(client.getDisguise(), null));
+        }
+    }
 }

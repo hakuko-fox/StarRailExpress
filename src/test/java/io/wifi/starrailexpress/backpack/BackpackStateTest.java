@@ -1,6 +1,8 @@
 package io.wifi.starrailexpress.backpack;
 
 import com.google.gson.Gson;
+import io.wifi.starrailexpress.progression.ProgressionState.FactionCardType;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import org.junit.jupiter.api.Test;
 
 import java.util.Set;
@@ -89,5 +91,31 @@ class BackpackStateTest {
         assertEquals(1, result.winners().size());
         assertEquals(1, result.losers().size());
         assertTrue(result.winners().containsKey(first) || result.winners().containsKey(second));
+    }
+
+    @Test
+    void onlyConcreteRoleRequestsAreMutuallyExclusive() {
+        var state = BackpackState.createDefault();
+        state.roleChoiceCards = 1;
+        state.cards.put(FactionCardType.CUSTOM, 1);
+        state.cards.put(FactionCardType.CIVILIAN, 1);
+        assertTrue(state.canSelectRoleChoice());
+        assertTrue(state.canActivateCard(FactionCardType.CUSTOM));
+        assertTrue(state.reserveRoleChoice("test:ami"));
+        assertTrue(state.canSelectRoleChoice());
+        assertFalse(state.canActivateCard(FactionCardType.CUSTOM));
+        assertTrue(state.canActivateCard(FactionCardType.CIVILIAN));
+        assertFalse(state.reserveCustomRole("test:kana", 1, 123));
+        state.pendingRoleId = "";
+        state.roleChoiceCards = 1;
+        assertTrue(state.reserveCustomRole("test:kana", 1, 123));
+        assertFalse(state.canSelectRoleChoice());
+        assertFalse(state.reserveRoleChoice("test:ami"));
+        assertFalse(state.canActivateCard(FactionCardType.CIVILIAN));
+        state.refundFactionCard(FactionCardType.CUSTOM);
+        assertTrue(state.reserveFactionCard(FactionCardType.CIVILIAN, 1, 123));
+        assertTrue(state.canSelectRoleChoice());
+        assertTrue(state.reserveRoleChoice("test:ami"));
+        assertEquals(1, state.cards.get(FactionCardType.CIVILIAN));
     }
 }

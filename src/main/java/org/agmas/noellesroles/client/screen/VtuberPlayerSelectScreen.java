@@ -13,6 +13,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.world.level.GameType;
 import io.wifi.starrailexpress.client.SREClient;
+import io.wifi.starrailexpress.event.TargetingEvents;
 import net.minecraft.network.chat.Component;
 import org.agmas.noellesroles.packet.VtuberRoleMenuC2SPacket;
 
@@ -68,6 +69,11 @@ public class VtuberPlayerSelectScreen extends Screen {
                         || player.getGameMode() == GameType.SURVIVAL)
                 .filter(player -> SREClient.gameComponent.getRole(player.getProfile().getId()) != null)
                 .filter(player -> includeSelf || !player.getProfile().getId().equals(minecraft.player.getUUID()))
+                .filter(info -> {
+                    // 客户端未跟踪的远端玩家仍可选，服务端在提交时重新验证。
+                    var target = minecraft.player.level().getPlayerByUUID(info.getProfile().getId());
+                    return target == null || TargetingEvents.ALLOW_SKILL_TARGET.invoker().allow(minecraft.player, target);
+                })
                 .sorted(Comparator.comparing(player -> player.getProfile().getName(), String.CASE_INSENSITIVE_ORDER))
                 .toList();
     }
@@ -122,6 +128,10 @@ public class VtuberPlayerSelectScreen extends Screen {
 
     private void submit() {
         if (cooldownSeconds() > 0L || selected.size() != requiredSelections) {
+            return;
+        }
+        if (!candidates().stream().map(p -> p.getProfile().getId()).toList().containsAll(selected)) {
+            rebuildButtons();
             return;
         }
         ClientPlayNetworking.send(new VtuberRoleMenuC2SPacket(selected.get(0),

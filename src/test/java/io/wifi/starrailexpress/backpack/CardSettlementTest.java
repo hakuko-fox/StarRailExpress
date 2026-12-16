@@ -100,4 +100,48 @@ class CardSettlementTest {
         assertEquals(1, state.cards.get(FactionCardType.KILLER));
         assertEquals(0L, state.lastUsedAt(FactionCardType.KILLER));
     }
+
+    @Test
+    void failedMiddlePlayerRetriesAfterRestartAgainstTheOriginalFinalRoleOnly() {
+        var queue = new PendingCardSettlements();
+        var states = new java.util.LinkedHashMap<java.util.UUID, BackpackState>();
+        for (String role : new String[]{"kana", "amimi", "xiaoye"}) {
+            var state = BackpackState.createDefault();
+            state.roleChoiceCards = 1;
+            assertTrue(state.reserveRoleChoice(role));
+            var player = java.util.UUID.randomUUID();
+            states.put(player, state);
+            queue.add(player, CardSettlement.Reservation.capture(state), role, 1);
+        }
+        var middle = states.keySet().stream().skip(1).findFirst().orElseThrow();
+        for (var player : queue.players()) {
+            queue.settle(player, states.get(player), () -> {
+                if (player.equals(middle)) throw new java.io.UncheckedIOException(new java.io.IOException("disk full"));
+            });
+        }
+        assertEquals(java.util.List.of(middle), queue.players());
+        assertTrue(states.firstEntry().getValue().pendingRoleId.isBlank());
+        assertTrue(states.lastEntry().getValue().pendingRoleId.isBlank());
+        var state = states.get(middle);
+        assertEquals("amimi", state.pendingRoleId);
+        var restored = PendingCardSettlements.load(queue.save(new net.minecraft.nbt.CompoundTag(), null), null);
+        assertEquals(CardSettlement.Result.SUCCESS, restored.settle(middle, state, () -> {}));
+        assertTrue(restored.players().isEmpty());
+        assertEquals(0, state.roleChoiceCards);
+        assertTrue(state.pendingRoleId.isBlank());
+        assertEquals(CardSettlement.Result.NONE, restored.settle(middle, state, () -> fail("already saved")));
+    }
+
+    @Test
+    void aDelayedRefundCannotClearANewBookingOfTheSameRole() {
+        var state = BackpackState.createDefault();
+        state.roleChoiceCards = 1;
+        assertTrue(state.reserveRoleChoice("noellesroles:kana"));
+        var original = CardSettlement.Reservation.capture(state);
+        assertEquals(CardSettlement.Result.ROLE_REFUNDED, original.settleIfCurrent(state, null, -1));
+        assertTrue(state.reserveRoleChoice("noellesroles:kana"));
+        assertEquals(CardSettlement.Result.NONE, original.settleIfCurrent(state, null, -1));
+        assertEquals("noellesroles:kana", state.pendingRoleId);
+        assertEquals(0, state.roleChoiceCards);
+    }
 }

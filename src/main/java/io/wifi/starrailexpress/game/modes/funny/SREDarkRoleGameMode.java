@@ -18,11 +18,9 @@ import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.player.Player;
 import org.agmas.harpymodloader.component.WorldModifierComponent;
 import org.agmas.harpymodloader.modded_murder.PlayerRoleWeightManager;
-import org.agmas.noellesroles.init.ModEffects;
 import org.agmas.noellesroles.utils.RoleUtils;
 import pro.fazeclan.river.stupid_express.constants.SEModifiers;
 
@@ -96,16 +94,6 @@ public class SREDarkRoleGameMode extends SRECustomRoleGameMode {
         for (ServerPlayer player : players) {
             if (!modifiers.isModifier(player, SEModifiers.UNYIELDING)) continue;
             modifiers.removeModifier(player.getUUID(), SEModifiers.UNYIELDING, false);
-
-            // 中立职业分到不屈时会获得二级体力提升，移除词条时也要清掉这个效果。
-            var boost = player.getEffect(ModEffects.STAMINA_BOOST);
-            if (boost != null && boost.getAmplifier() == 1 && boost.getDuration() == 10_000_000) {
-                player.removeEffect(ModEffects.STAMINA_BOOST);
-                if (modifiers.isModifier(player, SEModifiers.VIGOROUS)) {
-                    player.addEffect(new MobEffectInstance(ModEffects.STAMINA_BOOST, boost.getDuration(), 0,
-                            false, false, false));
-                }
-            }
         }
     }
 

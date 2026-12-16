@@ -497,7 +497,6 @@ public abstract class GameMode {
             ServerPlayNetworking.send(serverPlayer, triggerScreenEdgeEffectPayload);
         }
 
-        boolean canDeath = true;
         Component deathMessageComponent = Component.translatable("message.death_reason.null");
         if (victim instanceof ServerPlayer serverVictim) {
             deathMessageComponent = SRE.REPLAY_MANAGER.recordPlayerKill(killer != null ? killer.getUUID() : null,
@@ -730,7 +729,29 @@ public abstract class GameMode {
 
                 GameUtils.recordPlayerKill(killer, victim, deathReason, false);
                 return;
-            } // --- 新增统计数据更新逻辑 (击杀者) ---
+            }
+
+        if (!forceDeath && victim instanceof ServerPlayer target && killer != null && killer != victim) {
+            // 只推迟死亡结算，保留本次归因、死因和尸体选项，避免再次触发攻击事件或消耗护盾。
+            var killerId = killer.getUUID();
+            var message = deathMessageComponent;
+            boolean stopPsycho = endPsychoWhenDying;
+            if (GameplayExtensionEvents.DEFER_PLAYER_DEATH.invoker().defer(target, killer, deathReason, current -> {
+                var game = SREGameWorldComponent.KEY.get(current.level());
+                if (!game.isRunning() || game.getGameMode() != this || game.getRole(current) == null
+                        || !GameUtils.isPlayerAliveAndSurvival(current)) return;
+                var attacker = current.serverLevel().getServer().getPlayerList().getPlayer(killerId);
+                commitDeath(current, spawnBody, attacker, deathReason, false, stopPsycho, message);
+            })) return;
+        }
+        commitDeath(victim, spawnBody, killer, deathReason, forceDeath, endPsychoWhenDying, deathMessageComponent);
+    }
+
+    private void commitDeath(Player victim, boolean spawnBody, @Nullable Player killer, ResourceLocation deathReason,
+            boolean forceDeath, boolean endPsychoWhenDying, Component deathMessageComponent) {
+        SREGameWorldComponent gameWorldComponent = SREGameWorldComponent.KEY.get(victim.level());
+        SREPlayerPsychoComponent psychocca = SREPlayerPsychoComponent.KEY.get(victim);
+        boolean canDeath = true;
         if (killer instanceof ServerPlayer serverKiller) {
             PlayerStats killerStats = PlayerStatsManager.get(serverKiller);
             if (shouldRecordPlayerStats()) {

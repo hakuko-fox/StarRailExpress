@@ -60,4 +60,45 @@ class StoreCardPurchaseTest {
         assertEquals(1, state.cards.get(NEUTRAL));
         assertEquals(1, state.roleChoiceCards);
     }
+
+    @Test
+    void pendingCardsKeepTheirRefundSpace() {
+        state.vtuberCoins = 100;
+        state.cards.put(KILLER, Integer.MAX_VALUE);
+        assertTrue(state.reserveFactionCard(KILLER, 200));
+        assertTrue(state.previewFactionCard(KILLER).atLimit());
+        assertFalse(state.buyFactionCard(KILLER, 16));
+        assertTrue(state.refundFactionCard(KILLER));
+        state.roleChoiceCards = Integer.MAX_VALUE - 1;
+        state.pendingRoleId = "noellesroles:kana";
+        assertTrue(state.previewRoleChoiceCard().atLimit());
+        assertFalse(state.buyRoleChoiceCard(40));
+        CardSettlement.settle(state, null, -1);
+        assertEquals(Integer.MAX_VALUE, state.roleChoiceCards);
+        assertEquals(100, state.coinBalance());
+    }
+
+    @Test
+    void simultaneousLastSlotPurchasesSurviveStorageAndReplenishAfterUse() {
+        state.vtuberCoins = 200;
+        state.cards.put(KILLER, Integer.MAX_VALUE - 1);
+        state.roleChoiceCards = Integer.MAX_VALUE - 1;
+        var replica = new BackpackReplica(state);
+        var remote = replica.baseline();
+        for (var side : java.util.List.of(state, remote)) {
+            assertTrue(side.buyFactionCard(KILLER, 16));
+            assertTrue(side.buyRoleChoiceCard(40));
+        }
+        var gson = new com.google.gson.Gson();
+        var merged = gson.fromJson(gson.toJson(replica.receive(remote, null, state)), BackpackState.class).normalized();
+        assertEquals(88, merged.coinBalance());
+        assertTrue(merged.reserveFactionCard(KILLER, 100));
+        merged.consumeFactionCard();
+        merged.roleChoiceCards--;
+        merged.normalized();
+        assertEquals(Integer.MAX_VALUE, merged.cards.get(KILLER));
+        assertEquals(Integer.MAX_VALUE, merged.roleChoiceCards);
+        merged.roleChoiceCards--;
+        assertEquals(Integer.MAX_VALUE - 1, merged.normalized().roleChoiceCards);
+    }
 }

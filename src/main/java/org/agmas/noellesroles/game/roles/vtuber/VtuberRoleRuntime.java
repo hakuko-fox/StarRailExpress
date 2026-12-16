@@ -68,6 +68,19 @@ public final class VtuberRoleRuntime {
     private static boolean registered;
 
     record ForcedMovement(UUID source, ResourceKey<Level> dimension, boolean toward, long expiresAt) {
+        static boolean canMove(boolean immobilized, boolean petrified) {
+            return !immobilized && !petrified;
+        }
+
+        static boolean canMove(ServerPlayer player) {
+            return canMove(player.hasEffect(ModEffects.MOVE_BANED),
+                    org.agmas.noellesroles.role_data.vtuber.NineMuiRoleData.isPetrified(player));
+        }
+
+        static Vec3 stopHorizontal(Vec3 current) {
+            return new Vec3(0, current.y, 0);
+        }
+
         boolean active(long now, ResourceKey<Level> sourceDimension, ResourceKey<Level> targetDimension) {
             return now < expiresAt && dimension.equals(sourceDimension) && dimension.equals(targetDimension);
         }
@@ -126,7 +139,7 @@ public final class VtuberRoleRuntime {
     public static boolean isWeaponBlocked(Player player) {
         VtuberRoleData data = player == null ? null : RoleData.getNullable(VtuberRoleData.class, player);
         return data != null && (data.weaponBlockedUntil > player.level().getGameTime()
-                || data.yuzuSleepWeaponBlocked || data.isDisguised());
+                || data.isYuzuSleepWeaponBlocked() || data.isDisguised());
     }
 
     public static boolean isAnimalDisguised(Player player) {
@@ -247,7 +260,7 @@ public final class VtuberRoleRuntime {
     public static void applyForcedMovement(ServerPlayer caster, boolean toward, int ticks) {
         long expiresAt = caster.level().getGameTime() + ticks;
         for (ServerPlayer target : caster.serverLevel().players()) {
-            if (target != caster && GameUtils.isPlayerAliveAndSurvival(target)) {
+            if (target != caster && GameUtils.isPlayerAliveAndSurvival(target) && ForcedMovement.canMove(target)) {
                 FORCED_MOVEMENTS.put(target.getUUID(), new ForcedMovement(caster.getUUID(),
                         caster.level().dimension(), toward, expiresAt));
             }
@@ -334,6 +347,13 @@ public final class VtuberRoleRuntime {
     private static void tickForcedMovement(MinecraftServer server, ServerPlayer player, long now) {
         ForcedMovement movement = FORCED_MOVEMENTS.get(player.getUUID());
         if (movement == null) {
+            return;
+        }
+        if (!ForcedMovement.canMove(player)) {
+            // 推拉中途进入石化或定身时终止效果，保留原本的垂直速度。
+            FORCED_MOVEMENTS.remove(player.getUUID());
+            player.setDeltaMovement(ForcedMovement.stopHorizontal(player.getDeltaMovement()));
+            player.hurtMarked = true;
             return;
         }
         ServerPlayer source = server.getPlayerList().getPlayer(movement.source());

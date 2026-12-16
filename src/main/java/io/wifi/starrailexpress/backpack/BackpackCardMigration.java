@@ -12,12 +12,18 @@ final class BackpackCardMigration {
 
     static boolean migrate(BackpackState destination, Map<FactionCardType, Integer> source,
             BooleanSupplier persistDestination) {
+        // 没有旧卡时无需在登录线程等待两次写入，也不能提前消耗唯一的迁移标记。
+        if (source.entrySet().stream().noneMatch(card -> card.getKey() != FactionCardType.NONE
+                && card.getValue() != null && card.getValue() > 0)) return false;
         if (!destination.migrated) {
             for (FactionCardType type : FactionCardType.values()) {
                 if (type != FactionCardType.NONE) {
-                    long count = (long) destination.cards.getOrDefault(type, 0)
-                            + Math.max(0, source.getOrDefault(type, 0));
-                    destination.cards.put(type, (int) Math.min(Integer.MAX_VALUE, count));
+                    Integer count = source.get(type);
+                    if (count == null || count <= 0) continue;
+                    long grant = count;
+                    destination.migrationGrant.put(type, grant);
+                    long previous = destination.cardBalance(type);
+                    destination.setCardBalance(type, Math.min(previous, Long.MAX_VALUE - grant) + grant);
                 }
             }
             // Keep the in-memory marker on failure so a retry cannot merge twice.

@@ -17,8 +17,6 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
-import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import org.agmas.noellesroles.Noellesroles;
@@ -90,15 +88,12 @@ public class YozoraRole extends NormalRole {
         if (component == null) return false;
         if (component.getDisguise() == VtuberRoleData.YOZORA_CAT) {
             component.setDisguise(VtuberRoleData.NONE);
-            player.removeEffect(MobEffects.MOVEMENT_SPEED);
             return true;
         }
         if (!context.skillReady()) {
             return false;
         }
         component.setDisguise(VtuberRoleData.YOZORA_CAT);
-        player.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, Integer.MAX_VALUE, 2,
-                false, false, true));
         return true;
     }
 

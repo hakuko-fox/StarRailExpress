@@ -8,11 +8,12 @@ final class CardSettlement {
     enum Result { NONE, SUCCESS, FACTION_REFUNDED, ROLE_REFUNDED }
 
     /** Match only the reservation present when this player entered the draft, even after a database refresh. */
-    record Reservation(String choice, FactionCardType card, int faction, String customRole, long activatedAt) {
+    record Reservation(String choice, FactionCardType card, int faction, String customRole, long activatedAt,
+                       java.util.UUID reservationId) {
         static Reservation capture(BackpackState state) {
             if (state.pendingRoleId.isBlank() && state.pendingFactionCard == FactionCardType.NONE) return null;
             return new Reservation(state.pendingRoleId, state.pendingFactionCard, state.pendingFactionCardRoleType(),
-                    state.pendingCustomRoleId, state.lastUsedAt(state.pendingFactionCard));
+                    state.pendingCustomRoleId, state.lastUsedAt(state.pendingFactionCard), state.pendingReservationId);
         }
 
         Result settleIfCurrent(BackpackState state, String actualRoleId, int actualRoleType) {
@@ -24,6 +25,7 @@ final class CardSettlement {
         if (!state.pendingRoleId.isBlank()) {
             boolean matches = state.pendingRoleId.equals(actualRoleId);
             state.pendingRoleId = "";
+            state.pendingReservationId = null;
             if (!matches) {
                 state.roleChoiceCards = (int) Math.min(Integer.MAX_VALUE, (long) state.roleChoiceCards + 1);
             }

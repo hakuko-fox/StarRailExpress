@@ -12,8 +12,6 @@ import io.wifi.starrailexpress.game.GameUtils;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.player.Player;
 import org.agmas.noellesroles.game.roles.vtuber.VtuberRoleRuntime;
 import org.agmas.noellesroles.role.ModRoles;
@@ -55,8 +53,6 @@ public class BloodFoxRole extends NormalRole {
         }
         if (SREPlayerMoodComponent.KEY.get(player).getMood() <= 0.0F) return false;
         component.setDisguise(VtuberRoleData.BLOOD_FOX);
-        player.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, Integer.MAX_VALUE, 1,
-                false, false, true));
         return true;
     }
 

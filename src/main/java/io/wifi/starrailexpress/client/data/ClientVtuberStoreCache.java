@@ -22,6 +22,9 @@ public final class ClientVtuberStoreCache {
     private static boolean quotedPurchases;
     private static long nextRequestId;
     private static volatile PendingPurchase pending;
+    private static final int TIMEOUT_TICKS = 200;
+    private static long sentAt;
+    private static int waitingTicks;
 
     public record PendingPurchase(CatalogEntry product, long requestId, boolean repaysDebt) {
     }
@@ -59,7 +62,29 @@ public final class ClientVtuberStoreCache {
     public static synchronized PendingPurchase beginPurchase(CatalogEntry product, boolean repaysDebt) {
         if (pending != null || product == null || !product.enabled() || !products.contains(product)) return null;
         pending = new PendingPurchase(product, quotedPurchases ? ++nextRequestId : 0L, repaysDebt);
+        startWait();
         return pending;
+    }
+
+    private static void startWait() {
+        sentAt = net.minecraft.Util.getMillis();
+        waitingTicks = 0;
+    }
+
+    public static synchronized void tickPurchase(PendingPurchase order) {
+        if (order == pending && waitingTicks < TIMEOUT_TICKS) waitingTicks++;
+    }
+
+    public static synchronized boolean timedOut(PendingPurchase order) {
+        return order != null && order == pending
+                && (waitingTicks >= TIMEOUT_TICKS || net.minecraft.Util.getMillis() - sentAt >= TIMEOUT_TICKS * 50L);
+    }
+
+    /** 同一连接只重发原订单。无编号的旧版协议不能安全重试。 */
+    public static synchronized boolean beginRetry(PendingPurchase order) {
+        if (!timedOut(order) || order.requestId() <= 0) return false;
+        startWait();
+        return true;
     }
 
     public static synchronized PendingPurchase finishPurchase(String productId, long requestId) {

@@ -116,11 +116,17 @@ public final class BackpackCommand {
             if (!ensureLoaded(source, player)) {
                 continue;
             }
-            switch (op) {
-                case ADD -> add(player, spec, count);
-                case REMOVE -> add(player, spec, -count);
-                case SET -> BackpackManager.setCardCount(player,
-                        spec.roleChoice() ? FactionCardType.NONE : spec.factionType(), count);
+            FactionCardType type = spec.roleChoice() ? FactionCardType.NONE : spec.factionType();
+            boolean changed = switch (op) {
+                case ADD -> BackpackManager.adjustCardCount(player, type, count);
+                case REMOVE -> BackpackManager.adjustCardCount(player, type, -count);
+                case SET -> BackpackManager.trySetCardCount(player, type, count);
+            };
+            if (!changed) {
+                source.sendFailure(Component.translatable(op == Op.REMOVE
+                        ? "commands.sre.backpack.card.insufficient" : "commands.sre.backpack.card.limit",
+                        player.getName().getString(), cardName(spec), getCount(player, spec)));
+                continue;
             }
             affected++;
             last = player;
@@ -185,14 +191,6 @@ public final class BackpackCommand {
             return null;
         }
         return new CardSpec(type, false);
-    }
-
-    private static void add(ServerPlayer player, CardSpec spec, int amount) {
-        if (spec.roleChoice()) {
-            BackpackManager.addRoleChoiceCards(player, amount);
-        } else {
-            BackpackManager.addCard(player, spec.factionType(), amount);
-        }
     }
 
     private static int getCount(ServerPlayer player, CardSpec spec) {

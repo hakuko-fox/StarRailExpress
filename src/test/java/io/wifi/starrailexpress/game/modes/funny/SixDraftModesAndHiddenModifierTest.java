@@ -15,6 +15,7 @@ import io.wifi.starrailexpress.network.packet.RoleRotationSyncS2CPacket;
 import net.minecraft.resources.ResourceLocation;
 import org.agmas.harpymodloader.component.WorldModifierComponent;
 import org.agmas.harpymodloader.modifiers.SREModifier;
+import org.agmas.noellesroles.game.roles.vtuber.VtuberV21Rules;
 import org.junit.jupiter.api.Test;
 
 import java.util.*;
@@ -260,5 +261,58 @@ class SixDraftModesAndHiddenModifierTest {
         assertFalse(state.isActive());
         assertEquals(primary2, state.getEntry(P2).lockedRole);
         assertNull(state.lockChoice(P2, 1), "cannot switch after window expiry");
+    }
+
+    @Test
+    void hiddenPenaltiesRoundTripPerPlayerAndLegacySavesClearStaleFlags() {
+        var penalty = mod("tax");
+        var registry = List.of(penalty);
+        var store = new WorldModifierComponent.Store();
+        store.addHiddenModifier(P1, penalty);
+        store.addModifier(P2, penalty);
+        var tag = new net.minecraft.nbt.CompoundTag();
+        store.writeToNbt(tag, registry);
+        var restored = new WorldModifierComponent.Store();
+        restored.addHiddenModifier(P3, penalty);
+        restored.readFromNbt(tag, registry);
+        assertTrue(restored.isModifier(P1, penalty));
+        assertTrue(restored.isHiddenForPlayer(P1, penalty));
+        assertEquals(List.of(penalty), restored.getDisplayableModifiers(P2));
+        assertFalse(restored.isHiddenForPlayer(P3, penalty));
+
+        var legacy = new net.minecraft.nbt.CompoundTag();
+        legacy.put(penalty.identifier().toString(), tag.get(penalty.identifier().toString()).copy());
+        restored.readFromNbt(legacy, registry);
+        assertEquals(List.of(penalty), restored.getDisplayableModifiers(P1));
+        tag.remove(penalty.identifier().toString());
+        restored.readFromNbt(tag, registry);
+        assertFalse(restored.isModifier(P1, penalty));
+        assertFalse(restored.isHiddenForPlayer(P1, penalty));
+        assertTrue(restored.hiddenModifiers.isEmpty());
+    }
+
+    @Test
+    void removingStaminaModifiersLeavesOnlyTheCurrentBonusesAndOtherEffects() {
+        var store = new WorldModifierComponent.Store();
+        var vigorous = mod("vigorous");
+        var unyielding = mod("unyielding");
+        store.addModifier(P1, vigorous);
+        store.addHiddenModifier(P1, unyielding);
+        java.util.function.BiFunction<Boolean, Integer, Float> capacity = (demon, potion) ->
+                VtuberV21Rules.staminaMultiplier(demon, potion,
+                        store.isModifier(P1, vigorous), store.isModifier(P1, unyielding));
+        java.util.function.IntFunction<Float> recovery = potion ->
+                VtuberV21Rules.recoveryMultiplier(potion, store.isModifier(P1, vigorous));
+        assertEquals(1.70F, capacity.apply(false, -1), .001F);
+        assertEquals(1.75F, recovery.apply(-1), .001F);
+        store.removeModifier(P1, unyielding);
+        assertEquals(1.35F, capacity.apply(false, -1), .001F);
+        assertEquals(1.75F, recovery.apply(-1), .001F);
+        store.removeModifier(P1, vigorous);
+        assertEquals(1F, capacity.apply(false, -1), .001F);
+        assertEquals(1F, recovery.apply(-1), .001F);
+        assertEquals(1.2F, capacity.apply(true, -1), .001F);
+        assertEquals(1.7F, capacity.apply(false, 1), .001F);
+        assertEquals(2.5F, recovery.apply(1), .001F);
     }
 }

@@ -48,4 +48,24 @@ class VtuberStorePurchaseSessionTest {
         assertTrue(session.process(legacy, this::charge).success());
         assertEquals(20, coins);
     }
+
+    @Test
+    void replyFailureAfterPaymentStillReplaysTheOriginalReceipt() {
+        var session = new VtuberStoreManager.PurchaseSession();
+        var order = new VtuberStorePurchasePayload("card:role_choice", 17L, 40, false);
+        assertThrows(IllegalStateException.class, () -> session.dispatch(order, this::charge, (receipt, replay) -> {
+            assertFalse(replay);
+            assertTrue(receipt.success());
+            throw new IllegalStateException("backpack sync interrupted");
+        }));
+        assertEquals(60, coins);
+        var receipts = new java.util.ArrayList<VtuberStorePurchaseResultPayload>();
+        session.dispatch(order, this::charge, (receipt, replay) -> {
+            assertTrue(replay);
+            receipts.add(receipt);
+        });
+        assertEquals(1, receipts.size());
+        assertEquals(60, receipts.getFirst().balance());
+        assertEquals(60, coins);
+    }
 }

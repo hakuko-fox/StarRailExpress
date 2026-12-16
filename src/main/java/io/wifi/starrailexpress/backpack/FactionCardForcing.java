@@ -25,6 +25,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import org.agmas.harpymodloader.Harpymodloader;
+import org.agmas.harpymodloader.modded_murder.ForceTeamInfo;
 import org.agmas.harpymodloader.modded_murder.ForceTeamInfo.ForceTeamType;
 import org.agmas.harpymodloader.modded_murder.PlayerRoleWeightManager;
 import net.minecraft.resources.ResourceLocation;
@@ -81,6 +82,27 @@ public final class FactionCardForcing {
     }
 
     // ====================== 使用 ======================
+
+    /** 只有背包持久化成功后，派角逻辑才能看见强制要求和加成。 */
+    static boolean activate(UUID id, BackpackState state, FactionCardType card, int roleType,
+            long now, Runnable persist) {
+        BackpackState original = new BackpackState();
+        original.copyFrom(state);
+        if (!state.reserveFactionCard(card, roleType, now)) return false;
+        if (!state.pendingRoleId.isBlank()) {
+            state.pendingRoleId = "";
+            state.setCardBalance(FactionCardType.NONE, state.cardBalance(FactionCardType.NONE) + 1L);
+        }
+        try {
+            persist.run();
+        } catch (RuntimeException failure) {
+            state.copyFrom(original);
+            throw failure;
+        }
+        PlayerRoleWeightManager.ForcePlayerTeam.put(id, new ForceTeamInfo(roleType, ForceTeamType.CARD));
+        PlayerRoleWeightManager.setCardFactionBoost(id, roleType, PICK_BOOST_MULTIPLIER);
+        return true;
+    }
 
     /** 使用卡后的登记：记录消耗的是哪张卡、目标是谁，并叠加本局选人加成。 */
     public static void register(UUID uuid, FactionCardType card, int targetRoleType) {
@@ -143,7 +165,7 @@ public final class FactionCardForcing {
     }
 
     /** Check both directions of exclusions and the number of required companion instances. */
-    static boolean hasLegalRoleRelations(SRERole role, Collection<SRERole> roster) {
+    public static boolean hasLegalRoleRelations(SRERole role, Collection<SRERole> roster) {
         var required = new java.util.HashMap<SRERole, Long>();
         required.put(role, 1L);
         for (SRERole companion : Harpymodloader.getOccupationRoles(role)) {

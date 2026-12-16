@@ -5,7 +5,7 @@ import io.wifi.starrailexpress.api.NormalRole;
 import io.wifi.starrailexpress.api.RoleSkill;
 import io.wifi.starrailexpress.api.data.RoleData;
 import io.wifi.starrailexpress.game.GameUtils;
-import java.util.Comparator;
+import io.wifi.starrailexpress.event.TargetingEvents;
 import java.util.List;
 import net.minecraft.core.Holder;
 import net.minecraft.resources.ResourceLocation;
@@ -40,10 +40,12 @@ public class KanaRole extends NormalRole {
     public static boolean useVoiceChanger(ServerPlayer caster) {
         VtuberRoleData data = RoleData.getNullable(VtuberRoleData.class, caster);
         if (data == null || !GameUtils.isPlayerAliveAndSurvival(caster)) return false;
-        ServerPlayer target = caster.serverLevel().players().stream()
-                .filter(p -> p != caster && GameUtils.isPlayerAliveAndSurvival(p))
-                .filter(p -> !data.kanaAffected.containsKey(p.getUUID()))
-                .min(Comparator.comparingDouble(caster::distanceToSqr)).orElse(null);
+        ServerPlayer target = VtuberSkillTargets.nearest(caster.serverLevel().players(),
+                p -> p != caster && GameUtils.isPlayerAliveAndSurvival(p)
+                        && !data.kanaAffected.containsKey(p.getUUID())
+                        && TargetingEvents.ALLOW_SKILL_TARGET.invoker().allow(caster, p)
+                        && VOICES.stream().anyMatch(voice -> !p.hasEffect(voice)),
+                caster::distanceToSqr);
         if (target == null) return false;
         var available = VOICES.stream().filter(voice -> !target.hasEffect(voice)).toList();
         if (available.isEmpty() || !VtuberRoleSupport.deduct(caster, 30)) return false;

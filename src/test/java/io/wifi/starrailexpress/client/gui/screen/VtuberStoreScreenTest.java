@@ -216,6 +216,58 @@ class VtuberStoreScreenTest {
         assertTrue(button(reopened, "gui.ok").visible);
     }
 
+    @Test
+    void failedSendReleasesTheUnsentOrder() {
+        setCardPrice(0);
+        VtuberStoreScreen store = new VtuberStoreScreen(null, () -> ClientPlayerDataCache.backpackIfLoaded(playerId),
+                product -> true, order -> { throw new IllegalStateException("offline"); });
+        store.width = 320;
+        store.height = 240;
+        store.init();
+        button(store, "screen.sre.vtuber_store.tab.cards").onPress();
+        button(store, "screen.sre.vtuber_store.buy").onPress();
+        button(store, "gui.yes").onPress();
+        assertNull(ClientVtuberStoreCache.pendingPurchase());
+        button(store, "gui.ok").onPress();
+        assertTrue(button(store, "screen.sre.vtuber_store.buy").active);
+    }
+
+    @Test
+    void missingReplyOffersTheSameOrderAfterReopeningWithoutNewCharge() {
+        VtuberStoreScreen store = openCards(0);
+        button(store, "screen.sre.vtuber_store.buy").onPress();
+        button(store, "gui.yes").onPress();
+        for (int i = 0; i < 200; ++i) store.tick();
+        store.onClose();
+        VtuberStoreScreen reopened = openCards(0);
+        var request = sent.getFirst();
+        assertEquals(1, sent.size());
+        assertFalse(button(reopened, "screen.sre.vtuber_store.buy").active);
+        Button retry = button(reopened, "screen.sre.vtuber_store.retry");
+        assertOnScreen(reopened, retry);
+        retry.onPress();
+        retry.onPress();
+        assertEquals(2, sent.size());
+        assertSame(request, sent.getLast());
+        assertSame(request, ClientVtuberStoreCache.finishPurchase(request.product().id(), request.requestId()));
+        reopened.applyPurchaseResult(request, true, "success", 1);
+        button(reopened, "gui.ok").onPress();
+        assertTrue(button(reopened, "screen.sre.vtuber_store.buy").active);
+    }
+
+    @Test
+    void missingLegacyReplyNeverResendsAnUntaggedPurchase() {
+        VtuberStoreScreen store = open(320, 240);
+        button(store, "screen.sre.vtuber_store.buy").onPress();
+        button(store, "gui.yes").onPress();
+        for (int i = 0; i < 12000; ++i) store.tick();
+        assertEquals(1, sent.size());
+        assertEquals(0L, sent.getFirst().requestId());
+        assertTrue(button(store, "gui.ok").visible);
+        assertTrue(button(store, "gui.ok").active);
+        assertNotNull(ClientVtuberStoreCache.pendingPurchase());
+    }
+
     private void setCardPrice(int price) {
         ClientVtuberStoreCache.update("""
                 {"quotedPurchases":true,"products":[{"id":"card:role_choice","kind":"ROLE_CHOICE_CARD","subtype":"role_choice",
@@ -264,5 +316,30 @@ class VtuberStoreScreenTest {
                 () -> "button x=" + button.getX() + ".." + button.getRight() + ", width=" + store.width);
         assertTrue(button.getY() >= 0 && button.getBottom() <= store.height,
                 () -> "button y=" + button.getY() + ".." + button.getBottom() + ", height=" + store.height);
+    }
+
+    @Test
+    void failedRetryKeepsOriginalOrderUntilTheServerReplies() {
+        setCardPrice(0);
+        VtuberStoreScreen store = new VtuberStoreScreen(null, () -> ClientPlayerDataCache.backpackIfLoaded(playerId),
+                product -> true, order -> {
+                    if (!sent.isEmpty()) throw new IllegalStateException("retry interrupted");
+                    sent.add(order);
+                });
+        store.width = 320;
+        store.height = 240;
+        store.init();
+        button(store, "screen.sre.vtuber_store.tab.cards").onPress();
+        button(store, "screen.sre.vtuber_store.buy").onPress();
+        button(store, "gui.yes").onPress();
+        for (int i = 0; i < 200; ++i) store.tick();
+        button(store, "screen.sre.vtuber_store.retry").onPress();
+        var order = sent.getFirst();
+        assertSame(order, ClientVtuberStoreCache.pendingPurchase());
+        assertFalse(button(store, "screen.sre.vtuber_store.buy").active);
+        assertSame(order, ClientVtuberStoreCache.finishPurchase(order.product().id(), order.requestId()));
+        store.applyPurchaseResult(order, true, "success", 1);
+        button(store, "gui.ok").onPress();
+        assertTrue(button(store, "screen.sre.vtuber_store.buy").active);
     }
 }

@@ -120,8 +120,7 @@ public final class VtuberRoleSupport {
             SREAbilityPlayerComponent.KEY.get(player)
                     .setSkillCooldown(skillId, 20 * 10);
         }
-        RoleData.getNullable(VtuberRoleData.class, player).setDisguise(VtuberRoleData.NONE);
-        player.removeEffect(MobEffects.MOVEMENT_SPEED);
+        data.setDisguise(VtuberRoleData.NONE);
         player.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 20, 0,
                 false, false, true));
     }

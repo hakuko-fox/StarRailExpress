@@ -26,6 +26,15 @@ public final class FactionCardCooldown {
     private FactionCardCooldown() {
     }
 
+    /** 客户端只使用接收快照后的单调时钟差值，不依赖系统时钟或本机配置。 */
+    public record ClientClock(long serverTime, long windowMs, long receivedAt) {
+        long remaining(long lastUsedAt, long now) {
+            if (lastUsedAt <= 0 || windowMs <= 0) return 0;
+            long elapsed = Math.max(0L, now - receivedAt);
+            return Math.max(0L, windowMs - (serverTime - lastUsedAt) - elapsed);
+        }
+    }
+
     public static long durationMs(boolean enabled, int minutes) {
         if (!enabled || minutes <= 0) {
             return 0L;
@@ -48,6 +57,9 @@ public final class FactionCardCooldown {
     }
 
     public static long remainingMs(BackpackState state, FactionCardType type) {
+        if (state.cooldownClock != null) {
+            return state.cooldownClock.remaining(state.lastUsedAt(type), net.minecraft.Util.getMillis());
+        }
         return remainingMs(state, type, System.currentTimeMillis());
     }
 

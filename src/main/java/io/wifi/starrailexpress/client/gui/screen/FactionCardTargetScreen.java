@@ -17,6 +17,7 @@ package io.wifi.starrailexpress.client.gui.screen;
 
 import io.wifi.starrailexpress.api.SRERole;
 import io.wifi.starrailexpress.api.TMMRoles;
+import io.wifi.starrailexpress.backpack.FactionCardCooldown;
 import io.wifi.starrailexpress.client.data.ClientPlayerDataCache;
 import io.wifi.starrailexpress.client.ui.SRETheme;
 import io.wifi.starrailexpress.progression.ProgressionState.FactionCardType;
@@ -56,7 +57,7 @@ public class FactionCardTargetScreen extends Screen {
 
     private final LocalPlayer player;
     private final Screen parent;
-    private final int ownedCustomCards;
+    private int ownedCustomCards;
 
     /** 今日个人职业池（已解析成职业实例；注销 / 未知 ID 会被跳过）。 */
     private final List<SRERole> pool = new ArrayList<>();
@@ -77,9 +78,14 @@ public class FactionCardTargetScreen extends Screen {
         super(Component.translatable("sre.backpack.custom.title"));
         this.player = Minecraft.getInstance().player;
         this.parent = parent;
-        this.ownedCustomCards = player == null ? 0
-                : ClientPlayerDataCache.backpack(player.getUUID())
-                        .cards.getOrDefault(FactionCardType.CUSTOM, 0);
+    }
+
+    private boolean canChooseTarget() {
+        var state = player == null ? null : ClientPlayerDataCache.backpackIfLoaded(player.getUUID());
+        if (state == null || !state.canActivateCard(FactionCardType.CUSTOM)
+                || FactionCardCooldown.isOnCooldown(state, FactionCardType.CUSTOM)) return false;
+        ownedCustomCards = state.cards.get(FactionCardType.CUSTOM);
+        return true;
     }
 
     // =========================================================================
@@ -141,6 +147,10 @@ public class FactionCardTargetScreen extends Screen {
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
+        if (!canChooseTarget()) {
+            onClose();
+            return;
+        }
         refreshPool();
         pageCount = layout.pageCount(pool.size());
         page = Mth.clamp(page, 0, pageCount - 1);
@@ -231,6 +241,10 @@ public class FactionCardTargetScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (!canChooseTarget()) {
+            onClose();
+            return true;
+        }
         // Never apply a click intended for an old grid to the replacement pool.
         if (!java.util.Objects.equals(displayedPool, serverPool())) return true;
         if (button == 0 && !pool.isEmpty()) {

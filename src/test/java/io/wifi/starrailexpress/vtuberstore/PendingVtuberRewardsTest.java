@@ -80,4 +80,13 @@ class PendingVtuberRewardsTest {
         afterAcknowledgment.acknowledge(second);
         assertFalse(afterAcknowledgment.hasPending(player));
     }
+
+    @Test
+    void restartingDoesNotTurnTheOriginalRoundTimeIntoTheRetryTime() {
+        var pending = new PendingVtuberRewards();
+        UUID player = UUID.randomUUID();
+        pending.add(new PendingVtuberRewards.Reward(player, UUID.randomUUID(), 6, true, true, 1_000L));
+        var restored = PendingVtuberRewards.load(pending.save(new CompoundTag(), null), null);
+        assertEquals(1_000L, restored.forPlayer(player).getFirst().endedAt());
+    }
 }

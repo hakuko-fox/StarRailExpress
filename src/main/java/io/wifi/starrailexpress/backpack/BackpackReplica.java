@@ -1,6 +1,7 @@
 package io.wifi.starrailexpress.backpack;
 
 import io.wifi.starrailexpress.progression.ProgressionState.FactionCardType;
+import io.wifi.starrailexpress.backpack.BackpackState.BalanceSet;
 
 import java.math.BigInteger;
 import java.util.Objects;
@@ -10,7 +11,7 @@ import java.util.UUID;
 /** 本服背包快照、最后确认的基线，以及可能已提交但尚未收到回执的一批修改。 */
 final class BackpackReplica {
     private static final int FORMAT = 1;
-    private static final BigInteger MAX_COUNT = BigInteger.valueOf(Integer.MAX_VALUE);
+    private static final BigInteger MAX_COUNT = BigInteger.valueOf(Long.MAX_VALUE);
     private static final BigInteger MIN_COUNT = BigInteger.valueOf(-Long.MAX_VALUE);
 
     private final int format;
@@ -79,8 +80,12 @@ final class BackpackReplica {
                 || baseline.vtuberCoinReserve != current.vtuberCoinReserve
                 || baseline.roleChoiceCards != current.roleChoiceCards || baseline.roleChoiceCardDebt != current.roleChoiceCardDebt
                 || !baseline.cards.equals(current.cards) || !baseline.factionCardDebts.equals(current.factionCardDebts)
+                || !Objects.equals(baseline.coinSet, current.coinSet)
+                || !baseline.cardSets.equals(current.cardSets)
+                || !baseline.cardReserve.equals(current.cardReserve)
                 || !baseline.purchasedSkins.equals(current.purchasedSkins)
                 || !baseline.appliedQueuedVtuberRewards.equals(current.appliedQueuedVtuberRewards)
+                || !baseline.rewardHistory.sameResults(current.rewardHistory)
                 || !baseline.cardLastUsedAt.equals(current.cardLastUsedAt)
                 || baseline.pendingFactionCardPreviousUsedAt != current.pendingFactionCardPreviousUsedAt
                 || baseline.migrated != current.migrated || !sameReservation(baseline, current)
@@ -97,13 +102,16 @@ final class BackpackReplica {
                 && (sameReservation(remote, before) || local.version >= remote.version);
         if (useLocalReservation) {
             merged.pendingRoleId = local.pendingRoleId;
+            merged.pendingReservationId = local.pendingReservationId;
             merged.pendingFactionCard = local.pendingFactionCard;
             merged.pendingCustomRoleId = local.pendingCustomRoleId;
             merged.pendingFactionCardTargetRoleType = local.pendingFactionCardTargetRoleType;
             merged.pendingFactionCardPreviousUsedAt = local.pendingFactionCardPreviousUsedAt;
         }
+        var reset = reconcileSets(before.coinSet, local.coinSet, remote.coinSet);
+        merged.coinSet = reset.latest();
         BigInteger coins = BigInteger.valueOf(remote.coinBalance()).add(BigInteger.valueOf(local.coinBalance()))
-                .subtract(BigInteger.valueOf(before.coinBalance()));
+                .subtract(reset.base(BigInteger.valueOf(before.coinBalance())));
         // 已提交的本服购买包含在 before 中。只有两服独立新增同一权益时才撤销本服扣费。
         for (String skin : local.purchasedSkins) {
             if (before.purchasedSkins.contains(skin)) continue;
@@ -115,20 +123,26 @@ final class BackpackReplica {
                 merged.skinPurchasePrices.put(skin, paid);
             }
         }
-        merged.setCoinBalance(coins.max(MIN_COUNT).min(BigInteger.valueOf(Long.MAX_VALUE)).longValue());
+        coins = coins.add(VtuberRewardHistory.reconcile(before, local, merged));
+        merged.writeCoinBalance(coins.max(MIN_COUNT).min(MAX_COUNT).longValue());
 
         // 总张数包含预留的那一张。两个服务器同时取消或替换预留也只退还对应的一张。
-        long choices = mergeCount(totalChoices(remote), totalChoices(local), totalChoices(before),
-                merged.pendingRoleId.isBlank() ? 0 : 1);
-        merged.roleChoiceCards = (int) Math.max(0L, choices);
-        merged.roleChoiceCardDebt = Math.max(0L, -choices);
         for (FactionCardType type : FactionCardType.values()) {
+            var cardReset = reconcileSets(before.cardSets.get(type), local.cardSets.get(type), remote.cardSets.get(type));
+            if (cardReset.latest() != null) merged.cardSets.put(type, cardReset.latest());
+            BigInteger balance = totalCards(remote, type).add(totalCards(local, type))
+                    .subtract(cardReset.base(totalCards(before, type)));
+            if (!before.migrated && local.migrated) {
+                // 一个玩家只有一次旧通行证搬移。已提交的迁移优先，保留本服其他独立交易。
+                if (remote.migrated && cardReset.superseded() == null) {
+                    balance = balance.subtract(BigInteger.valueOf(local.migrationGrant.getOrDefault(type, 0L)));
+                } else if (local.migrationGrant.containsKey(type)) {
+                    merged.migrationGrant.put(type, local.migrationGrant.get(type));
+                }
+            }
+            if (merged.reserved(type)) balance = balance.subtract(BigInteger.ONE);
+            merged.setCardBalance(type, balance.max(MIN_COUNT).min(MAX_COUNT).longValue());
             if (type == FactionCardType.NONE) continue;
-            long cards = mergeCount(totalCards(remote, type), totalCards(local, type), totalCards(before, type),
-                    merged.pendingFactionCard == type ? 1 : 0);
-            merged.cards.put(type, (int) Math.max(0L, cards));
-            if (cards < 0) merged.factionCardDebts.put(type, -cards);
-            else merged.factionCardDebts.remove(type);
 
             // 預約時間只跟隨勝出的預約。先合併已真正使用的時間，退卡時才不會
             // 留下落選預約的冷卻，或把另一服已結算的使用紀錄清掉。
@@ -148,7 +162,8 @@ final class BackpackReplica {
         merged.skinPurchasePrices.keySet().retainAll(merged.purchasedSkins);
         mergeSet(merged.appliedQueuedVtuberRewards, local.appliedQueuedVtuberRewards, before.appliedQueuedVtuberRewards);
         merged.migrated |= local.migrated;
-        if (!sameRound(local, before) && (sameRound(remote, before) || local.version >= remote.version)) {
+        if (local.rewardHistory.sameResults(before.rewardHistory) && !sameRound(local, before)
+                && (sameRound(remote, before) || local.version >= remote.version)) {
             merged.lastVtuberCoinRoundId = local.lastVtuberCoinRoundId;
             merged.vtuberWinStreak = local.vtuberWinStreak;
             merged.vtuberLossStreak = local.vtuberLossStreak;
@@ -159,22 +174,27 @@ final class BackpackReplica {
         return merged;
     }
 
+    private record ResetMerge(BalanceSet latest, BalanceSet superseded) {
+        BigInteger base(BigInteger original) {
+            // 两边都设置过绝对值时只保留较新的目标值，两边设置之后的独立收支仍然有效。
+            return superseded == null ? original : BigInteger.valueOf(superseded.amount());
+        }
+    }
+
+    private static ResetMerge reconcileSets(BalanceSet before, BalanceSet local, BalanceSet remote) {
+        if (local == null || Objects.equals(local, before)) return new ResetMerge(remote, null);
+        if (remote == null || Objects.equals(remote, before)) return new ResetMerge(local, null);
+        boolean newer = local.time() > remote.time()
+                || (local.time() == remote.time() && local.id().compareTo(remote.id()) > 0);
+        return newer ? new ResetMerge(local, remote) : new ResetMerge(remote, local);
+    }
+
     private static long settledUse(BackpackState state, FactionCardType type) {
         return state.pendingFactionCard == type ? state.pendingFactionCardPreviousUsedAt : state.lastUsedAt(type);
     }
 
-    private static long totalCards(BackpackState state, FactionCardType type) {
-        return state.cards.getOrDefault(type, 0) - state.factionCardDebts.getOrDefault(type, 0L)
-                + (state.pendingFactionCard == type ? 1L : 0L);
-    }
-
-    private static long totalChoices(BackpackState state) {
-        return state.roleChoiceCards - state.roleChoiceCardDebt + (state.pendingRoleId.isBlank() ? 0L : 1L);
-    }
-
-    private static long mergeCount(long remote, long local, long before, int reserved) {
-        return BigInteger.valueOf(remote).add(BigInteger.valueOf(local)).subtract(BigInteger.valueOf(before))
-                .subtract(BigInteger.valueOf(reserved)).max(MIN_COUNT).min(MAX_COUNT).longValue();
+    private static BigInteger totalCards(BackpackState state, FactionCardType type) {
+        return BigInteger.valueOf(state.cardBalance(type)).add(state.reserved(type) ? BigInteger.ONE : BigInteger.ZERO);
     }
 
     private static void mergeSet(Set<String> merged, Set<String> local, Set<String> before) {
@@ -185,7 +205,8 @@ final class BackpackReplica {
     }
 
     private static boolean sameReservation(BackpackState a, BackpackState b) {
-        return a.pendingRoleId.equals(b.pendingRoleId) && a.pendingFactionCard == b.pendingFactionCard
+        return Objects.equals(a.pendingReservationId, b.pendingReservationId)
+                && a.pendingRoleId.equals(b.pendingRoleId) && a.pendingFactionCard == b.pendingFactionCard
                 && Objects.equals(a.pendingCustomRoleId, b.pendingCustomRoleId)
                 && a.pendingFactionCardTargetRoleType == b.pendingFactionCardTargetRoleType
                 && a.lastUsedAt(a.pendingFactionCard) == b.lastUsedAt(b.pendingFactionCard);

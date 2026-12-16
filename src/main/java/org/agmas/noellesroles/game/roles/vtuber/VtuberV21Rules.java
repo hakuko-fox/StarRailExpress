@@ -21,6 +21,15 @@ public final class VtuberV21Rules {
     public static float staminaMultiplier(boolean demon, int boostAmplifier) {
         return Math.max(demon ? 1.2F : 1F, 1F + 0.35F * (boostAmplifier + 1));
     }
+    /** 修饰符与外部药水取较高等级，不修改药水本身或延长其持续时间。 */
+    public static float staminaMultiplier(boolean demon, int potion, boolean vigorous, boolean neutralUnyielding) {
+        int modifier = neutralUnyielding ? 1 : vigorous ? 0 : -1;
+        return staminaMultiplier(demon, Math.max(potion, modifier));
+    }
+    public static float recoveryMultiplier(int potion, boolean vigorous) {
+        int amplifier = Math.max(potion, vigorous ? 0 : -1);
+        return 1F + 0.75F * (amplifier + 1);
+    }
     public static boolean isCat(String role) { return CATS.contains(role); }
     public static int taskReward(String role, int base) { return isCat(role) ? base + base / 2 : base; }
     public static boolean isKnifeDeath(String path) { return path.contains("knife") || path.equals("katana"); }

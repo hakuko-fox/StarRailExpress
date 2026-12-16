@@ -42,4 +42,20 @@ class VtuberForcedMovementTest {
         assertEquals(-0.184, pull.horizontalVelocity(Vec3.ZERO, beside, 90).z, 0.0001);
         assertEquals(Vec3.ZERO, pull.horizontalVelocity(Vec3.ZERO, sameColumn, 90));
     }
+
+    @Test
+    void immobilizationAndPetrificationCancelBothPushAndPullButDoNotCancelGravity() {
+        for (boolean pull : new boolean[]{false, true}) {
+            var movement = new VtuberRoleRuntime.ForcedMovement(caster, WORLD, pull, 100);
+            var target = new Vec3(4, 0, 0);
+            var speed = movement.horizontalVelocity(Vec3.ZERO, target, 0);
+            assertEquals(pull ? -0.23 : 0.23, speed.x, 0.00001);
+            assertTrue(VtuberRoleRuntime.ForcedMovement.canMove(false, false));
+            assertFalse(VtuberRoleRuntime.ForcedMovement.canMove(false, true));
+            assertFalse(VtuberRoleRuntime.ForcedMovement.canMove(true, false));
+            assertFalse(VtuberRoleRuntime.ForcedMovement.canMove(true, true));
+            assertEquals(new Vec3(0, -0.1, 0),
+                    VtuberRoleRuntime.ForcedMovement.stopHorizontal(speed.add(0, -0.1, 0)));
+        }
+    }
 }

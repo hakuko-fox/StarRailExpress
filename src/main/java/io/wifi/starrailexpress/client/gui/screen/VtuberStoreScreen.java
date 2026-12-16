@@ -114,7 +114,10 @@ public final class VtuberStoreScreen extends Screen {
         dialogConfirmButton = addRenderableWidget(Button.builder(Component.translatable("gui.yes"),
                 button -> handleDialogConfirm()).bounds(width / 2 - 104, dialogY, 100, 20).build());
         dialogCancelButton = addRenderableWidget(Button.builder(Component.translatable("gui.no"),
-                button -> closeDialog()).bounds(width / 2 + 4, dialogY, 100, 20).build());
+                button -> {
+                    if (dialogState == DialogState.WAITING) onClose();
+                    else closeDialog();
+                }).bounds(width / 2 + 4, dialogY, 100, 20).build());
         dialogConfirmButton.visible = false;
         dialogCancelButton.visible = false;
         waitingFor = ClientVtuberStoreCache.pendingPurchase();
@@ -196,7 +199,8 @@ public final class VtuberStoreScreen extends Screen {
 
             Component heading = switch (dialogState) {
                 case CONFIRM -> Component.translatable("screen.sre.vtuber_store.confirm.title");
-                case WAITING -> Component.translatable("screen.sre.vtuber_store.confirm.waiting");
+                case WAITING -> Component.translatable(ClientVtuberStoreCache.timedOut(waitingFor)
+                        ? "screen.sre.vtuber_store.timeout" : "screen.sre.vtuber_store.confirm.waiting");
                 case SUCCESS -> Component.translatable("screen.sre.vtuber_store.result.success");
                 case FAILURE -> Component.translatable("screen.sre.vtuber_store.result.failure");
                 default -> Component.empty();
@@ -229,6 +233,10 @@ public final class VtuberStoreScreen extends Screen {
                                 "screen.sre.vtuber_store.confirm.repay", dialogCard.debt()),
                                 width / 2, y + 82, 0xFFFFB4AC);
                     }
+                } else if (dialogState == DialogState.WAITING && ClientVtuberStoreCache.timedOut(waitingFor)) {
+                    graphics.drawCenteredString(font, Component.translatable(waitingFor.requestId() > 0
+                            ? "screen.sre.vtuber_store.retry_hint" : "screen.sre.vtuber_store.reconnect"),
+                            width / 2, y + 64, TEXT_SECONDARY);
                 } else if (dialogState == DialogState.SUCCESS && dialogCardCount >= 0) {
                     String countKey = "ROLE_CHOICE_CARD".equals(product.kind())
                             ? "screen.sre.vtuber_store.result.role_choice_count"
@@ -525,12 +533,45 @@ public final class VtuberStoreScreen extends Screen {
         }
         dialogState = DialogState.WAITING;
         refreshButtons(backpack);
-        sendPurchase.accept(waitingFor);
+        sendOrder(false);
+    }
+
+    private void sendOrder(boolean retry) {
+        var order = waitingFor;
+        try {
+            sendPurchase.accept(order);
+        } catch (RuntimeException failure) {
+            org.slf4j.LoggerFactory.getLogger(VtuberStoreScreen.class).warn("商店购买请求发送失败", failure);
+            // 首次发送直接失败时释放订单。重发失败不能说明上一笔未入账。
+            if (!retry && order == ClientVtuberStoreCache.pendingPurchase()) {
+                ClientVtuberStoreCache.finishPurchase(order.product().id(), order.requestId());
+                applyPurchaseResult(order, false, "screen.sre.vtuber_store.send_failed", -1);
+            }
+        }
+    }
+
+    @Override
+    public void tick() {
+        super.tick();
+        if (dialogState != DialogState.WAITING) return;
+        if (waitingFor != ClientVtuberStoreCache.pendingPurchase()) {
+            closeDialog();
+            return;
+        }
+        ClientVtuberStoreCache.tickPurchase(waitingFor);
+        if (ClientVtuberStoreCache.timedOut(waitingFor) && !dialogConfirmButton.visible) refreshButtons();
     }
 
     private void handleDialogConfirm() {
         if (dialogState == DialogState.CONFIRM) {
             confirmPurchase();
+        } else if (dialogState == DialogState.WAITING && ClientVtuberStoreCache.timedOut(waitingFor)) {
+            if (waitingFor.requestId() == 0) {
+                onClose();
+            } else if (ClientVtuberStoreCache.beginRetry(waitingFor)) {
+                refreshButtons();
+                sendOrder(true);
+            }
         } else if (dialogState == DialogState.SUCCESS || dialogState == DialogState.FAILURE) {
             closeDialog();
         }
@@ -579,13 +620,17 @@ public final class VtuberStoreScreen extends Screen {
         buyButton.active = dialogState == DialogState.NONE && ClientVtuberStoreCache.pendingPurchase() == null
                 && selected != null && purchaseProblem(selected, backpack) == null;
         backButton.active = dialogState == DialogState.NONE;
-        dialogConfirmButton.visible = dialogState == DialogState.CONFIRM
+        boolean timeout = dialogState == DialogState.WAITING && ClientVtuberStoreCache.timedOut(waitingFor);
+        boolean retry = timeout && waitingFor.requestId() > 0;
+        dialogConfirmButton.visible = timeout || dialogState == DialogState.CONFIRM
                 || dialogState == DialogState.SUCCESS || dialogState == DialogState.FAILURE;
         dialogConfirmButton.active = dialogConfirmButton.visible
                 && (dialogState != DialogState.CONFIRM || confirmationProblem(backpack) == null);
-        dialogCancelButton.visible = dialogState == DialogState.CONFIRM;
-        dialogConfirmButton.setMessage(Component.translatable(dialogState == DialogState.CONFIRM ? "gui.yes" : "gui.ok"));
-        dialogConfirmButton.setX(dialogState == DialogState.CONFIRM ? width / 2 - 104 : width / 2 - 50);
+        dialogCancelButton.visible = retry || dialogState == DialogState.CONFIRM;
+        dialogCancelButton.setMessage(Component.translatable(retry ? "gui.back" : "gui.no"));
+        dialogConfirmButton.setMessage(Component.translatable(retry ? "screen.sre.vtuber_store.retry"
+                : dialogState == DialogState.CONFIRM ? "gui.yes" : "gui.ok"));
+        dialogConfirmButton.setX(dialogCancelButton.visible ? width / 2 - 104 : width / 2 - 50);
     }
 
     private String confirmationProblem(BackpackState backpack) {

@@ -1,6 +1,7 @@
 package org.agmas.noellesroles.role.vtuber;
 
 import io.wifi.starrailexpress.api.SRERole;
+import io.wifi.starrailexpress.api.data.RoleData;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import io.wifi.starrailexpress.cca.SREPlayerTaskComponent;
 import io.wifi.starrailexpress.SREConfig;
@@ -14,6 +15,7 @@ import net.minecraft.world.entity.player.Player;
 import org.agmas.noellesroles.Noellesroles;
 import org.agmas.noellesroles.game.roles.vtuber.VtuberV21Rules;
 import org.agmas.noellesroles.init.ModEffects;
+import org.agmas.noellesroles.role_data.vtuber.VtuberRoleData;
 import org.agmas.noellesroles.utils.MoneyUtils;
 
 /** v2.1 共同种族被动，只有列出的角色会应用。 */
@@ -34,6 +36,11 @@ public final class VtuberTraits {
     public static float movementMultiplier(Player player) {
         return VtuberV21Rules.movementMultiplier(role(player), player.isSprinting(),
                 player.hasEffect(ModEffects.GABING_SLOW), player.hasEffect(ModEffects.HALIC_DECOY_SLOW));
+    }
+    public static float speedMultiplier(Player player) {
+        var data = RoleData.getNullable(VtuberRoleData.class, player);
+        return VtuberRoleData.speedMultiplier(data == null ? VtuberRoleData.NONE : data.getDisguise(),
+                player.getEffect(net.minecraft.world.effect.MobEffects.MOVEMENT_SPEED));
     }
     public static int taskReward(SRERole role, int base) {
         return VtuberV21Rules.taskReward(roleId(role), base);

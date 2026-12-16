@@ -78,12 +78,9 @@ public class YuzuFenglingRole extends NormalRole {
         if (!game.isRole(player, ModRoles.YUZU_FENGLING)) {
             return;
         }
-        if (player.isSleeping()) {
-            RoleData.getNullable(VtuberRoleData.class, player).yuzuSleepDeadline = now + SLEEP_DEADLINE_TICKS;
-            RoleData.getNullable(VtuberRoleData.class, player).yuzuSleepWeaponBlocked = false;
-        } else if (now >= RoleData.getNullable(VtuberRoleData.class, player).yuzuSleepDeadline) {
+        var data = RoleData.getNullable(VtuberRoleData.class, player);
+        if (data != null && data.updateYuzuSleep(now, player.isSleeping())) {
             player.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 10, 0, false, false, true));
-            RoleData.getNullable(VtuberRoleData.class, player).yuzuSleepWeaponBlocked = true;
         }
     }
 

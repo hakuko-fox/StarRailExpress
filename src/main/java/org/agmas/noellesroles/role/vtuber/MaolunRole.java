@@ -6,6 +6,8 @@ import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import io.wifi.starrailexpress.event.OnGameEnd;
 import io.wifi.starrailexpress.event.OnGameTrueStarted;
 import io.wifi.starrailexpress.event.OnPlayerDeath;
+import io.wifi.starrailexpress.event.OnRoleSkillUse;
+import io.wifi.starrailexpress.event.TargetingEvents;
 import io.wifi.starrailexpress.game.GameUtils;
 import io.wifi.starrailexpress.game.GameUtils.WinStatus;
 import io.wifi.starrailexpress.util.TrueFalseResult;
@@ -68,10 +70,7 @@ public class MaolunRole extends VtuberSoloWinnerRole {
     private static final Map<UUID, MaolunChallenge> MAOLUN_CHALLENGES = new HashMap<>();
     private static final Map<UUID, Integer> MAOLUN_FAILURES = new HashMap<>();
 
-    public static boolean startMaolunChallenge(ServerPlayer caster, ServerPlayer target) {
-        if (!canStartMaolunChallenge(caster, target)) {
-            return false;
-        }
+    private static void startMaolunChallenge(ServerPlayer caster, ServerPlayer target) {
         int duration = 60 * 20;
         MaolunMathSession session = new MaolunMathSession(target.level().getGameTime() + duration);
         MAOLUN_CHALLENGES.put(target.getUUID(), new MaolunChallenge(caster.getUUID(), session));
@@ -79,15 +78,16 @@ public class MaolunRole extends VtuberSoloWinnerRole {
         sendQuestion(target, session, 0);
         caster.displayClientMessage(Component.translatable("message.noellesroles.meowlen.challenge_started",
                 target.getName()), true);
-        return true;
     }
 
     public static boolean startMaolunSelection(ServerPlayer caster, ServerPlayer first, ServerPlayer second) {
-        if (first == second || !canStartMaolunChallenge(caster, first)
-                    || !canStartMaolunChallenge(caster, second)) {
-            return false;
-        }
-        return startMaolunChallenge(caster, first) && startMaolunChallenge(caster, second);
+        // 选人菜单没有注册按键技能，直接调用与按键技能相同的前后事件。
+        boolean started = VtuberSkillTargets.startPair(first, second,
+                target -> canStartMaolunChallenge(caster, target),
+                () -> OnRoleSkillUse.BEFORE.invoker().onUse(caster, ModRoles.MAOLUN),
+                target -> startMaolunChallenge(caster, target));
+        if (started) OnRoleSkillUse.AFTER.invoker().onUse(caster, ModRoles.MAOLUN);
+        return started;
     }
 
     private static boolean canStartMaolunChallenge(ServerPlayer caster, ServerPlayer target) {
@@ -97,7 +97,8 @@ public class MaolunRole extends VtuberSoloWinnerRole {
                 && SREGameWorldComponent.KEY.get(caster.level()).isRole(caster, ModRoles.MAOLUN)
                 && caster != target
                 && GameUtils.isPlayerAliveAndSurvival(target)
-                && !MAOLUN_CHALLENGES.containsKey(target.getUUID());
+                && !MAOLUN_CHALLENGES.containsKey(target.getUUID())
+                && TargetingEvents.ALLOW_SKILL_TARGET.invoker().allow(caster, target);
     }
 
     public static boolean isChallengeActive(ServerPlayer target) {
@@ -244,13 +245,7 @@ public class MaolunRole extends VtuberSoloWinnerRole {
                     "message.sre.skill.cooldown", remainingSeconds), true);
             return;
         }
-        if (first == null || second == null || first == second || first == caster || second == caster
-                || first.level() != caster.level() || second.level() != caster.level()
-                || !GameUtils.isPlayerAliveAndSurvival(first) || !GameUtils.isPlayerAliveAndSurvival(second)) {
-            return;
-        }
         if (MaolunRole.startMaolunSelection(caster, first, second)) {
-
             RoleData.getNullable(VtuberRoleData.class, caster).setMenuCooldownUntil(now + 20L * 70L);
         }
     }

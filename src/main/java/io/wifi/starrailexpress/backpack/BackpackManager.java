@@ -21,7 +21,6 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import io.wifi.starrailexpress.SRE;
 import io.wifi.starrailexpress.SREConfig;
 import io.wifi.starrailexpress.api.GameMode;
 import io.wifi.starrailexpress.api.SREGameModes;
@@ -76,6 +75,8 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * 场外背包数据管理器（MySQL 分区 {@code data_key="backpack"}）。
@@ -83,6 +84,7 @@ import java.util.concurrent.atomic.AtomicLong;
  * 是阵营卡牌迁移后的唯一来源；{@code ProgressionDataManager.addFactionCard/activateFactionCard} 委托至此。
  */
 public final class BackpackManager {
+    private static final Logger LOGGER = LoggerFactory.getLogger(BackpackManager.class);
     public static final String PART = "backpack";
     public static final UUID CUSTOM_CARD_CATALOG_UUID = UUID.fromString("00000000-0000-0000-0000-000000000001");
     public static final String CUSTOM_CARD_CATALOG_KEY = "custom_card_role_pool_catalog";
@@ -91,7 +93,8 @@ public final class BackpackManager {
         @Override
         public boolean shouldSkipField(FieldAttributes field) {
             return field.getDeclaringClass() == BackpackState.class && switch (field.getName()) {
-                case "skinPurchasePrices", "appliedQueuedVtuberRewards", "lastVtuberCoinRoundId" -> true;
+                case "skinPurchasePrices", "appliedQueuedVtuberRewards", "lastVtuberCoinRoundId",
+                        "migrationGrant", "cardReserve", "coinSet", "cardSets", "rewardHistory", "pendingReservationId" -> true;
                 default -> false;
             };
         }
@@ -111,6 +114,7 @@ public final class BackpackManager {
     private static volatile long nextCatalogSyncAt = 0L;
     private static volatile String lastPublishedCatalogFingerprint = "";
     private static final Map<UUID, Entry> ENTRIES = new ConcurrentHashMap<>();
+    private static final java.util.LinkedHashSet<Entry> INITIAL_READS = new java.util.LinkedHashSet<>();
     private static final Map<ResourceLocation, Map<UUID, CardSettlement.Reservation>> ROUND_RESERVATIONS = new HashMap<>();
     private static final Map<UUID, SRERole> ROLE_CHOICE_RESERVATIONS = new HashMap<>();
 
@@ -132,6 +136,7 @@ public final class BackpackManager {
         ServerLifecycleEvents.SERVER_STOPPING.register(BackpackManager::flushPending);
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
             ENTRIES.clear();
+            INITIAL_READS.clear();
             pendingRestored = false;
             nextSyncAt = 0;
             nextDailyPoolSyncAt = 0;
@@ -148,38 +153,51 @@ public final class BackpackManager {
 
     private static void settleAssignedCards(net.minecraft.server.level.ServerLevel world) {
         var game = SREGameWorldComponent.KEY.get(world);
+        MinecraftServer server = world.getServer();
+        var pending = PendingCardSettlements.get(server);
         var reservations = ROUND_RESERVATIONS.remove(world.dimension().location());
         if (reservations == null) return;
         for (var request : reservations.entrySet()) {
             UUID id = request.getKey();
-            Entry entry = ENTRIES.get(id);
             clearCardRequest(id);
-            if (entry == null || !entry.loaded) continue;
-            try {
-                ServerPlayer player = world.getServer().getPlayerList().getPlayer(id);
-                SRERole actualRole = player != null && player.serverLevel() == world ? game.getRole(player) : null;
-                var result = request.getValue().settleIfCurrent(entry.state,
-                        actualRole == null || (!request.getValue().customRole().isBlank()
-                                && (!isSelectableForCustomCard(actualRole)
-                                    || !FactionCardForcing.hasLegalRoleRelations(actualRole, game.getRoles().values())))
-                                ? null : actualRole.identifier().toString(),
-                        actualRole == null ? -1 : PlayerRoleWeightManager.getRoleType(actualRole));
-                if (result == CardSettlement.Result.NONE) continue;
-                markDirty(player, entry);
-                if (player == null) continue;
-                sendPendingCard(player);
-                String targetId = request.getValue().customRole();
-                Component message = result == CardSettlement.Result.FACTION_REFUNDED && !targetId.isBlank()
-                        ? customRefundMessage(targetId) : Component.translatable(switch (result) {
-                    case SUCCESS -> "message.sre.backpack.assignment_success";
-                    case FACTION_REFUNDED -> "message.sre.backpack.faction_mismatch_refund";
-                    default -> "message.sre.backpack.role_mismatch_refund";
-                });
-                player.sendSystemMessage(message);
-                player.displayClientMessage(message, true);
-            } finally {
-                releaseIfIdle(entry);
-            }
+            ServerPlayer player = server.getPlayerList().getPlayer(id);
+            SRERole role = player != null && player.serverLevel() == world ? game.getRole(player) : null;
+            boolean valid = role != null && (request.getValue().customRole().isBlank()
+                    || (isSelectableForCustomCard(role)
+                    && FactionCardForcing.hasLegalRoleRelations(role, game.getRoles().values())));
+            pending.add(id, request.getValue(), valid ? role.identifier().toString() : null,
+                    valid ? PlayerRoleWeightManager.getRoleType(role) : -1);
+            settlePlayer(server, pending, id);
+        }
+    }
+
+    private static void settlePlayer(MinecraftServer server, PendingCardSettlements pending, UUID id) {
+        Entry entry = getEntry(id);
+        try {
+            bind(server, entry);
+            var reservation = pending.reservation(id);
+            if (reservation == null || !entry.loaded) return;
+            var result = pending.settle(id, entry.state, () -> markDirty(null, entry));
+            if (result == CardSettlement.Result.NONE) return;
+            // 通知失败不能重扣卡，也不能中断其他玩家的结算。
+            ServerPlayer player = server.getPlayerList().getPlayer(id);
+            if (player == null) return;
+            send(player, entry);
+            sendPendingCard(player);
+            String targetId = reservation.customRole();
+            Component message = result == CardSettlement.Result.FACTION_REFUNDED && !targetId.isBlank()
+                    ? customRefundMessage(targetId) : Component.translatable(switch (result) {
+                case SUCCESS -> "message.sre.backpack.assignment_success";
+                case FACTION_REFUNDED -> "message.sre.backpack.faction_mismatch_refund";
+                default -> "message.sre.backpack.role_mismatch_refund";
+            });
+            player.sendSystemMessage(message);
+            player.displayClientMessage(message, true);
+        } catch (RuntimeException failure) {
+            LOGGER.error("无法完成玩家 {} 的卡片结算或通知", id, failure);
+        } finally {
+            entry.awaitingSettlement = pending.reservation(id) != null;
+            releaseIfIdle(entry);
         }
     }
 
@@ -218,6 +236,7 @@ public final class BackpackManager {
     public enum ChoiceResult {
         SUCCESS("message.sre.backpack.choice.success"),
         NOT_LOADED("message.sre.backpack.choice.not_loaded"),
+        NOT_SAVED("message.sre.backpack.choice.not_saved"),
         GAME_RUNNING("message.sre.backpack.choice.game_running"),
         NO_CARD("message.sre.backpack.choice.no_card"),
         INVALID_ROLE("message.sre.backpack.choice.invalid_role"),
@@ -260,30 +279,27 @@ public final class BackpackManager {
     }
 
     public static boolean addRoleChoiceCards(ServerPlayer player, int amount) {
-        if (!isLoaded(player.getUUID())) {
-            return false;
-        }
+        return adjustCardCount(player, FactionCardType.NONE, amount);
+    }
+
+    public static boolean adjustCardCount(ServerPlayer player, FactionCardType type, int amount) {
+        if (!isLoaded(player.getUUID())) return false;
         Entry entry = getEntry(player.getUUID());
-        long next = (long) entry.state.roleChoiceCards + amount;
-        if (next < 0L || next > Integer.MAX_VALUE) {
-            return false;
-        }
-        entry.state.roleChoiceCards = (int) next;
+        if (!entry.state.adjustCardCount(type, amount)) return false;
         markDirty(player, entry);
         return true;
     }
 
     public static void setCardCount(ServerPlayer player, FactionCardType type, int amount) {
-        if (amount < 0 || !isLoaded(player.getUUID())) return;
+        trySetCardCount(player, type, amount);
+    }
+
+    public static boolean trySetCardCount(ServerPlayer player, FactionCardType type, int amount) {
+        if (!isLoaded(player.getUUID())) return false;
         Entry entry = getEntry(player.getUUID());
-        if (type == FactionCardType.NONE) {
-            entry.state.roleChoiceCardDebt = 0;
-            entry.state.roleChoiceCards = amount;
-        } else {
-            entry.state.factionCardDebts.remove(type);
-            entry.state.cards.put(type, amount);
-        }
+        if (!entry.state.setCardCount(type, amount)) return false;
         markDirty(player, entry);
+        return true;
     }
 
     public static BackpackState.CardPurchase previewRoleChoiceCard(ServerPlayer player) {
@@ -298,12 +314,12 @@ public final class BackpackManager {
         if (!isLoaded(player.getUUID())) return false;
         Entry entry = getEntry(player.getUUID());
         if (!entry.state.buyRoleChoiceCard(price)) return false;
-        markDirty(player, entry);
+        markDirty(null, entry);
         return true;
     }
 
     public static boolean awardVtuberCoins(ServerPlayer player, UUID roundId, int amount) {
-        return awardVtuberCoinsInternal(player, roundId, amount, null, false) >= 0;
+        return awardRoundReward(player, roundId, amount, null, false, 0) >= 0;
     }
 
     /** 保留旧接口的整型返回值，实际入账和通知以完整金额为准。 */
@@ -321,14 +337,14 @@ public final class BackpackManager {
     }
 
     public static long awardRoundReward(ServerPlayer player, UUID roundId, int baseAmount, boolean winner, boolean queued) {
-        return awardVtuberCoinsInternal(player, roundId, baseAmount, winner, queued);
+        return awardRoundReward(player, roundId, baseAmount, winner, queued, 0);
     }
 
-    private static long awardVtuberCoinsInternal(ServerPlayer player, UUID roundId, int baseAmount,
-            Boolean winner, boolean queued) {
+    public static long awardRoundReward(ServerPlayer player, UUID roundId, int baseAmount,
+            Boolean winner, boolean queued, long endedAt) {
         if (!isLoaded(player.getUUID())) return -1;
         Entry entry = getEntry(player.getUUID());
-        long amount = entry.state.applyRoundReward(roundId, baseAmount, winner, queued);
+        long amount = entry.state.applyRoundReward(roundId, baseAmount, winner, queued, endedAt);
         if (amount >= 0) markDirty(player, entry);
         return amount;
     }
@@ -340,7 +356,7 @@ public final class BackpackManager {
         Entry entry = getEntry(player.getUUID());
         String key = storeSkinKey(skinType, skinId);
         if (!entry.state.buyStoreSkin(key, price)) return false;
-        markDirty(player, entry);
+        markDirty(null, entry);
         return true;
     }
 
@@ -348,7 +364,7 @@ public final class BackpackManager {
         if (!isLoaded(player.getUUID())) return false;
         Entry entry = getEntry(player.getUUID());
         if (!entry.state.buyFactionCard(type, price)) return false;
-        markDirty(player, entry);
+        markDirty(null, entry);
         return true;
     }
 
@@ -362,8 +378,10 @@ public final class BackpackManager {
         }
         Entry entry = getEntry(player.getUUID());
         bind(player.serverLevel().getServer(), entry);
-        int current = entry.state.cards.getOrDefault(type, 0);
-        entry.state.cards.put(type, Math.clamp((long) current + count, 0, Integer.MAX_VALUE));
+        long previous = entry.state.cardBalance(type);
+        if (count < 0 && previous < -(long) count) return;
+        if (count > 0 && previous > Long.MAX_VALUE - count) return;
+        entry.state.setCardBalance(type, previous + count);
         markDirty(player, entry);
     }
 
@@ -371,6 +389,7 @@ public final class BackpackManager {
         SUCCESS,
         INVALID,
         NOT_LOADED,
+        NOT_SAVED,
         GAME_RUNNING,
         NO_CARD,
         ALREADY_ACTIVE,
@@ -398,7 +417,7 @@ public final class BackpackManager {
      */
     public static ActivateResult activateCardForRole(ServerPlayer player, FactionCardType consumed,
             ResourceLocation roleId) {
-        if (!isLoaded(player.getUUID())) return ActivateResult.NOT_LOADED;
+        if (!isLoaded(player.getUUID()) || getEntry(player.getUUID()).awaitingSettlement) return ActivateResult.NOT_LOADED;
         if (SREGameWorldComponent.KEY.get(player.serverLevel()).isRunning()) return ActivateResult.GAME_RUNNING;
         Entry entry = getEntry(player.getUUID());
         int current = consumed == null ? 0 : entry.state.cards.getOrDefault(consumed, 0);
@@ -410,9 +429,9 @@ public final class BackpackManager {
             resendDailyPool(player);
             return ActivateResult.ROLE_NOT_IN_DAILY_POOL;
         }
-        if (entry.state.pendingFactionCard != FactionCardType.NONE
+        if (!entry.state.canActivateCard(consumed)
                 || PlayerRoleWeightManager.ForcePlayerTeam.containsKey(player.getUUID())
-                || FactionCardForcing.hasPending(player.getUUID()) || !entry.state.pendingRoleId.isBlank()) {
+                || FactionCardForcing.hasPending(player.getUUID())) {
             return ActivateResult.ALREADY_ACTIVE;
         }
         if (FactionCardCooldown.isOnCooldown(entry.state, consumed)) {
@@ -422,7 +441,8 @@ public final class BackpackManager {
                 PlayerRoleWeightManager.getRoleType(role), System.currentTimeMillis())) {
             return ActivateResult.INVALID;
         }
-        markDirty(player, entry);
+        if (!persistSelection(player.getUUID(), false, () -> markDirty(null, entry))) return ActivateResult.NOT_SAVED;
+        send(player, entry);
         sendPendingCard(player);
         Component message = Component.translatable("message.sre.progression.custom_card_role_activated",
                 role.getName());
@@ -549,14 +569,14 @@ public final class BackpackManager {
                 || (consumed != FactionCardType.CUSTOM && consumed != target)) {
             return ActivateResult.NEEDS_TARGET;
         }
-        if (!isLoaded(player.getUUID())) return ActivateResult.NOT_LOADED;
+        if (!isLoaded(player.getUUID()) || getEntry(player.getUUID()).awaitingSettlement) return ActivateResult.NOT_LOADED;
         if (SREGameWorldComponent.KEY.get(player.serverLevel()).isRunning()) return ActivateResult.GAME_RUNNING;
         Entry entry = getEntry(player.getUUID());
         int current = entry.state.cards.getOrDefault(consumed, 0);
         if (current < 1) {
             return ActivateResult.NO_CARD;
         }
-        if (entry.state.pendingFactionCard != FactionCardType.NONE
+        if (!entry.state.canActivateCard(consumed)
                 || FactionCardForcing.hasPending(player.getUUID())
                 || PlayerRoleWeightManager.ForcePlayerTeam.containsKey(player.getUUID())) {
             return ActivateResult.ALREADY_ACTIVE;
@@ -564,16 +584,14 @@ public final class BackpackManager {
         if (FactionCardCooldown.isOnCooldown(entry.state, consumed)) {
             return ActivateResult.ON_COOLDOWN;
         }
-        if (!entry.state.pendingRoleId.isBlank()) {
-            entry.state.pendingRoleId = "";
-            entry.state.roleChoiceCards = (int) Math.min(Integer.MAX_VALUE, (long) entry.state.roleChoiceCards + 1L);
+        try {
+            if (!FactionCardForcing.activate(player.getUUID(), entry.state, consumed, target.getTypeRoleId(),
+                    System.currentTimeMillis(), () -> markDirty(null, entry))) return ActivateResult.INVALID;
+        } catch (UncheckedIOException failure) {
+            LOGGER.error("阵营卡预留写入失败 {}", player.getUUID(), failure);
+            return ActivateResult.NOT_SAVED;
         }
-        int roleType = target.getTypeRoleId();
-        entry.state.reserveFactionCard(consumed, roleType, System.currentTimeMillis());
-        PlayerRoleWeightManager.ForcePlayerTeam.put(player.getUUID(), new ForceTeamInfo(roleType, ForceTeamType.CARD));
-        PlayerRoleWeightManager.setCardFactionBoost(player.getUUID(), roleType,
-                FactionCardForcing.PICK_BOOST_MULTIPLIER);
-        markDirty(player, entry);
+        send(player, entry);
         sendPendingCard(player);
         Component message = consumed == FactionCardType.CUSTOM
                 ? Component.translatable("message.sre.progression.custom_card_activated",
@@ -604,13 +622,9 @@ public final class BackpackManager {
                 && type == FactionCardType.fromRoleType(entry.state.pendingFactionCardRoleType())) {
             type = FactionCardType.CUSTOM;
         }
-        if (!entry.state.refundFactionCard(type)) {
-            return false;
-        }
-        markDirty(player, entry);
+        if (type == null || type == FactionCardType.NONE || entry.state.pendingFactionCard != type) return false;
         clearCardRequest(id);
-        if (player != null) sendPendingCard(player);
-        return true;
+        return persistRefund(player, entry);
     }
 
     private static void clearCardRequest(UUID id) {
@@ -621,8 +635,20 @@ public final class BackpackManager {
         FactionCardForcing.unregister(id);
     }
 
+    /** 写入失败时保留旧的派角要求，成功后先撤销旧要求再通知客户端。 */
+    static boolean persistSelection(UUID id, boolean clearRequest, Runnable persist) {
+        try {
+            persist.run();
+        } catch (UncheckedIOException failure) {
+            LOGGER.error("背包预留写入失败 {}", id, failure);
+            return false;
+        }
+        if (clearRequest) clearCardRequest(id);
+        return true;
+    }
+
     public static ChoiceResult selectRole(ServerPlayer player, String rawRoleId) {
-        if (!isLoaded(player.getUUID())) {
+        if (!isLoaded(player.getUUID()) || getEntry(player.getUUID()).awaitingSettlement) {
             return ChoiceResult.NOT_LOADED;
         }
         if (SREGameWorldComponent.KEY.get(player.serverLevel()).isRunning()) {
@@ -640,41 +666,27 @@ public final class BackpackManager {
                         && entry.state.pendingFactionCard == FactionCardType.NONE)) {
             return ChoiceResult.ALREADY_FORCED;
         }
-        if (entry.state.pendingRoleId.isBlank()) {
-            if (entry.state.roleChoiceCards < 1) {
-                return ChoiceResult.NO_CARD;
-            }
-            entry.state.roleChoiceCards--;
-        }
-        boolean replaced = entry.state.refundFactionCard(entry.state.pendingFactionCard);
-        entry.state.pendingRoleId = role.identifier().toString();
-        markDirty(player, entry);
-        if (replaced) {
-            clearCardRequest(player.getUUID());
-            sendPendingCard(player);
-        }
+        boolean replaced = entry.state.pendingFactionCard != FactionCardType.NONE;
+        if (!entry.state.reserveRoleChoice(role.identifier().toString())) return ChoiceResult.NO_CARD;
+        if (!persistSelection(player.getUUID(), replaced, () -> markDirty(null, entry))) return ChoiceResult.NOT_SAVED;
+        send(player, entry);
+        if (replaced) sendPendingCard(player);
         return ChoiceResult.SUCCESS;
     }
 
     public static ChoiceResult cancelSelection(ServerPlayer player) {
-        if (!isLoaded(player.getUUID())) {
+        if (!isLoaded(player.getUUID()) || getEntry(player.getUUID()).awaitingSettlement) {
             return ChoiceResult.NOT_LOADED;
         }
         if (SREGameWorldComponent.KEY.get(player.serverLevel()).isRunning()) {
             return ChoiceResult.GAME_RUNNING;
         }
         Entry entry = getEntry(player.getUUID());
-        boolean changed = entry.state.refundFactionCard(entry.state.pendingFactionCard);
-        if (!entry.state.pendingRoleId.isBlank()) {
-            entry.state.pendingRoleId = "";
-            entry.state.roleChoiceCards = (int) Math.min(Integer.MAX_VALUE, (long) entry.state.roleChoiceCards + 1L);
-            changed = true;
-        }
-        if (!changed) {
+        if (CardSettlement.settle(entry.state, null, -1) == CardSettlement.Result.NONE) {
             return ChoiceResult.NO_SELECTION;
         }
-        markDirty(player, entry);
-        clearCardRequest(player.getUUID());
+        if (!persistSelection(player.getUUID(), true, () -> markDirty(null, entry))) return ChoiceResult.NOT_SAVED;
+        send(player, entry);
         sendPendingCard(player);
         return ChoiceResult.SUCCESS;
     }
@@ -686,7 +698,7 @@ public final class BackpackManager {
         for (ServerPlayer player : players) {
             UUID id = player.getUUID();
             Entry entry = ENTRIES.get(id);
-            if (entry == null || !entry.loaded) continue;
+            if (entry == null || !entry.loaded || entry.awaitingSettlement) continue;
             var reservation = CardSettlement.Reservation.capture(entry.state);
             if (reservation == null) continue;
             reservations.put(id, reservation);
@@ -728,7 +740,7 @@ public final class BackpackManager {
                 : modeId.equals(SREGameModes.VTUBER_MODE_ID) ? "vtuber" : null;
         for (ServerPlayer player : players) {
             Entry entry = ENTRIES.get(player.getUUID());
-            if (entry == null || !entry.loaded || entry.state.pendingFactionCard == FactionCardType.NONE
+            if (entry == null || !entry.loaded || entry.awaitingSettlement || entry.state.pendingFactionCard == FactionCardType.NONE
                     || !entry.state.pendingRoleId.isBlank() || !entry.state.pendingCustomRoleId.isBlank()) {
                 continue;
             }
@@ -766,7 +778,7 @@ public final class BackpackManager {
         Map<Integer, Integer> reservedFactions = new HashMap<>();
         for (ServerPlayer player : players) {
             Entry entry = ENTRIES.get(player.getUUID());
-            if (entry == null || !entry.loaded || entry.state.pendingRoleId.isBlank()) {
+            if (entry == null || !entry.loaded || entry.awaitingSettlement || entry.state.pendingRoleId.isBlank()) {
                 continue;
             }
             if (Harpymodloader.FORCED_MODDED_ROLE.containsKey(player.getUUID())) {
@@ -867,13 +879,9 @@ public final class BackpackManager {
     }
 
     private static boolean isSelectableRole(SRERole role) {
-        if (role == null || role == TMMRoles.DISCOVERY_CIVILIAN || role == TMMRoles.LOOSE_END
-                || role.isOtherModeRole() || role.getOccupiedRoleCount() <= 0
-                || !role.occupationedRoles.isEmpty() || !role.occupationRoles.isEmpty()
-                || SREDisableManager.isRoleDisabled(role) || !RoleRosterManager.isRoleEnabled(role)) {
-            return false;
-        }
-        return true;
+        return BackpackRoleChoiceResolver.canChooseAlone(role)
+                && role != TMMRoles.DISCOVERY_CIVILIAN && role != TMMRoles.LOOSE_END
+                && !SREDisableManager.isRoleDisabled(role) && RoleRosterManager.isRoleEnabled(role);
     }
 
     private static boolean isRoleAllowedOnMap(SRERole role, String mapName, AreasSettings settings) {
@@ -908,14 +916,28 @@ public final class BackpackManager {
 
     private static void refundPendingRole(ServerPlayer player, Component message) {
         Entry entry = ENTRIES.get(player.getUUID());
-        if (entry == null || !entry.loaded || entry.state.pendingRoleId.isBlank()) {
+        if (entry == null || !entry.loaded || entry.awaitingSettlement || entry.state.pendingRoleId.isBlank()) {
             return;
         }
-        entry.state.pendingRoleId = "";
-        entry.state.roleChoiceCards = (int) Math.min(Integer.MAX_VALUE, (long) entry.state.roleChoiceCards + 1L);
-        markDirty(player, entry);
+        if (!persistRefund(player, entry)) return;
         player.sendSystemMessage(message);
         player.displayClientMessage(message, true);
+    }
+
+    private static boolean persistRefund(ServerPlayer player, Entry entry) {
+        if (entry.awaitingSettlement) return false;
+        var pending = PendingCardSettlements.get(entry.server);
+        var reservation = CardSettlement.Reservation.capture(entry.state);
+        if (reservation == null) return false;
+        pending.add(entry.id, reservation, null, -1);
+        var result = pending.settle(entry.id, entry.state, () -> markDirty(null, entry));
+        entry.awaitingSettlement = pending.reservation(entry.id) != null;
+        if (result == CardSettlement.Result.NONE) return false;
+        if (player != null) {
+            send(player, entry);
+            sendPendingCard(player);
+        }
+        return true;
     }
 
     // ====================== 待生效卡（客户端镜像） ======================
@@ -954,9 +976,14 @@ public final class BackpackManager {
         sendPendingCard(player);
     }
 
+    /** 订单回执登记后再同步背包，避免网络异常导致同一订单再次扣款。 */
+    public static void resendBackpack(ServerPlayer player) {
+        send(player, getEntry(player.getUUID()));
+    }
+
     /** 命令开屏前可调用以保证客户端数据新鲜。 */
     public static void resend(ServerPlayer player) {
-        send(player, getEntry(player.getUUID()));
+        resendBackpack(player);
         resendDailyPool(player);
     }
 
@@ -1003,19 +1030,19 @@ public final class BackpackManager {
         ProgressionState pg = ProgressionDataManager.get(player);
         entry.lastMigrationAttemptAt = System.currentTimeMillis();
 
-        if (bp.migrated && pg.factionCards.entrySet().stream()
-                .noneMatch(card -> card.getKey() != FactionCardType.NONE && card.getValue() > 0)) {
-            return;
-        }
-        if (!BackpackCardMigration.migrate(bp, pg.factionCards, () -> {
-            markDirty(player, entry);
-            return !SREConfig.instance().mysqlPlayerSyncEnabled || flushBlocking(uuid);
-        })) {
+        try {
+            if (!BackpackCardMigration.migrate(bp, pg.factionCards, () -> {
+                markDirty(null, entry);
+                return !SREConfig.instance().mysqlPlayerSyncEnabled || flushBlocking(uuid);
+            })) return;
+        } catch (UncheckedIOException failure) {
+            LOGGER.error("玩家 {} 的旧卡迁移写入失败，保留通行证数据等待重试", uuid, failure);
             return;
         }
         ProgressionDataManager.markFactionCardsCleared(player);
         ProgressionDataManager.flushBlocking(uuid);
-        SRE.LOGGER.info("Migrated faction cards from progression to backpack for {}", uuid);
+        send(player, entry);
+        LOGGER.info("Migrated faction cards from progression to backpack for {}", uuid);
     }
 
     // ====================== 生命周期 ======================
@@ -1028,6 +1055,7 @@ public final class BackpackManager {
         sendPendingCard(player);
         if (SREConfig.instance().mysqlPlayerSyncEnabled) {
             if (!entry.loadInFlight && entry.write == null) entry.expectedRevisions = null;
+            if (!entry.loaded && !entry.blocked && !entry.loadInFlight) INITIAL_READS.add(entry);
         } else {
             migrateIfNeeded(player);
         }
@@ -1038,6 +1066,7 @@ public final class BackpackManager {
         if (entry.server == server && (!configured || entry.replicaMode)) return;
         BackpackSavedData storage = BackpackSavedData.get(server);
         entry.server = server;
+        entry.awaitingSettlement = PendingCardSettlements.get(server).reservation(entry.id) != null;
         entry.replicaMode = configured || storage.replicaMetadata(entry.id) != null;
         if (entry.replicaMode || storage.isUnreadable(entry.id)) {
             entry.restore(storage, entry.id);
@@ -1048,7 +1077,7 @@ public final class BackpackManager {
             } catch (RuntimeException failure) {
                 entry.blocked = true;
                 entry.loaded = false;
-                SRE.LOGGER.error("Cannot read local backpack for {}; preserving saved data", entry.id, failure);
+                LOGGER.error("Cannot read local backpack for {}; preserving saved data", entry.id, failure);
                 return;
             }
             entry.updatedAt = entry.state.version;
@@ -1069,7 +1098,7 @@ public final class BackpackManager {
         try {
             ackKey = storage.acknowledgementKey();
         } catch (UncheckedIOException failure) {
-            SRE.LOGGER.error("Could not open the local backpack journal for {}", entry.id, failure);
+            LOGGER.error("Could not open the local backpack journal for {}", entry.id, failure);
             return;
         }
         entry.loadInFlight = true;
@@ -1079,7 +1108,7 @@ public final class BackpackManager {
                     entry.loadInFlight = false;
                     if (failure != null) {
                         if (!MysqlPlayerDataStore.isConnectionFailure(failure)) {
-                            SRE.LOGGER.warn("Failed to read backpack for {}", entry.id, failure);
+                            LOGGER.warn("Failed to read backpack for {}", entry.id, failure);
                         }
                     } else {
                         boolean wasLoaded = entry.loaded;
@@ -1088,8 +1117,12 @@ public final class BackpackManager {
                             entry.receive(storage, entry.id, records);
                         } catch (RuntimeException e) {
                             entry.expectedRevisions = null;
-                            SRE.LOGGER.error("Could not reconcile the cached backpack for {}", entry.id, e);
+                            LOGGER.error("Could not reconcile the cached backpack for {}", entry.id, e);
                             return;
+                        }
+                        if (!java.util.Objects.equals(CardSettlement.Reservation.capture(previous),
+                                CardSettlement.Reservation.capture(entry.state))) {
+                            clearCardRequest(entry.id);
                         }
                         ServerPlayer player = server.getPlayerList().getPlayer(entry.id);
                         if (entry.online && player != null) {
@@ -1110,15 +1143,22 @@ public final class BackpackManager {
         Entry entry = ENTRIES.get(player.getUUID());
         if (entry != null) {
             entry.online = false;
+            INITIAL_READS.remove(entry);
             releaseIfIdle(entry);
         }
     }
 
     private static void releaseIfIdle(Entry entry) {
-        if (!entry.online && !entry.dirty && !entry.loadInFlight && entry.write == null
+        if (!entry.online && !entry.dirty && !entry.awaitingSettlement && !entry.loadInFlight && entry.write == null
                 && ROUND_RESERVATIONS.values().stream().noneMatch(round -> round.containsKey(entry.id))) {
             ENTRIES.remove(entry.id, entry);
         }
+    }
+
+    /** 与 MySQL 的两个工作线程对齐。初次读取优先，断线或读取失败仍走原来的退避。 */
+    static <T> void dispatchInitialReads(java.util.LinkedHashSet<T> waiting, int inFlight,
+            java.util.function.Consumer<T> start) {
+        for (int i = inFlight; i < 2 && !waiting.isEmpty(); i++) start.accept(waiting.removeFirst());
     }
 
     private static void tick(MinecraftServer server) {
@@ -1134,8 +1174,21 @@ public final class BackpackManager {
                 server.getPlayerList().getPlayers().forEach(BackpackManager::resendDailyPool);
             }
         }
+        if (!INITIAL_READS.isEmpty() && canSyncNow()) {
+            int busy = (int) ENTRIES.values().stream().filter(e -> e.server == server && e.loadInFlight).count();
+            dispatchInitialReads(INITIAL_READS, busy, entry -> {
+                if (entry.online && entry.server == server && !entry.loaded && !entry.blocked
+                        && !entry.loadInFlight && entry.write == null && now - entry.lastReadAt >= FLUSH_INTERVAL_MS) {
+                    readRemote(entry);
+                }
+            });
+        }
         if (now < nextSyncAt) return;
         nextSyncAt = now + 1_000L;
+        var pending = PendingCardSettlements.get(server);
+        if (pending.due(now)) {
+            for (UUID id : pending.players()) settlePlayer(server, pending, id);
+        }
         if (!SREConfig.instance().mysqlPlayerSyncEnabled) {
             pendingRestored = false;
             for (ServerPlayer player : server.getPlayerList().getPlayers()) {
@@ -1153,7 +1206,7 @@ public final class BackpackManager {
         if (!canSyncNow()) return;
         if (now >= nextCatalogSyncAt) publishCustomCardCatalogIfChanged(false);
 
-        // One read at a time; the oldest due entry wins, including disconnected players.
+        // 后台刷新仍按最久未读取的顺序执行，包括已经断开的脏数据。
         Entry candidate = null;
         boolean reading = false;
         for (Entry entry : ENTRIES.values()) {
@@ -1166,7 +1219,7 @@ public final class BackpackManager {
                 if (now - entry.lastFlushAt >= FLUSH_INTERVAL_MS) startWrite(entry);
                 continue;
             }
-            if (!entry.online && !entry.dirty) continue;
+            if (!entry.online && !entry.dirty && !entry.awaitingSettlement) continue;
             if (entry.online) {
                 ServerPlayer player = server.getPlayerList().getPlayer(entry.id);
                 if (player != null) migrateWhenDue(player, entry, now);
@@ -1206,7 +1259,7 @@ public final class BackpackManager {
         MysqlPlayerDataStore.saveBatchAsync(CUSTOM_CARD_CATALOG_UUID, Map.of(CUSTOM_CARD_CATALOG_KEY, json), now)
                 .whenComplete((success, throwable) -> {
                     if (throwable != null) {
-                        SRE.LOGGER.warn("Failed to publish custom card role catalog", throwable);
+                        LOGGER.warn("Failed to publish custom card role catalog", throwable);
                     } else if (Boolean.TRUE.equals(success)) {
                         lastPublishedCatalogFingerprint = fingerprint;
                     }
@@ -1229,7 +1282,7 @@ public final class BackpackManager {
                     entry.server.execute(() -> finishWrite(entry, write, success, failure)));
             return write;
         } catch (UncheckedIOException e) {
-            SRE.LOGGER.error("Could not persist the pending backpack write for {}", entry.id, e);
+            LOGGER.error("Could not persist the pending backpack write for {}", entry.id, e);
             return null;
         }
     }
@@ -1242,13 +1295,13 @@ public final class BackpackManager {
                 entry.written(BackpackSavedData.get(entry.server), entry.id);
             } catch (UncheckedIOException e) {
                 entry.expectedRevisions = null;
-                SRE.LOGGER.error("Could not checkpoint the backpack acknowledgement for {}", entry.id, e);
+                LOGGER.error("Could not checkpoint the backpack acknowledgement for {}", entry.id, e);
             }
         } else {
             // A lost COMMIT response may mean the database already applied this token.
             entry.expectedRevisions = null;
             if (failure != null && !MysqlPlayerDataStore.isConnectionFailure(failure)) {
-                SRE.LOGGER.warn("Failed to sync backpack for {}", entry.id, failure);
+                LOGGER.warn("Failed to sync backpack for {}", entry.id, failure);
             }
         }
         releaseIfIdle(entry);
@@ -1274,22 +1327,35 @@ public final class BackpackManager {
             entry.changed(storage, entry.id);
         } else {
             entry.updatedAt = Math.max(System.currentTimeMillis(), entry.updatedAt + 1L);
+            entry.state.rewardHistory.compact();
             storage.put(entry.id, toJson(entry.state, entry.updatedAt));
         }
         if (player != null) send(player, entry);
     }
 
     private static void send(ServerPlayer player, Entry entry) {
-        String snapshot = snapshotIfLoaded(entry.state, entry.updatedAt, entry.loaded);
+        var config = SREConfig.instance();
+        long window = FactionCardCooldown.durationMs(config.enableFactionCardTypeCooldown,
+                config.factionCardTypeCooldownMinutes);
+        String snapshot = snapshotIfLoaded(entry.state, entry.updatedAt, entry.loaded, System.currentTimeMillis(), window);
         if (snapshot != null) {
             ServerPlayNetworking.send(player, new PlayerDataPartSyncPayload(player.getUUID(), PART, snapshot, entry.updatedAt));
         }
     }
 
     static String snapshotIfLoaded(BackpackState state, long updatedAt, boolean loaded) {
+        return snapshotIfLoaded(state, updatedAt, loaded, 0L, 0L);
+    }
+
+    static String snapshotIfLoaded(BackpackState state, long updatedAt, boolean loaded, long serverTime, long window) {
         if (!loaded) return null;
         state.version = updatedAt;
-        return CLIENT_GSON.toJson(state.normalized());
+        var json = CLIENT_GSON.toJsonTree(state.normalized()).getAsJsonObject();
+        if (serverTime > 0) {
+            json.addProperty("cooldownServerTime", serverTime);
+            json.addProperty("cooldownWindowMs", window);
+        }
+        return CLIENT_GSON.toJson(json);
     }
 
     private static BackpackState fromJson(String json) {
@@ -1308,6 +1374,7 @@ public final class BackpackManager {
         MinecraftServer server;
         boolean replicaMode;
         boolean online;
+        boolean awaitingSettlement;
         boolean loadInFlight;
         CompletableFuture<Boolean> write;
         long lastFlushAt;

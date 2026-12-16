@@ -283,4 +283,87 @@ class BackpackCacheEntryTest {
         state.cards.put(KILLER, cards);
         return state;
     }
+
+    @Test
+    void twoLongOfflineHistoriesKeepTheOriginalWinOrderAfterJournalRestartAndLostReply() {
+        var base = backpack(20, 0);
+        base.vtuberWinStreak = 2;
+        var expected = backpack(20, 0);
+        expected.vtuberWinStreak = 2;
+        var store = open(new CompoundTag());
+        var local = restore(store);
+        local.receive(store, player, Map.of(BACKPACK, record(base, 1)));
+        var remote = backpack(20, 0);
+        remote.vtuberWinStreak = 2;
+        for (int i = 1; i <= 640; ++i) {
+            var round = new UUID(0L, i);
+            boolean won = i % 7 < 4;
+            int coins = i % 13 + 1;
+            expected.applyRoundReward(round, coins, won, false, 1000 + i);
+            var branch = i % 2 == 0 ? local.state : remote;
+            branch.applyRoundReward(round, coins, won, false, 1000 + i);
+        }
+        local.changed(store, player);
+        remote.rewardHistory.compact();
+        store = open(new CompoundTag());
+        local = restore(store);
+        local.receive(store, player, Map.of(BACKPACK, record(remote, 2)));
+        assertEquals(expected.coinBalance(), local.state.coinBalance());
+        assertEquals(expected.vtuberWinStreak, local.state.vtuberWinStreak);
+        assertEquals(expected.vtuberLossStreak, local.state.vtuberLossStreak);
+        var write = local.prepareWrite(store, player);
+        String ack = store.acknowledgementKey();
+        store = open(new CompoundTag());
+        local = restore(store);
+        local.receive(store, player, Map.of(BACKPACK, new SyncRecord(write.get(BACKPACK), 300L, 3, "server"),
+                ack, new SyncRecord(write.get(ack), 300L, 1, "server")));
+        assertFalse(local.dirty);
+        assertEquals(-1, local.state.applyRoundReward(new UUID(0L, 2L), 3, true, true, 1002));
+        assertEquals(expected.coinBalance(), local.state.coinBalance());
+    }
+
+    @Test
+    void replacementClearsTheForceOnlyAfterSavingAndBeforeSendingAnyNotification() throws IOException {
+        var store = open(new CompoundTag());
+        var entry = restore(store);
+        var wallet = backpack(15, 1);
+        wallet.roleChoiceCards = 1;
+        entry.receive(store, player, Map.of(BACKPACK, record(wallet, 1)));
+        var forces = org.agmas.harpymodloader.modded_murder.PlayerRoleWeightManager.ForcePlayerTeam;
+        try {
+            assertTrue(FactionCardForcing.activate(player, entry.state, KILLER, 4, 190L,
+                    () -> entry.changed(store, player)));
+            var original = entry.state.pendingReservationId;
+            var file = journal.resolve(player + ".json");
+            var backup = journal.resolve("before-selection");
+            Files.move(file, backup);
+            Files.createDirectory(file);
+            Files.writeString(file.resolve("blocked"), "prevent journal writes");
+
+            assertTrue(entry.state.reserveRoleChoice("mod:chosen"));
+            assertFalse(BackpackManager.persistSelection(player, true, () -> entry.changed(store, player)));
+            assertEquals(original, entry.state.pendingReservationId);
+            assertEquals(KILLER, entry.state.pendingFactionCard);
+            assertEquals(1, entry.state.roleChoiceCards);
+            assertEquals(190L, entry.state.lastUsedAt(KILLER));
+            assertTrue(forces.containsKey(player));
+
+            Files.move(file, journal.resolve("unavailable"));
+            Files.move(backup, file);
+            assertTrue(entry.state.reserveRoleChoice("mod:chosen"));
+            assertTrue(BackpackManager.persistSelection(player, true, () -> {
+                assertTrue(forces.containsKey(player));
+                entry.changed(store, player);
+            }));
+            assertFalse(forces.containsKey(player));
+            var saved = restore(open(new CompoundTag())).state;
+            assertEquals("mod:chosen", saved.pendingRoleId);
+            assertEquals(0, saved.roleChoiceCards);
+            assertEquals(1, saved.cards.get(KILLER));
+            assertEquals(0L, saved.lastUsedAt(KILLER));
+        } finally {
+            forces.remove(player);
+            FactionCardForcing.unregister(player);
+        }
+    }
 }

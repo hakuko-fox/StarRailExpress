@@ -76,6 +76,7 @@ import org.agmas.harpymodloader.modifiers.SREModifier;
 import org.agmas.noellesroles.CustomWinnerClass;
 import org.agmas.noellesroles.role_data.neutral.MercenaryRoleData;
 import org.agmas.noellesroles.role.ModRoles;
+import org.agmas.noellesroles.role.vtuber.LunaRole;
 import io.wifi.starrailexpress.event.GameplayExtensionEvents;
 
 import java.util.*;
@@ -690,7 +691,7 @@ public class SREMurderGameMode extends GameMode {
                 maxDepth, cardRequests, allowFallbackRole);
     }
 
-    private static List<RoleInstance> getAllRoles(int killerCount, int vigilanteCount, int neutralsCount,
+    protected static List<RoleInstance> getAllRoles(int killerCount, int vigilanteCount, int neutralsCount,
             int playerSize, int forcedRoleSize, RoleAssignmentPool killerPool, RoleAssignmentPool neutralsPool,
             RoleAssignmentPool vigilantePool, RoleAssignmentPool civilianPool, boolean haveOccupationRoles,
             ForcedRolePlanner.ForcedSet forced, int maxDepth, Map<Integer, Integer> cardRequests,
@@ -897,12 +898,15 @@ public class SREMurderGameMode extends GameMode {
     private static void reserveCardRoles(List<SRERole> selected, RoleAssignmentPool pool, int limit,
             int requestCount, int roleType) {
         for (int i = 0; i < requestCount && selected.size() < limit; i++) {
+            // 指定 Luna 与普通平民卡可以分别得到 Luna 和 Yoru，不要先用单人职业挤掉配对名额。
+            boolean pairFits = roleType == 1 && limit - selected.size() >= 2;
             SRERole role = pool.selectRole(candidate -> PlayerRoleWeightManager.getRoleType(candidate) == roleType
-                    && candidate.getOccupiedRoleCount() == 1);
-            if (role == null) {
-                break;
-            }
+                    && (LunaRole.yoruCompanion(candidate) == null ? candidate.getOccupiedRoleCount() == 1
+                            : pairFits && pool.isCardRequested(candidate)));
+            if (role == null) break;
             selected.add(role);
+            var companion = LunaRole.yoruCompanion(role);
+            if (companion != null) selected.add(companion);
         }
     }
 

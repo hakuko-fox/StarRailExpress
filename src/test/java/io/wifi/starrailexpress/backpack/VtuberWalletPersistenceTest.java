@@ -200,4 +200,65 @@ class VtuberWalletPersistenceTest {
         assertTrue(state.buyStoreSkin(SKIN, price));
         return GSON.fromJson(GSON.toJson(state), BackpackState.class).normalized();
     }
+
+    @Test
+    void twoDisconnectedWinsRepriceTheThirdWinAndKeepIndependentPurchases() {
+        var base = wallet(20);
+        base.vtuberWinStreak = 1;
+        var replica = new BackpackReplica(base);
+        var local = replica.baseline();
+        var remote = replica.baseline();
+        var a = UUID.randomUUID();
+        var b = UUID.randomUUID();
+        assertEquals(6, local.applyRoundReward(a, 6, true, false));
+        assertEquals(6, remote.applyRoundReward(b, 6, true, true));
+        assertTrue(local.buyStoreSkin(SKIN, 8));
+        assertTrue(remote.adjustCoins(8));
+        var merged = replica.receive(remote, null, GSON.fromJson(GSON.toJson(local), BackpackState.class));
+        assertEquals(3, merged.vtuberWinStreak);
+        assertEquals(34, merged.coinBalance());
+        assertTrue(merged.hasRoundReward(a));
+        assertTrue(merged.hasRoundReward(b));
+        assertEquals(34, replica.receive(remote, null, merged).coinBalance());
+        assertEquals(-1, merged.applyRoundReward(a, 6, true, true));
+    }
+
+    @Test
+    void duplicateOfflineResultIsNotASecondRewardOrASecondWin() {
+        var base = wallet(20);
+        base.vtuberWinStreak = 2;
+        var replica = new BackpackReplica(base);
+        var local = replica.baseline();
+        var remote = replica.baseline();
+        UUID id = UUID.randomUUID();
+        local.applyRoundReward(id, 6, true, true);
+        remote.applyRoundReward(id, 6, true, false);
+        var merged = replica.receive(remote, null, local);
+        assertEquals(28, merged.coinBalance());
+        assertEquals(3, merged.vtuberWinStreak);
+        assertEquals(28, replica.receive(remote, null, merged).coinBalance());
+    }
+
+    @Test
+    void delayedLossBreaksAWinningStreakInRoundOrderInEitherMergeDirection() {
+        var base = wallet(20);
+        base.vtuberWinStreak = 2;
+        var a = new BackpackReplica(base);
+        var b = new BackpackReplica(base);
+        var late = a.baseline();
+        var first = b.baseline();
+        UUID loss = UUID.randomUUID();
+        UUID win = UUID.randomUUID();
+        late.applyRoundReward(win, 6, true, false, 2000);
+        first.applyRoundReward(loss, 2, false, true, 1000);
+        var merged = a.receive(late, null, first);
+        for (var result : java.util.List.of(merged, b.receive(first, null, late))) {
+            assertEquals(28, result.coinBalance());
+            assertEquals(1, result.vtuberWinStreak);
+            assertEquals(0, result.vtuberLossStreak);
+            assertEquals(win.toString(), result.lastVtuberCoinRoundId);
+            assertTrue(result.hasRoundReward(loss));
+        }
+        assertEquals(28, a.receive(late, null, merged).coinBalance());
+    }
 }

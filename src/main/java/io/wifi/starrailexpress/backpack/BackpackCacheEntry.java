@@ -115,7 +115,9 @@ class BackpackCacheEntry {
         BackpackReplica.Attempt attempt = next.beginAttempt(state);
         persist(store, playerId, state, next, true, false, true);
         replica = next;
-        return Map.of(PART, GSON.toJson(attempt.sent()), ackKey, GSON.toJson(attempt.token()));
+        BackpackState outgoing = attempt.sent();
+        outgoing.rewardHistory.compact();
+        return Map.of(PART, GSON.toJson(outgoing), ackKey, GSON.toJson(attempt.token()));
     }
 
     void written(BackpackSavedData store, UUID playerId) {

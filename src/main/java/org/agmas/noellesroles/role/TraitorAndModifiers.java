@@ -22,7 +22,6 @@ import io.wifi.starrailexpress.api.TMMRoles;
 import io.wifi.starrailexpress.api.replay.GameReplayUtils;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import io.wifi.starrailexpress.cca.SREPlayerShopComponent;
-import io.wifi.starrailexpress.compat.TrainVoicePlugin;
 import io.wifi.starrailexpress.event.*;
 import io.wifi.starrailexpress.game.GameConstants;
 import io.wifi.starrailexpress.game.GameUtils;
@@ -42,7 +41,6 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
 import org.agmas.harpymodloader.component.WorldModifierComponent;
 import org.agmas.harpymodloader.events.GameInitializeEvent;
@@ -52,7 +50,6 @@ import org.agmas.harpymodloader.events.ResetPlayerEvent;
 import org.agmas.harpymodloader.modifiers.HMLModifiers;
 import org.agmas.harpymodloader.modifiers.SREModifier;
 import org.agmas.noellesroles.Noellesroles;
-import org.agmas.noellesroles.component.DeathPenaltyComponent;
 import org.agmas.noellesroles.game.moment.MomentManager;
 import org.agmas.noellesroles.init.ModEffects;
 import org.agmas.noellesroles.packet.BroadcastMessageS2CPacket;
@@ -311,17 +308,7 @@ public class TraitorAndModifiers {
 
     // ==================== 运行时数据存储 ====================
 
-    // 回光返照 - 被触发的玩家集合
-    public static final Set<UUID> LAST_GASP_TRIGGERED = ConcurrentHashMap.newKeySet();
-
-    // 回光返照 - 触发时的游戏时间（用于3秒游戏时间计时器）
-    public static final Map<UUID, Long> LAST_GASP_TRIGGER_GAME_TIME = new ConcurrentHashMap<>();
-
-    // 回光返照 - 保存击杀者UUID
-    public static final Map<UUID, UUID> LAST_GASP_KILLER = new ConcurrentHashMap<>();
-
-    // 回光返照 - 保存死亡原因
-    public static final Map<UUID, ResourceLocation> LAST_GASP_DEATH_REASON = new ConcurrentHashMap<>();
+    static final LastGasp DELAYED_DEATHS = new LastGasp();
 
     // 起义军 - 被触发的玩家集合（每游戏一次）
     public static final Set<UUID> REBEL_TRIGGERED = ConcurrentHashMap.newKeySet();
@@ -460,10 +447,7 @@ public class TraitorAndModifiers {
 
         // 重置玩家事件
         ResetPlayerEvent.EVENT.register(player -> {
-            LAST_GASP_TRIGGERED.remove(player.getUUID());
-            LAST_GASP_TRIGGER_GAME_TIME.remove(player.getUUID());
-            LAST_GASP_KILLER.remove(player.getUUID());
-            LAST_GASP_DEATH_REASON.remove(player.getUUID());
+            DELAYED_DEATHS.cancel(player.getUUID());
             VengefulSpiritManager.removePlayer(player);
             REBEL_TRIGGERED.remove(player.getUUID());
             DESPERATE_FAITH_ACTIVATED.remove(player.getUUID());
@@ -484,73 +468,30 @@ public class TraitorAndModifiers {
                 body.setCorrupted(true);
             }
         });
-        // 回光返照避免重复被杀
-        AllowPlayerDeath.EVENT.register((victim, deathReason) -> {
-            if (LAST_GASP_TRIGGERED.contains(victim.getUUID()))
+        // 回光返照期间忽略新的普通攻击，强制淘汰和对局清理仍然有效。
+        GameplayExtensionEvents.ALLOW_KILL_ENTRY.register((victim, body, killer, reason, forced) ->
+                forced || !DELAYED_DEATHS.active(victim.getUUID()));
+        OnPlayerDeath.EVENT.register((player, reason) -> DELAYED_DEATHS.cancel(player.getUUID()));
+        GameplayExtensionEvents.DEFER_PLAYER_DEATH.register((player, killer, reason, finish) -> {
+            var game = SREGameWorldComponent.KEY.get(player.level());
+            if (!game.isRunning() || !GameUtils.isPlayerAliveAndSurvival(player)
+                    || reason.getPath().equals("death_afk") || reason.equals(GameConstants.DeathReasons.FELL_OUT_OF_TRAIN)
+                    || !WorldModifierComponent.KEY.get(player.level()).isModifier(player, LAST_GASP)
+                    || org.agmas.noellesroles.game.roles.killer.ma_chen_xu.SackGhostItems.isFinalDeath(player)) {
                 return false;
+            }
+            if (!DELAYED_DEATHS.begin(player.getUUID(), player.level().getGameTime(), finish)) return true;
+
+            for (var effect : java.util.List.of(ModEffects.MOVE_BANED, ModEffects.SAFE_TIME, ModEffects.SKILL_BANED,
+                    ModEffects.TURN_BANED, ModEffects.USED_BANED, ModEffects.INVENTORY_BANED, MobEffects.DARKNESS,
+                    ModEffects.INVINCIBLE)) {
+                player.addEffect(new MobEffectInstance(effect, LastGasp.DURATION, 0, false, false, false));
+            }
+            player.displayClientMessage(Component.translatable("modifier.noellesroles.last_gasp.trigger"), true);
+            player.playSound(net.minecraft.sounds.SoundEvents.WITHER_DEATH, 0.8f, 0.5f);
+            player.serverLevel().sendParticles(net.minecraft.core.particles.ParticleTypes.WITCH,
+                    player.getX(), player.getY() + 1.0, player.getZ(), 30, 0.8, 1.0, 0.8, 0.05);
             return true;
-        });
-        // 回光返照避免受到force影响
-        OnPlayerDeathWithKiller.EVENT.register((player, killer, deathReasonId) -> {
-            if (!(player instanceof ServerPlayer sp))
-                return;
-            SREGameWorldComponent gameWorld = SREGameWorldComponent.KEY.get(player.level());
-            if (gameWorld == null || !gameWorld.isRunning())
-                return;
-
-            // 检查死亡原因，排除列车碾压和挂机死亡
-            ResourceLocation trainDeath = GameConstants.DeathReasons.FELL_OUT_OF_TRAIN;
-            if (deathReasonId.getPath().equals("death_afk") || deathReasonId.equals(trainDeath)) {
-                return; // 这些死亡原因不触发回光返照
-            }
-            WorldModifierComponent modifiers = WorldModifierComponent.KEY.get(player.level());
-            if (modifiers.isModifier(player.getUUID(), LAST_GASP) && !LAST_GASP_TRIGGERED.contains(player.getUUID())
-                    && !org.agmas.noellesroles.game.roles.killer.ma_chen_xu.SackGhostItems.isFinalDeath(player)) {
-                LAST_GASP_TRIGGERED.add(player.getUUID());
-                sp.setGameMode(GameType.ADVENTURE);
-                TrainVoicePlugin.resetPlayer(sp.getUUID());
-                DeathPenaltyComponent.KEY.get(sp).init();
-
-                // 记录触发时的游戏时间（用于3秒游戏时间计时器）
-                long gameTime = player.level().getGameTime();
-                LAST_GASP_TRIGGER_GAME_TIME.put(player.getUUID(), gameTime);
-
-                // 保存击杀者和死亡原因
-                if (killer != null) {
-                    LAST_GASP_KILLER.put(player.getUUID(), killer.getUUID());
-                }
-                LAST_GASP_DEATH_REASON.put(player.getUUID(), deathReasonId);
-
-                // 使用模组已有的效果：禁止移动、无敌、禁止技能、禁止转向、禁止物品、禁止背包、黑暗
-                final boolean testFlag = false;
-                sp.addEffect(new MobEffectInstance(ModEffects.MOVE_BANED, 100, 0, false, false, testFlag)); // 禁止移动
-                sp.addEffect(new MobEffectInstance(ModEffects.SAFE_TIME, 3 * 20, 0, false, false, testFlag)); // 安全时间
-                sp.addEffect(new MobEffectInstance(ModEffects.SKILL_BANED, 100, 0, false, false, testFlag)); // 禁止使用技能
-                sp.addEffect(new MobEffectInstance(ModEffects.TURN_BANED, 100, 0, false, false, testFlag)); // 禁止转向
-                sp.addEffect(new MobEffectInstance(ModEffects.USED_BANED, 100, 0, false, false, testFlag)); // 禁止使用物品
-                sp.addEffect(new MobEffectInstance(ModEffects.INVENTORY_BANED, 100, 0, false, false, testFlag)); // 禁止打开背包
-                sp.addEffect(new MobEffectInstance(MobEffects.DARKNESS, 100, 0, false, false, testFlag)); // 黑暗
-                sp.addEffect(new MobEffectInstance(ModEffects.INVINCIBLE, 100, 0, false, false, testFlag)); // 无敌
-
-                // 只发送给玩家自己
-                sp.displayClientMessage(Component.translatable("modifier.noellesroles.last_gasp.trigger"), true);
-
-                // 播放死亡来临的音效
-                sp.playSound(net.minecraft.sounds.SoundEvents.WITHER_DEATH, 0.8f, 0.5f);
-
-                // 播放粒子效果（女巫死亡粒子）
-                if (player.level() instanceof net.minecraft.server.level.ServerLevel serverLevel) {
-                    serverLevel.sendParticles(net.minecraft.core.particles.ParticleTypes.WITCH,
-                            player.getX(), player.getY() + 1.0, player.getZ(),
-                            30, 0.8, 1.0, 0.8, 0.05);
-                }
-
-                var body = GameUtils.findPlayerBodyEntity(sp);
-                if (body != null) {
-                    body.discard();
-                }
-                return;
-            }
         });
 
         // 起义军 - 被同阵营误杀时变为叛徒（只能触发一次）
@@ -738,10 +679,7 @@ public class TraitorAndModifiers {
     private static void registerGameEvents() {
         // 游戏初始化时重置
         GameInitializeEvent.EVENT.register((level, gameWorldComponent, readyPlayerList) -> {
-            LAST_GASP_TRIGGERED.clear();
-            LAST_GASP_TRIGGER_GAME_TIME.clear();
-            LAST_GASP_KILLER.clear();
-            LAST_GASP_DEATH_REASON.clear();
+            DELAYED_DEATHS.clear();
             REBEL_TRIGGERED.clear();
             REBEL_PUNISHING.clear();
             DESPERATE_FAITH_ACTIVATED.clear();
@@ -756,7 +694,7 @@ public class TraitorAndModifiers {
 
         // 游戏结束时重置
         OnGameEnd.EVENT.register((level, gameWorldComponent) -> {
-            LAST_GASP_TRIGGERED.clear();
+            DELAYED_DEATHS.clear();
             DESPERATE_FAITH_ACTIVATED.clear();
             LAST_MANIC_TRIGGER_TIME.clear();
             MANIC_TASK_COMPLETERS.clear();
