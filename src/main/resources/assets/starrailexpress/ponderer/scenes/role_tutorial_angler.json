@@ -418,9 +418,9 @@
           "type": "text",
           "duration": 81,
           "text": {
-            "en_us": "钓竿耗尽或垂钓者死亡后，无脸的你会坐在旧钓点。",
+            "en_us": "When the rod wears out or the Angler dies, a faceless version of you sits at the old fishing spot.",
             "zh_cn": "钓竿耗尽或垂钓者死亡后，无脸的你会坐在旧钓点。",
-            "zh_tw": "钓竿耗尽或垂钓者死亡后，无脸的你会坐在旧钓点。"
+            "zh_tw": "釣竿耗盡或垂釣者死亡後，無臉的你會坐在舊釣點。"
           },
           "point": [
             3.0,
@@ -446,9 +446,9 @@
           "type": "text",
           "duration": 70,
           "text": {
-            "en_us": "其它玩家靠近可捡到不该存在的钓竿。",
+            "en_us": "Other players who approach can pick up a fishing rod that should not exist.",
             "zh_cn": "其它玩家靠近可捡到不该存在的钓竿。",
-            "zh_tw": "其它玩家靠近可捡到不该存在的钓竿。"
+            "zh_tw": "其他玩家靠近可撿到不該存在的釣竿。"
           },
           "point": [
             3.0,

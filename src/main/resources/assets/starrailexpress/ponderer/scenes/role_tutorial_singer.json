@@ -213,7 +213,7 @@
             "after": 0.85,
             "lines": [
               {
-                "en_us": "- Slowness I",
+                "en_us": "- Restore 1% Sanity per second",
                 "zh_cn": "- 每秒恢复 1% 心情值",
                 "zh_tw": "- 每秒恢復 1% 心情值"
               }
@@ -224,7 +224,7 @@
           "type": "text",
           "duration": 65,
           "text": {
-            "en_us": "- Slowness I",
+            "en_us": "- Restore 1% Sanity per second",
             "zh_cn": "- 每秒恢复 1% 心情值",
             "zh_tw": "- 每秒恢復 1% 心情值"
           },
@@ -296,7 +296,7 @@
             "label": "ponder.starrailexpress.label.psycho",
             "lines": [
               {
-                "en_us": "- No movement (4-block range, does not affect yourself)",
+                "en_us": "- Mining Fatigue V (works wonders when released as the Killer enters Rampage)",
                 "zh_cn": "- 挖掘疲劳 V (在杀手进入狂暴模式时释放有奇效)",
                 "zh_tw": "- 挖掘疲勞 V (在殺手進入狂暴模式時釋放有奇效)"
               }
@@ -307,7 +307,7 @@
           "type": "text",
           "duration": 139,
           "text": {
-            "en_us": "- No movement (4-block range, does not affect yourself)",
+            "en_us": "- Mining Fatigue V (works wonders when released as the Killer enters Rampage)",
             "zh_cn": "- 挖掘疲劳 V (在杀手进入狂暴模式时释放有奇效)",
             "zh_tw": "- 挖掘疲勞 V (在殺手進入狂暴模式時釋放有奇效)"
           },
@@ -362,7 +362,7 @@
           "type": "text",
           "duration": 63,
           "text": {
-            "en_us": "- Swiftness I",
+            "en_us": "Record effects",
             "zh_cn": "分别为：",
             "zh_tw": "分別為："
           },
@@ -382,7 +382,7 @@
           "type": "text",
           "duration": 94,
           "text": {
-            "en_us": "- Restore 1% Sanity per second",
+            "en_us": "- Swiftness I",
             "zh_cn": "- 加速 I",
             "zh_tw": "- 加速 I"
           },
@@ -410,7 +410,7 @@
           "type": "text",
           "duration": 178,
           "text": {
-            "en_us": "- Mining Fatigue V (works wonders when released as the Killer enters Rampage)",
+            "en_us": "- Slowness I",
             "zh_cn": "- 缓慢 I",
             "zh_tw": "- 緩慢 I"
           },
@@ -430,7 +430,7 @@
           "type": "text",
           "duration": 74,
           "text": {
-            "en_us": "- 禁止移动(范围4格，不对自己生效)",
+            "en_us": "- No movement (4-block range, does not affect yourself)",
             "zh_cn": "- 禁止移动(范围4格，不对自己生效)",
             "zh_tw": "- 禁止移動(範圍4格，不對自己生效)"
           },

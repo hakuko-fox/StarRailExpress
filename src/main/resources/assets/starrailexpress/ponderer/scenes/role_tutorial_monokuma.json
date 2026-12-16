@@ -214,7 +214,8 @@
             ],
             "direction": "down",
             "duration": 60,
-            "keyBind": "ability"
+            "keyBind": "use",
+            "text": "key.use"
           },
           "attachKeyFrame": true
         },
@@ -504,17 +505,17 @@
                 "zh_tw": "在此期間擊殺總玩家數量/7後瘋魔結束變身為[黑白熊]。"
               },
               {
-                "en_us": "[Monokuma] form: nearly invulnerable, but cannot pick up items; 4-block aura effect.",
+                "en_us": "Players eliminated by Monokuma become mini Monokumas. They have neither invulnerability nor the coin aura.",
                 "zh_cn": "被黑白击杀的玩家会变成小黑白熊，小黑白熊不具有无敌和金币光环。",
                 "zh_tw": "被黑白擊殺的玩家會變成小黑白熊，小黑白熊不具有無敵和金幣光環。"
               },
               {
-                "en_us": "Invulnerable only means you don't die from normal attacks; forced deaths like the void and Voodoo cannot be blocked.",
+                "en_us": "[Monokuma] form: nearly invulnerable, but cannot pick up items; 4-block aura effect.",
                 "zh_cn": "[黑白熊]形态：几乎无敌，但无法拾取物品，周围4格光环效果。",
                 "zh_tw": "[黑白熊]形態：幾乎無敵，但無法拾取物品，周圍4格光環效果。"
               },
               {
-                "en_us": "At game end, win by attaching to the team of the nearest living player within 6 blocks.",
+                "en_us": "Players in the aura gain 8 coins every 5 seconds and have unlimited stamina.",
                 "zh_cn": "黑白熊光环内的玩家每5秒获得8金币、无限体力。",
                 "zh_tw": "黑白熊光環內的玩家每5秒獲得8金幣、無限體力。"
               }
@@ -632,7 +633,7 @@
           "type": "text",
           "duration": 190,
           "text": {
-            "en_us": "[Monokuma] form: nearly invulnerable, but cannot pick up items; 4-block aura effect.",
+            "en_us": "Players eliminated by Monokuma become mini Monokumas. They have neither invulnerability nor the coin aura.",
             "zh_cn": "被黑白击杀的玩家会变成小黑白熊，小黑白熊不具有无敌和金币光环。",
             "zh_tw": "被黑白擊殺的玩家會變成小黑白熊，小黑白熊不具有無敵和金幣光環。"
           },
@@ -652,7 +653,7 @@
           "type": "text",
           "duration": 190,
           "text": {
-            "en_us": "Invulnerable only means you don't die from normal attacks; forced deaths like the void and Voodoo cannot be blocked.",
+            "en_us": "[Monokuma] form: nearly invulnerable, but cannot pick up items; 4-block aura effect.",
             "zh_cn": "[黑白熊]形态：几乎无敌，但无法拾取物品，周围4格光环效果。",
             "zh_tw": "[黑白熊]形態：幾乎無敵，但無法拾取物品，周圍4格光環效果。"
           },
@@ -680,7 +681,7 @@
           "type": "text",
           "duration": 190,
           "text": {
-            "en_us": "At game end, win by attaching to the team of the nearest living player within 6 blocks.",
+            "en_us": "Players in the aura gain 8 coins every 5 seconds and have unlimited stamina.",
             "zh_cn": "黑白熊光环内的玩家每5秒获得8金币、无限体力。",
             "zh_tw": "黑白熊光環內的玩家每5秒獲得8金幣、無限體力。"
           },
@@ -783,7 +784,7 @@
           "type": "text",
           "duration": 160,
           "text": {
-            "en_us": "Invulnerability lifts after the good team or the bad team dies off.",
+            "en_us": "Invulnerable only means you don't die from normal attacks; forced deaths like the void and Voodoo cannot be blocked.",
             "zh_cn": "无敌仅代表不会因为普通攻击死亡，但虚空、巫毒等强制死亡无法抵挡。",
             "zh_tw": "無敵僅代表不會因為普通攻擊死亡，但虛空、巫毒等強制死亡無法抵擋。"
           },

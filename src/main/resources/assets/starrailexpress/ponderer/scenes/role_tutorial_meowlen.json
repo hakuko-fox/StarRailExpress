@@ -71,8 +71,8 @@
             ],
             "direction": "down",
             "duration": 30,
-            "text": "ponder.starrailexpress.ponder.press_skill",
-            "key": "E"
+            "keyBind": "inventory",
+            "text": "key.inventory"
           }
         },
         {

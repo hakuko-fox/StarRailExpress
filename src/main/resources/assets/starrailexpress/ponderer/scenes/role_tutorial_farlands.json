@@ -6,7 +6,7 @@
     "trainmurdermystery:lockpick"
   ],
   "title": {
-    "en_us": "远境",
+    "en_us": "Far Lands",
     "zh_cn": "远境",
     "zh_tw": "遠境"
   },
@@ -19,7 +19,7 @@
     {
       "id": "faction",
       "title": {
-        "en_us": "远境",
+        "en_us": "Far Lands",
         "zh_cn": "远境",
         "zh_tw": "遠境"
       },
@@ -99,7 +99,7 @@
           "type": "text",
           "duration": 58,
           "text": {
-            "en_us": "吞噬万物的极远之地。",
+            "en_us": "A distant land that devours everything.",
             "zh_cn": "吞噬万物的极远之地。",
             "zh_tw": "吞噬萬物的極遠之地。"
           },
@@ -126,7 +126,7 @@
     {
       "id": "skill",
       "title": {
-        "en_us": "远境",
+        "en_us": "Far Lands",
         "zh_cn": "远境",
         "zh_tw": "遠境"
       },
@@ -293,7 +293,7 @@
     {
       "id": "details",
       "title": {
-        "en_us": "远境",
+        "en_us": "Far Lands",
         "zh_cn": "远境",
         "zh_tw": "遠境"
       },

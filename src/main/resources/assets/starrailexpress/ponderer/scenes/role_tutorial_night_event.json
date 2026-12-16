@@ -117,7 +117,7 @@
           "type": "text",
           "duration": 190,
           "text": {
-            "en_us": "Lights stay off for the whole match and time locks to midnight; every player's vision is capped at 16 blocks.",
+            "en_us": "This event only changes the environment. Factions and victory conditions stay the same.",
             "zh_cn": "仅改变本局环境，不改变玩家阵营与胜负。",
             "zh_tw": "僅改變本局環境，不改變玩家陣營與勝負。"
           },
@@ -185,7 +185,7 @@
           "type": "text",
           "duration": 190,
           "text": {
-            "en_us": "Each participant is given a toggleable flashlight (right-click to switch, starts lit).",
+            "en_us": "Lights stay off for the whole match and time locks to midnight; every player's vision is capped at 16 blocks.",
             "zh_cn": "本局内灯光持续关闭，时间锁定为午夜，且所有人的视野最远为16格。",
             "zh_tw": "本局內燈光持續關閉，時間鎖定為午夜，且所有人的視野最遠為16格。"
           },
@@ -281,7 +281,7 @@
           "type": "text",
           "duration": 190,
           "text": {
-            "en_us": "Dead players turn into wandering undead at their death spot; living players within 12 blocks get attacked. Undead summoned by the Necromancer still actively chase.",
+            "en_us": "Every player gets a flashlight. Right-click to toggle it.",
             "zh_cn": "每位玩家会获得一把可开关的手电筒。",
             "zh_tw": "每位玩家會獲得一把可開關的手電筒。"
           },

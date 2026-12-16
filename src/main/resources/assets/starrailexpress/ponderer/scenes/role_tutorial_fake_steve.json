@@ -240,7 +240,7 @@
           "parameters": {
             "lines": [
               {
-                "en_us": "During the moment, every Fake Steve is controlled by the player themself, never acts on its own, and can't use the original role abilities.",
+                "en_us": "A careless teammate can also get you replaced.",
                 "zh_cn": "小脑队友也可能让你被取代。",
                 "zh_tw": "小腦隊友也可能讓你被取代。"
               }
@@ -252,7 +252,7 @@
           "type": "text",
           "duration": 190,
           "text": {
-            "en_us": "During the moment, every Fake Steve is controlled by the player themself, never acts on its own, and can't use the original role abilities.",
+            "en_us": "A careless teammate can also get you replaced.",
             "zh_cn": "小脑队友也可能让你被取代。",
             "zh_tw": "小腦隊友也可能讓你被取代。"
           },
@@ -329,12 +329,12 @@
                 "zh_tw": "每局有一定概率開啟偽人時刻，持續2分鐘。靠近屍體的玩家可能看到無臉Steve，並在移開視線後被取代。"
               },
               {
-                "en_us": "Players killed by Fake Steves revive as Fake Steves.",
+                "en_us": "During the moment, every Fake Steve is controlled by the player themself, never acts on its own, and can't use the original role abilities.",
                 "zh_cn": "伪人时刻期间，所有伪人由本人直接操控，不会自动行动，且不能使用原职业技能。",
                 "zh_tw": "偽人時刻期間，所有偽人由本人直接操控，不會自動行動，且不能使用原職業技能。"
               },
               {
-                "en_us": "When the 2 minutes end, every Fake Steve dies from \"Cannot reach that place\".",
+                "en_us": "During the moment, players still dead after 35 seconds have a 10% chance to revive in their own room as a Fake Steve, with one chance per player per round.",
                 "zh_cn": "伪人时刻期间，若玩家死后35秒仍处于死亡状态，则有10%概率在自己房间复活并成为伪人，每名玩家每局仅有一次机会。",
                 "zh_tw": "偽人時刻期間，若玩家死後35秒仍處於死亡狀態，則有10%概率在自己房間復活並成為偽人，每名玩家每局僅有一次機會。"
               }
@@ -365,7 +365,7 @@
           "type": "text",
           "duration": 133,
           "text": {
-            "en_us": "Players killed by Fake Steves revive as Fake Steves.",
+            "en_us": "During the moment, every Fake Steve is controlled by the player themself, never acts on its own, and can't use the original role abilities.",
             "zh_cn": "伪人时刻期间，所有伪人由本人直接操控，不会自动行动，且不能使用原职业技能。",
             "zh_tw": "偽人時刻期間，所有偽人由本人直接操控，不會自動行動，且不能使用原職業技能。"
           },
@@ -420,7 +420,7 @@
           "type": "text",
           "duration": 178,
           "text": {
-            "en_us": "When the 2 minutes end, every Fake Steve dies from \"Cannot reach that place\".",
+            "en_us": "During the moment, players still dead after 35 seconds have a 10% chance to revive in their own room as a Fake Steve, with one chance per player per round.",
             "zh_cn": "伪人时刻期间，若玩家死后35秒仍处于死亡状态，则有10%概率在自己房间复活并成为伪人，每名玩家每局仅有一次机会。",
             "zh_tw": "偽人時刻期間，若玩家死後35秒仍處於死亡狀態，則有10%概率在自己房間復活並成為偽人，每名玩家每局僅有一次機會。"
           },
@@ -502,7 +502,7 @@
           "type": "text",
           "duration": 190,
           "text": {
-            "en_us": "When Fake Steves strictly exceed 60% of living players, the final hunt begins. Eliminate all humans to win together.",
+            "en_us": "Players killed by Fake Steves revive as Fake Steves.",
             "zh_cn": "伪人击杀的玩家会复活并成为伪人。",
             "zh_tw": "偽人擊殺的玩家會復活並成為偽人。"
           },
@@ -522,7 +522,7 @@
           "type": "text",
           "duration": 190,
           "text": {
-            "en_us": "During the moment, players still dead after 35 seconds have a 10% chance to revive in their own room as a Fake Steve, with one chance per player per round.",
+            "en_us": "When Fake Steves strictly exceed 60% of living players, the final hunt begins. Eliminate all humans to win together.",
             "zh_cn": "存活伪人严格超过当前存活人数60%时进入最终狩猎，消灭所有人类后共同获胜。",
             "zh_tw": "存活偽人嚴格超過當前存活人數60%時進入最終狩獵，消滅所有人類後共同獲勝。"
           },
@@ -577,7 +577,7 @@
           "type": "text",
           "duration": 85,
           "text": {
-            "en_us": "2分钟结束时，所有伪人会因到达不了那个地方而死亡。",
+            "en_us": "When the 2 minutes end, every Fake Steve dies from \"Cannot reach that place\".",
             "zh_cn": "2分钟结束时，所有伪人会因到达不了那个地方而死亡。",
             "zh_tw": "2分鐘結束時，所有偽人會因到達不了那個地方而死亡。"
           },

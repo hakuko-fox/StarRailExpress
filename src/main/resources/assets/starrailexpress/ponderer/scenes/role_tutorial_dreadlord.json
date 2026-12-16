@@ -7,7 +7,7 @@
     "trainmurdermystery:blackout"
   ],
   "title": {
-    "en_us": "恐惧魔王",
+    "en_us": "Dreadlord",
     "zh_cn": "恐惧魔王",
     "zh_tw": "恐懼魔王"
   },
@@ -20,7 +20,7 @@
     {
       "id": "faction",
       "title": {
-        "en_us": "恐惧魔王",
+        "en_us": "Dreadlord",
         "zh_cn": "恐惧魔王",
         "zh_tw": "恐懼魔王"
       },
@@ -100,7 +100,7 @@
           "type": "text",
           "duration": 61,
           "text": {
-            "en_us": "揪出他们内心深处的恐慌。",
+            "en_us": "Draw out their deepest fears.",
             "zh_cn": "揪出他们内心深处的恐慌。",
             "zh_tw": "揪出他們內心深處的恐慌。"
           },
@@ -127,7 +127,7 @@
     {
       "id": "vision",
       "title": {
-        "en_us": "恐惧魔王",
+        "en_us": "Dreadlord",
         "zh_cn": "恐惧魔王",
         "zh_tw": "恐懼魔王"
       },
@@ -210,7 +210,7 @@
     {
       "id": "form",
       "title": {
-        "en_us": "恐惧魔王",
+        "en_us": "Dreadlord",
         "zh_cn": "恐惧魔王",
         "zh_tw": "恐懼魔王"
       },

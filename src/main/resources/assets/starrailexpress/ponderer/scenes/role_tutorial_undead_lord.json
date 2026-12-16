@@ -129,12 +129,12 @@
             "label": "ponder.starrailexpress.label.skill",
             "lines": [
               {
-                "en_us": "Death Talisman (200 coins, 90s cooldown): instantly summons 2 temporary Wraiths for 45s, costs no souls.",
+                "en_us": "Plague Mist (120 coins): releases a toxic cloud at your feet for 15s; players within 5 blocks gain 8% infection per second and Nausea.",
                 "zh_cn": "瘟疫之雾（120 金币）：脚下释放持续 15 秒的毒雾，5 格内玩家每秒增加 8% 感染并反胃。",
                 "zh_tw": "瘟疫之霧（120 金幣）：腳下釋放持續 15 秒的毒霧，5 格內玩家每秒增加 8% 感染並反胃。"
               },
               {
-                "en_us": "Infection Amplifier (100 coins): for 60s, Wraith infection doubles and Wraiths gain Swiftness.",
+                "en_us": "Death Talisman (200 coins, 90s cooldown): instantly summons 2 temporary Wraiths for 45s, costs no souls.",
                 "zh_cn": "亡者召唤符（200 金币，冷却 90 秒）：立即召唤 2 个临时亡灵，持续 45 秒，不消耗灵魂。",
                 "zh_tw": "亡者召喚符（200 金幣，冷卻 90 秒）：立即召喚 2 個臨時亡靈，持續 45 秒，不消耗靈魂。"
               }
@@ -157,20 +157,6 @@
           }
         },
         {
-          "type": "starrailexpress:role_key",
-          "parameters": {
-            "point": [
-              3.0,
-              2.9,
-              3.0
-            ],
-            "direction": "down",
-            "duration": 60,
-            "keyBind": "ability"
-          },
-          "attachKeyFrame": true
-        },
-        {
           "type": "highlight_section",
           "blockPos": [
             3,
@@ -189,7 +175,7 @@
             ],
             "lines": [
               {
-                "en_us": "Death Talisman (200 coins, 90s cooldown): instantly summons 2 temporary Wraiths for 45s, costs no souls.",
+                "en_us": "Plague Mist (120 coins): releases a toxic cloud at your feet for 15s; players within 5 blocks gain 8% infection per second and Nausea.",
                 "zh_cn": "瘟疫之雾（120 金币）：脚下释放持续 15 秒的毒雾，5 格内玩家每秒增加 8% 感染并反胃。",
                 "zh_tw": "瘟疫之霧（120 金幣）：腳下釋放持續 15 秒的毒霧，5 格內玩家每秒增加 8% 感染並反胃。"
               }
@@ -244,7 +230,7 @@
           "type": "text",
           "duration": 190,
           "text": {
-            "en_us": "Death Talisman (200 coins, 90s cooldown): instantly summons 2 temporary Wraiths for 45s, costs no souls.",
+            "en_us": "Plague Mist (120 coins): releases a toxic cloud at your feet for 15s; players within 5 blocks gain 8% infection per second and Nausea.",
             "zh_cn": "瘟疫之雾（120 金币）：脚下释放持续 15 秒的毒雾，5 格内玩家每秒增加 8% 感染并反胃。",
             "zh_tw": "瘟疫之霧（120 金幣）：腳下釋放持續 15 秒的毒霧，5 格內玩家每秒增加 8% 感染並反胃。"
           },
@@ -300,7 +286,7 @@
           "type": "text",
           "duration": 190,
           "text": {
-            "en_us": "Infection Amplifier (100 coins): for 60s, Wraith infection doubles and Wraiths gain Swiftness.",
+            "en_us": "Death Talisman (200 coins, 90s cooldown): instantly summons 2 temporary Wraiths for 45s, costs no souls.",
             "zh_cn": "亡者召唤符（200 金币，冷却 90 秒）：立即召唤 2 个临时亡灵，持续 45 秒，不消耗灵魂。",
             "zh_tw": "亡者召喚符（200 金幣，冷卻 90 秒）：立即召喚 2 個臨時亡靈，持續 45 秒，不消耗靈魂。"
           },
@@ -407,7 +393,7 @@
           "type": "text",
           "duration": 190,
           "text": {
-            "en_us": "[Shop] Bone Staff (130 coins): left-click injects 30% infection, 5 durability; when depleted it recharges over 40s and auto-restores.",
+            "en_us": "Infection drops by 2% per second. Killers cannot die from infection. Each successful Bone Staff or Wraith infection hit earns you 25 coins immediately.",
             "zh_cn": "感染值每秒自然降低 2%，杀手阵营免疫感染致死。每次成功注入感染（骨杖或亡灵攻击命中），你都会立即获得 25 金币。",
             "zh_tw": "感染值每秒自然降低 2%，殺手陣營免疫感染致死。每次成功注入感染（骨杖或亡靈攻擊命中），你都會立即獲得 25 金幣。"
           },
@@ -444,7 +430,7 @@
           "type": "text",
           "duration": 190,
           "text": {
-            "en_us": "Plague Mist (120 coins): releases a toxic cloud at your feet for 15s; players within 5 blocks gain 8% infection per second and Nausea.",
+            "en_us": "[Shop] Bone Staff (130 coins): left-click injects 30% infection, 5 durability; when depleted it recharges over 40s and auto-restores.",
             "zh_cn": "【商店】骨杖（130 金币）：左键攻击注入 30% 感染值，5 点耐久，耐久耗尽后进入 40 秒充能自动恢复。",
             "zh_tw": "【商店】骨杖（130 金幣）：左鍵攻擊注入 30% 感染值，5 點耐久，耐久耗盡後進入 40 秒充能自動恢復。"
           },
@@ -481,7 +467,7 @@
           "type": "text",
           "duration": 124,
           "text": {
-            "en_us": "(Shop also sells generic crowbar and lockpick.)",
+            "en_us": "Infection Amplifier (100 coins): for 60s, Wraith infection doubles and Wraiths gain Swiftness.",
             "zh_cn": "感染增幅器（100 金币）：60 秒内亡灵感染翻倍且亡灵获得迅捷。",
             "zh_tw": "感染增幅器（100 金幣）：60 秒內亡靈感染翻倍且亡靈獲得迅捷。"
           },
@@ -606,6 +592,16 @@
             0,
             3
           ]
+        },
+        {
+          "type": "starrailexpress:role_key",
+          "parameters": {
+            "point": [3.0, 2.9, 3.0],
+            "direction": "down",
+            "duration": 60,
+            "keyBind": "sneak_ability",
+            "text": "ponder.starrailexpress.ponder.press_skill"
+          }
         },
         {
           "type": "text",
@@ -736,6 +732,16 @@
               }
             ],
             "color": -7077677
+          }
+        },
+        {
+          "type": "starrailexpress:role_key",
+          "parameters": {
+            "point": [3.0, 2.9, 3.0],
+            "direction": "down",
+            "duration": 60,
+            "keyBind": "ability",
+            "text": "ponder.starrailexpress.ponder.press_skill"
           }
         },
         {

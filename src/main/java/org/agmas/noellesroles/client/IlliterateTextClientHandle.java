@@ -14,7 +14,6 @@
  */
 
 package org.agmas.noellesroles.client;
-import io.wifi.utils.SreI18n;
 
 import io.wifi.ConfigCompact.ui.SettingMenuScreen;
 import io.wifi.starrailexpress.client.gui.screen.WithParentScreenPauseScreen;
@@ -47,7 +46,8 @@ import org.jetbrains.annotations.Nullable;
  */
 @Environment(EnvType.CLIENT)
 public final class IlliterateTextClientHandle {
-    private static final char[] CJK = SreI18n.tr("sre.auto.f7d8448c2c88").toCharArray();
+    // Indexed with h & 31 before language packs are loaded. The pool is algorithm data.
+    private static final char[] CJK = "锟斤拷烫屯嘦孬嫑掱朩圐烎龘靐齉灪龖齾爩龗麤锟斤拷烫屯嘦孬嫑掱朩圐".toCharArray();
     private static final char[] LATIN_UPPER = "BDFGHJKMPQRTVWXY".toCharArray();
     private static final char[] LATIN_LOWER = "bdfghjkmpqrtvwxy".toCharArray();
     private static final char[] DIGITS = "34789347".toCharArray();

@@ -242,7 +242,7 @@
             "label": "ponder.starrailexpress.label.skill",
             "lines": [
               {
-                "en_us": "Puppet Strength",
+                "en_us": "If no puppets are alive, the skill stays ready. Forced deaths and train deaths cannot be redirected.",
                 "zh_cn": "若没有存活傀儡则技能不进入冷却。强制死亡与列车死亡不会触发替伤。",
                 "zh_tw": "若沒有存活傀儡則技能不進入冷卻。強制死亡與列車死亡不會觸發替傷。"
               }
@@ -417,7 +417,7 @@
           "type": "text",
           "duration": 97,
           "text": {
-            "en_us": "Puppet Strength",
+            "en_us": "If no puppets are alive, the skill stays ready. Forced deaths and train deaths cannot be redirected.",
             "zh_cn": "若没有存活傀儡则技能不进入冷却。强制死亡与列车死亡不会触发替伤。",
             "zh_tw": "若沒有存活傀儡則技能不進入冷卻。強制死亡與列車死亡不會觸發替傷。"
           },
@@ -497,7 +497,7 @@
           "type": "text",
           "duration": 190,
           "text": {
-            "en_us": "Puppet Hand costs 100 coins and deals 5 virtual-health damage per melee hit while held. Puppet Core starts at 100 coins and rises by 25 after each successful purchase.",
+            "en_us": "Shop",
             "zh_cn": "商店",
             "zh_tw": "商店"
           },
@@ -568,12 +568,12 @@
             ],
             "lines": [
               {
-                "en_us": "Shop",
+                "en_us": "Puppets deal 5 virtual-health damage per attack, plus 5 per upgrade. Upgraded attacks also stun the target for 1 second. When Mustard dies, all of its puppets die with it.",
                 "zh_cn": "傀儡每次攻击造成5点虚拟血量伤害，每升级一次增加5点；升级后的攻击还会令目标僵直1秒。芥末死亡时，其所有傀儡也会一同死亡。",
                 "zh_tw": "傀儡每次攻擊造成5點虛擬血量傷害，每升級一次增加5點；升級後的攻擊還會令目標僵直1秒。芥末死亡時，其所有傀儡也會一同死亡。"
               },
               {
-                "en_us": "傀儡之手:手持时每次近战攻击造成5点虚拟血量伤害。",
+                "en_us": "While holding the Puppet Hand, each melee hit deals 5 virtual damage.",
                 "zh_cn": "傀儡之手:手持时每次近战攻击造成5点虚拟血量伤害。",
                 "zh_tw": "傀儡之手:手持時每次近戰攻擊造成5點虛擬血量傷害。"
               }
@@ -628,7 +628,7 @@
           "type": "text",
           "duration": 149,
           "text": {
-            "en_us": "Shop",
+            "en_us": "Puppets deal 5 virtual-health damage per attack, plus 5 per upgrade. Upgraded attacks also stun the target for 1 second. When Mustard dies, all of its puppets die with it.",
             "zh_cn": "傀儡每次攻击造成5点虚拟血量伤害，每升级一次增加5点；升级后的攻击还会令目标僵直1秒。芥末死亡时，其所有傀儡也会一同死亡。",
             "zh_tw": "傀儡每次攻擊造成5點虛擬血量傷害，每升級一次增加5點；升級後的攻擊還會令目標僵直1秒。芥末死亡時，其所有傀儡也會一同死亡。"
           },
@@ -665,7 +665,7 @@
           "type": "text",
           "duration": 85,
           "text": {
-            "en_us": "傀儡之手:手持时每次近战攻击造成5点虚拟血量伤害。",
+            "en_us": "While holding the Puppet Hand, each melee hit deals 5 virtual damage.",
             "zh_cn": "傀儡之手:手持时每次近战攻击造成5点虚拟血量伤害。",
             "zh_tw": "傀儡之手:手持時每次近戰攻擊造成5點虛擬血量傷害。"
           },
@@ -815,7 +815,7 @@
           "type": "text",
           "duration": 190,
           "text": {
-            "en_us": "Puppets deal 5 virtual-health damage per attack, plus 5 per upgrade. Upgraded attacks also stun the target for 1 second. When Mustard dies, all of its puppets die with it.",
+            "en_us": "Puppet Strength",
             "zh_cn": "傀儡强度",
             "zh_tw": "傀儡強度"
           },

@@ -247,7 +247,8 @@
             ],
             "direction": "down",
             "duration": 60,
-            "keyBind": "ability"
+            "keyBind": "use",
+            "text": "key.use"
           },
           "attachKeyFrame": true
         },
@@ -764,9 +765,9 @@
                 "zh_tw": "- 二階段"
               },
               {
-                "en_us": "7. Puppet control is limited to one minute; after one minute it switches back to phase 2",
-                "zh_cn": "7. 操控傀儡限制一分钟，一分钟之后会切回二阶段",
-                "zh_tw": "7. 操控傀儡限制一分鐘，一分鐘之後會切回二階段"
+                "en_us": "7. After one minute in the puppet, you return to phase 2. Press Shift+Y to return to your body early.",
+                "zh_cn": "7. 操控傀儡最多一分钟，之后回到第二阶段。按 Shift+Y 可提前返回本体。",
+                "zh_tw": "7. 操控傀儡最多一分鐘，之後回到第二階段。按 Shift+Y 可提前返回本體。"
               }
             ]
           }
@@ -820,12 +821,22 @@
           ]
         },
         {
+          "type": "starrailexpress:role_key",
+          "parameters": {
+            "point": [3.0, 2.9, 3.0],
+            "direction": "down",
+            "duration": 60,
+            "keyBind": "sneak_next_ability",
+            "text": "ponder.starrailexpress.ponder.press_next_ability"
+          }
+        },
+        {
           "type": "text",
           "duration": 190,
           "text": {
-            "en_us": "7. Puppet control is limited to one minute; after one minute it switches back to phase 2",
-            "zh_cn": "7. 操控傀儡限制一分钟，一分钟之后会切回二阶段",
-            "zh_tw": "7. 操控傀儡限制一分鐘，一分鐘之後會切回二階段"
+            "en_us": "7. After one minute in the puppet, you return to phase 2. Press Shift+Y to return to your body early.",
+            "zh_cn": "7. 操控傀儡最多一分钟，之后回到第二阶段。按 Shift+Y 可提前返回本体。",
+            "zh_tw": "7. 操控傀儡最多一分鐘，之後回到第二階段。按 Shift+Y 可提前返回本體。"
           },
           "point": [
             3.0,

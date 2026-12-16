@@ -5,7 +5,7 @@
     "starrailexpress:role_ponder_halloween_pact"
   ],
   "title": {
-    "en_us": "魂契亡灵",
+    "en_us": "Pact Spirit",
     "zh_cn": "魂契亡灵",
     "zh_tw": "魂契亡靈"
   },
@@ -18,7 +18,7 @@
     {
       "id": "faction",
       "title": {
-        "en_us": "魂契亡灵",
+        "en_us": "Pact Spirit",
         "zh_cn": "魂契亡灵",
         "zh_tw": "魂契亡靈"
       },
@@ -97,7 +97,7 @@
     {
       "id": "items",
       "title": {
-        "en_us": "魂契亡灵",
+        "en_us": "Pact Spirit",
         "zh_cn": "魂契亡灵",
         "zh_tw": "魂契亡靈"
       },
@@ -125,7 +125,7 @@
           "type": "text",
           "duration": 99,
           "text": {
-            "en_us": "Default: you can't speak or type.",
+            "en_us": "You have a special victory condition.",
             "zh_cn": "拥有特殊获胜条件",
             "zh_tw": "擁有特殊獲勝條件"
           },
@@ -152,7 +152,7 @@
     {
       "id": "skill",
       "title": {
-        "en_us": "魂契亡灵",
+        "en_us": "Pact Spirit",
         "zh_cn": "魂契亡灵",
         "zh_tw": "魂契亡靈"
       },
@@ -182,25 +182,11 @@
             "label": "ponder.starrailexpress.label.skill",
             "lines": [
               {
-                "en_us": "你不能攻击、使用原职业技能、拾取或使用物品。",
+                "en_us": "You cannot attack, use your former skills, pick up items or use them.",
                 "zh_cn": "你不能攻击、使用原职业技能、拾取或使用物品。",
                 "zh_tw": "你不能攻擊、使用原職業技能、拾取或使用物品。"
               }
             ]
-          },
-          "attachKeyFrame": true
-        },
-        {
-          "type": "starrailexpress:role_key",
-          "parameters": {
-            "point": [
-              3.0,
-              2.9,
-              3.0
-            ],
-            "direction": "down",
-            "duration": 60,
-            "keyBind": "ability"
           },
           "attachKeyFrame": true
         },
@@ -248,7 +234,7 @@
           "type": "text",
           "duration": 79,
           "text": {
-            "en_us": "你不能攻击、使用原职业技能、拾取或使用物品。",
+            "en_us": "You cannot attack, use your former skills, pick up items or use them.",
             "zh_cn": "你不能攻击、使用原职业技能、拾取或使用物品。",
             "zh_tw": "你不能攻擊、使用原職業技能、拾取或使用物品。"
           },
@@ -275,7 +261,7 @@
     {
       "id": "vision",
       "title": {
-        "en_us": "魂契亡灵",
+        "en_us": "Pact Spirit",
         "zh_cn": "魂契亡灵",
         "zh_tw": "魂契亡靈"
       },
@@ -320,7 +306,7 @@
             "label": "ponder.starrailexpress.label.vision",
             "lines": [
               {
-                "en_us": "你始终发光并散发灵魂粒子",
+                "en_us": "You always glow and give off soul particles.",
                 "zh_cn": "你始终发光并散发灵魂粒子",
                 "zh_tw": "你始終發光並散發靈魂粒子"
               }
@@ -331,7 +317,7 @@
           "type": "text",
           "duration": 61,
           "text": {
-            "en_us": "你始终发光并散发灵魂粒子",
+            "en_us": "You always glow and give off soul particles.",
             "zh_cn": "你始终发光并散发灵魂粒子",
             "zh_tw": "你始終發光並散發靈魂粒子"
           },
@@ -358,7 +344,7 @@
     {
       "id": "bond",
       "title": {
-        "en_us": "魂契亡灵",
+        "en_us": "Pact Spirit",
         "zh_cn": "魂契亡灵",
         "zh_tw": "魂契亡靈"
       },
@@ -402,7 +388,7 @@
           "parameters": {
             "lines": [
               {
-                "en_us": "跟随复活时最近的玩家获胜(跟随胜利职业除外)。",
+                "en_us": "Win with the nearest player at revival, excluding roles that follow another winner.",
                 "zh_cn": "跟随复活时最近的玩家获胜(跟随胜利职业除外)。",
                 "zh_tw": "跟隨復活時最近的玩家獲勝(跟隨勝利職業除外)。"
               }
@@ -414,7 +400,7 @@
           "type": "text",
           "duration": 81,
           "text": {
-            "en_us": "跟随复活时最近的玩家获胜(跟随胜利职业除外)。",
+            "en_us": "Win with the nearest player at revival, excluding roles that follow another winner.",
             "zh_cn": "跟随复活时最近的玩家获胜(跟随胜利职业除外)。",
             "zh_tw": "跟隨復活時最近的玩家獲勝(跟隨勝利職業除外)。"
           },
@@ -441,7 +427,7 @@
     {
       "id": "details",
       "title": {
-        "en_us": "魂契亡灵",
+        "en_us": "Pact Spirit",
         "zh_cn": "魂契亡灵",
         "zh_tw": "魂契亡靈"
       },
@@ -486,7 +472,7 @@
           "type": "text",
           "duration": 190,
           "text": {
-            "en_us": "The soul pact grants you one revival. You can't use your original role's skills, pick up, or use items; only empty-hand melee: within 3 blocks you attempt a kill every 2 seconds, still subject to shields and death-immunity. You always glow and emit soul particles; your victory follows the faction of the nearest non-attached living player at revival (including neutral/custom factions), and you won't revive again.",
+            "en_us": "Only one player per match can be revived through a Soul Contract.",
             "zh_cn": "由魂契复活而成，全局仅一人可被复活。",
             "zh_tw": "由魂契復活而成，全局僅一人可被復活。"
           },
@@ -506,7 +492,7 @@
           "type": "text",
           "duration": 59,
           "text": {
-            "en_us": "你无法说话也无法打字。",
+            "en_us": "You cannot speak or type.",
             "zh_cn": "你无法说话也无法打字。",
             "zh_tw": "你無法說話也無法打字。"
           },

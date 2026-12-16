@@ -100,7 +100,7 @@
           "type": "text",
           "duration": 58,
           "text": {
-            "en_us": "错误..不会被修正。",
+            "en_us": "The error will never be fixed.",
             "zh_cn": "错误..不会被修正。",
             "zh_tw": "錯誤..不會被修正。"
           },
@@ -275,9 +275,9 @@
             "title": "ponder.starrailexpress.label.notes",
             "lines": [
               {
-                "en_us": "Movement pathfinding is capped at 64 blocks. ESC hides the interface; right-clicking the terminal or sneaking plus the skill key reopens it.",
-                "zh_cn": "移动寻路上限64格。ESC可以隐藏界面，右键终端或潜行+技能键可重新打开。",
-                "zh_tw": "移動尋路上限64格。ESC可以隱藏介面，右鍵終端或潛行+技能鍵可重新打開。"
+                "en_us": "Pathfinding is limited to 64 blocks. Press Esc to hide the interface. Press Y or Shift+G, or right-click the terminal, to reopen it.",
+                "zh_cn": "移动寻路上限 64 格。按 Esc 隐藏界面，按 Y、Shift+G 或右键终端可重新打开。",
+                "zh_tw": "移動尋路上限 64 格。按 Esc 隱藏介面，按 Y、Shift+G 或右鍵終端可重新開啟。"
               },
               {
                 "en_us": "Error puppets cannot self-detonate with the skill: only 404 can detonate them from the higher dimension terminal, each detonation costing one detonator.",
@@ -302,7 +302,8 @@
             ],
             "direction": "down",
             "duration": 60,
-            "keyBind": "ability"
+            "keyBind": "next_ability",
+            "text": "ponder.starrailexpress.ponder.press_next_ability"
           },
           "attachKeyFrame": true
         },
@@ -362,9 +363,9 @@
           "type": "text",
           "duration": 190,
           "text": {
-            "en_us": "Movement pathfinding is capped at 64 blocks. ESC hides the interface; right-clicking the terminal or sneaking plus the skill key reopens it.",
-            "zh_cn": "移动寻路上限64格。ESC可以隐藏界面，右键终端或潜行+技能键可重新打开。",
-            "zh_tw": "移動尋路上限64格。ESC可以隱藏介面，右鍵終端或潛行+技能鍵可重新打開。"
+            "en_us": "Pathfinding is limited to 64 blocks. Press Esc to hide the interface. Press Y or Shift+G, or right-click the terminal, to reopen it.",
+            "zh_cn": "移动寻路上限 64 格。按 Esc 隐藏界面，按 Y、Shift+G 或右键终端可重新打开。",
+            "zh_tw": "移動尋路上限 64 格。按 Esc 隱藏介面，按 Y、Shift+G 或右鍵終端可重新開啟。"
           },
           "point": [
             3.0,
@@ -377,20 +378,6 @@
         {
           "type": "idle",
           "duration": 200
-        },
-        {
-          "type": "starrailexpress:role_key",
-          "parameters": {
-            "point": [
-              3.0,
-              2.9,
-              3.0
-            ],
-            "direction": "down",
-            "duration": 60,
-            "keyBind": "ability"
-          },
-          "attachKeyFrame": true
         },
         {
           "type": "starrailexpress:role_walk",

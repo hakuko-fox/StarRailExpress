@@ -239,7 +239,7 @@
             ],
             "direction": "down",
             "duration": 60,
-            "keyBind": "ability"
+            "keyBind": "sneak_ability"
           },
           "attachKeyFrame": true
         },

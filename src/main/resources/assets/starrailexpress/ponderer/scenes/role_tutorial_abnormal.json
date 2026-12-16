@@ -5,7 +5,7 @@
     "starrailexpress:role_ponder_abnormal"
   ],
   "title": {
-    "en_us": "异常",
+    "en_us": "Anomaly",
     "zh_cn": "异常",
     "zh_tw": "異常"
   },
@@ -18,7 +18,7 @@
     {
       "id": "faction",
       "title": {
-        "en_us": "异常",
+        "en_us": "Anomaly",
         "zh_cn": "异常",
         "zh_tw": "異常"
       },
@@ -70,7 +70,7 @@
           "type": "text",
           "duration": 58,
           "text": {
-            "en_us": "你察觉到身体的异样。",
+            "en_us": "Something feels different about your body.",
             "zh_cn": "你察觉到身体的异样。",
             "zh_tw": "你察覺到身體的異樣。"
           },
@@ -97,7 +97,7 @@
     {
       "id": "details",
       "title": {
-        "en_us": "异常",
+        "en_us": "Anomaly",
         "zh_cn": "异常",
         "zh_tw": "異常"
       },

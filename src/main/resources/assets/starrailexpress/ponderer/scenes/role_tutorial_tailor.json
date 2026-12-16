@@ -6,7 +6,7 @@
     "noellesroles:yarn_ball"
   ],
   "title": {
-    "en_us": "裁缝",
+    "en_us": "Tailor",
     "zh_cn": "裁缝",
     "zh_tw": "裁縫"
   },
@@ -19,7 +19,7 @@
     {
       "id": "faction",
       "title": {
-        "en_us": "裁缝",
+        "en_us": "Tailor",
         "zh_cn": "裁缝",
         "zh_tw": "裁縫"
       },
@@ -71,7 +71,7 @@
           "type": "text",
           "duration": 76,
           "text": {
-            "en_us": "用针线编织出衣裳，为同伴缝制温暖与庇护。",
+            "en_us": "Stitch clothes that give your companions warmth and shelter.",
             "zh_cn": "用针线编织出衣裳，为同伴缝制温暖与庇护。",
             "zh_tw": "用針線編織出衣裳，為同伴縫製溫暖與庇護。"
           },
@@ -98,7 +98,7 @@
     {
       "id": "items",
       "title": {
-        "en_us": "裁缝",
+        "en_us": "Tailor",
         "zh_cn": "裁缝",
         "zh_tw": "裁縫"
       },
@@ -358,7 +358,7 @@
     {
       "id": "skill",
       "title": {
-        "en_us": "裁缝",
+        "en_us": "Tailor",
         "zh_cn": "裁缝",
         "zh_tw": "裁縫"
       },
@@ -497,7 +497,7 @@
     {
       "id": "shop",
       "title": {
-        "en_us": "裁缝",
+        "en_us": "Tailor",
         "zh_cn": "裁缝",
         "zh_tw": "裁縫"
       },
@@ -577,7 +577,7 @@
     {
       "id": "details",
       "title": {
-        "en_us": "裁缝",
+        "en_us": "Tailor",
         "zh_cn": "裁缝",
         "zh_tw": "裁縫"
       },

@@ -6,7 +6,7 @@
     "trainmurdermystery:lockpick"
   ],
   "title": {
-    "en_us": "白瞳",
+    "en_us": "White Eyes",
     "zh_cn": "白瞳",
     "zh_tw": "白瞳"
   },
@@ -19,7 +19,7 @@
     {
       "id": "faction",
       "title": {
-        "en_us": "白瞳",
+        "en_us": "White Eyes",
         "zh_cn": "白瞳",
         "zh_tw": "白瞳"
       },
@@ -99,7 +99,7 @@
           "type": "text",
           "duration": 56,
           "text": {
-            "en_us": "你看到我了，对吧。",
+            "en_us": "You saw me, didn’t you?",
             "zh_cn": "你看到我了，对吧。",
             "zh_tw": "你看到我了，對吧。"
           },
@@ -126,7 +126,7 @@
     {
       "id": "skill",
       "title": {
-        "en_us": "白瞳",
+        "en_us": "White Eyes",
         "zh_cn": "白瞳",
         "zh_tw": "白瞳"
       },
@@ -257,7 +257,7 @@
     {
       "id": "vision",
       "title": {
-        "en_us": "白瞳",
+        "en_us": "White Eyes",
         "zh_cn": "白瞳",
         "zh_tw": "白瞳"
       },
@@ -340,7 +340,7 @@
     {
       "id": "details",
       "title": {
-        "en_us": "白瞳",
+        "en_us": "White Eyes",
         "zh_cn": "白瞳",
         "zh_tw": "白瞳"
       },

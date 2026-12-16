@@ -227,14 +227,14 @@
             "label": "ponder.starrailexpress.label.skill",
             "lines": [
               {
-                "en_us": "Press the skill key to randomly swap the skins of all players on the field and apply a random voice effect to everyone, lasting 30s (150s cd, starts at 150s).",
-                "zh_cn": "【技能一·变身派对】按技能键发动，随机交换场上所有玩家的皮肤并为所有玩家施加随机变声效果，持续30秒（冷却150秒，开局拥有150秒冷却）。",
-                "zh_tw": "【技能一·變身派對】按技能鍵發動，隨機交換場上所有玩家的皮膚並為所有玩家施加隨機變聲效果，持續30秒（冷卻150秒，開局擁有150秒冷卻）。"
+                "en_us": "Masquerade shuffles players’ skins and gives everyone a random voice for 30 seconds. It has a 150-second cooldown at the start and after each use.",
+                "zh_cn": "变身派对会随机交换全场玩家的外观并为每人随机变声，持续 30 秒，开局及每次使用后冷却 150 秒。",
+                "zh_tw": "變身派對會隨機交換全場玩家的外觀並為每人隨機變聲，持續 30 秒，開局及每次使用後冷卻 150 秒。"
               },
               {
-                "en_us": "Shop: lockpick.",
-                "zh_cn": "【技能二·调色盘】按技能键发动，以自身为圆心8格半径球形范围内所有玩家与玩家尸体各染上一层随机颜色，持续3分钟（冷却60秒）。",
-                "zh_tw": "【技能二·調色盤】按技能鍵發動，以自身為圓心8格半徑球形範圍內所有玩家與玩家屍體各染上一層隨機顏色，持續3分鐘（冷卻60秒）。"
+                "en_us": "Palette gives each player and body within 8 blocks a random colour for 3 minutes. Cooldown is 60 seconds.",
+                "zh_cn": "调色盘会为 8 格内的玩家及尸体各染上随机颜色，持续 3 分钟，冷却 60 秒。",
+                "zh_tw": "調色盤會為 8 格內的玩家及屍體各染上隨機顏色，持續 3 分鐘，冷卻 60 秒。"
               }
             ]
           },
@@ -255,20 +255,6 @@
           }
         },
         {
-          "type": "starrailexpress:role_key",
-          "parameters": {
-            "point": [
-              3.0,
-              2.9,
-              3.0
-            ],
-            "direction": "down",
-            "duration": 60,
-            "keyBind": "ability"
-          },
-          "attachKeyFrame": true
-        },
-        {
           "type": "highlight_section",
           "blockPos": [
             3,
@@ -287,9 +273,9 @@
             ],
             "lines": [
               {
-                "en_us": "Press the skill key to randomly swap the skins of all players on the field and apply a random voice effect to everyone, lasting 30s (150s cd, starts at 150s).",
-                "zh_cn": "【技能一·变身派对】按技能键发动，随机交换场上所有玩家的皮肤并为所有玩家施加随机变声效果，持续30秒（冷却150秒，开局拥有150秒冷却）。",
-                "zh_tw": "【技能一·變身派對】按技能鍵發動，隨機交換場上所有玩家的皮膚並為所有玩家施加隨機變聲效果，持續30秒（冷卻150秒，開局擁有150秒冷卻）。"
+                "en_us": "Masquerade shuffles players’ skins and gives everyone a random voice for 30 seconds. It has a 150-second cooldown at the start and after each use.",
+                "zh_cn": "变身派对会随机交换全场玩家的外观并为每人随机变声，持续 30 秒，开局及每次使用后冷却 150 秒。",
+                "zh_tw": "變身派對會隨機交換全場玩家的外觀並為每人隨機變聲，持續 30 秒，開局及每次使用後冷卻 150 秒。"
               }
             ]
           },
@@ -394,9 +380,9 @@
           "type": "text",
           "duration": 153,
           "text": {
-            "en_us": "Shop: lockpick.",
-            "zh_cn": "【技能二·调色盘】按技能键发动，以自身为圆心8格半径球形范围内所有玩家与玩家尸体各染上一层随机颜色，持续3分钟（冷却60秒）。",
-            "zh_tw": "【技能二·調色盤】按技能鍵發動，以自身為圓心8格半徑球形範圍內所有玩家與玩家屍體各染上一層隨機顏色，持續3分鐘（冷卻60秒）。"
+            "en_us": "Palette gives each player and body within 8 blocks a random colour for 3 minutes. Cooldown is 60 seconds.",
+            "zh_cn": "调色盘会为 8 格内的玩家及尸体各染上随机颜色，持续 3 分钟，冷却 60 秒。",
+            "zh_tw": "調色盤會為 8 格內的玩家及屍體各染上隨機顏色，持續 3 分鐘，冷卻 60 秒。"
           },
           "point": [
             3.0,
@@ -441,9 +427,9 @@
           "type": "text",
           "duration": 70,
           "text": {
-            "en_us": "按技能切换键可在两个技能之间切换。",
-            "zh_cn": "按技能切换键可在两个技能之间切换。",
-            "zh_tw": "按技能切換鍵可在兩個技能之間切換。"
+            "en_us": "Press Y to switch between Masquerade and Palette. Press G to cast the selected skill.",
+            "zh_cn": "按 Y 切换「变身派对」和「调色盘」，再按 G 施放。",
+            "zh_tw": "按 Y 切換「變身派對」和「調色盤」，再按 G 施放。"
           },
           "point": [
             3.0,
@@ -521,7 +507,7 @@
           "type": "text",
           "duration": 56,
           "text": {
-            "en_us": "商店可购买开锁器。",
+            "en_us": "You can buy a lockpick in the shop.",
             "zh_cn": "商店可购买开锁器。",
             "zh_tw": "商店可購買開鎖器。"
           },
@@ -579,9 +565,9 @@
             "title": "ponder.starrailexpress.label.notes",
             "lines": [
               {
-                "en_us": "【语音互换】打开背包界面，依次点击两名玩家的头像，即可交换这两名玩家的声带，持续120秒（冷却60秒）。",
-                "zh_cn": "【语音互换】打开背包界面，依次点击两名玩家的头像，即可交换这两名玩家的声带，持续120秒（冷却60秒）。",
-                "zh_tw": "【語音互換】打開背包介面，依次點擊兩名玩家的頭像，即可交換這兩名玩家的聲帶，持續120秒（冷卻60秒）。"
+                "en_us": "Press E to open your inventory. Click two living players’ portraits to swap their voices for 120 seconds. Cooldown is 80 seconds.",
+                "zh_cn": "按 E 打开背包，依次点击两名存活玩家的头像，可交换他们的声音 120 秒，冷却 80 秒。",
+                "zh_tw": "按 E 開啟背包，依次點擊兩名存活玩家的頭像，可交換他們的聲音 120 秒，冷卻 80 秒。"
               }
             ]
           }
@@ -632,12 +618,22 @@
           "attachKeyFrame": true
         },
         {
+          "type": "starrailexpress:role_key",
+          "parameters": {
+            "point": [3.0, 2.9, 3.0],
+            "direction": "down",
+            "duration": 60,
+            "keyBind": "inventory",
+            "text": "key.inventory"
+          }
+        },
+        {
           "type": "text",
           "duration": 133,
           "text": {
-            "en_us": "【语音互换】打开背包界面，依次点击两名玩家的头像，即可交换这两名玩家的声带，持续120秒（冷却60秒）。",
-            "zh_cn": "【语音互换】打开背包界面，依次点击两名玩家的头像，即可交换这两名玩家的声带，持续120秒（冷却60秒）。",
-            "zh_tw": "【語音互換】打開背包介面，依次點擊兩名玩家的頭像，即可交換這兩名玩家的聲帶，持續120秒（冷卻60秒）。"
+            "en_us": "Press E to open your inventory. Click two living players’ portraits to swap their voices for 120 seconds. Cooldown is 80 seconds.",
+            "zh_cn": "按 E 打开背包，依次点击两名存活玩家的头像，可交换他们的声音 120 秒，冷却 80 秒。",
+            "zh_tw": "按 E 開啟背包，依次點擊兩名存活玩家的頭像，可交換他們的聲音 120 秒，冷卻 80 秒。"
           },
           "point": [
             3.0,
@@ -750,9 +746,9 @@
             "label": "ponder.starrailexpress.label.psycho",
             "lines": [
               {
-                "en_us": "Press the skill key to randomly swap the skins of all players on the field and apply a random voice effect to everyone, lasting 30s (150s cd, starts at 150s).",
-                "zh_cn": "【技能一·变身派对】按技能键发动，随机交换场上所有玩家的皮肤并为所有玩家施加随机变声效果，持续30秒（冷却150秒，开局拥有150秒冷却）。",
-                "zh_tw": "【技能一·變身派對】按技能鍵發動，隨機交換場上所有玩家的皮膚並為所有玩家施加隨機變聲效果，持續30秒（冷卻150秒，開局擁有150秒冷卻）。"
+                "en_us": "Masquerade shuffles players’ skins and gives everyone a random voice for 30 seconds. It has a 150-second cooldown at the start and after each use.",
+                "zh_cn": "变身派对会随机交换全场玩家的外观并为每人随机变声，持续 30 秒，开局及每次使用后冷却 150 秒。",
+                "zh_tw": "變身派對會隨機交換全場玩家的外觀並為每人隨機變聲，持續 30 秒，開局及每次使用後冷卻 150 秒。"
               }
             ],
             "color": 16753920
@@ -763,12 +759,22 @@
           "duration": 25
         },
         {
+          "type": "starrailexpress:role_key",
+          "parameters": {
+            "point": [3.0, 2.9, 3.0],
+            "direction": "down",
+            "duration": 60,
+            "keyBind": "ability",
+            "text": "ponder.starrailexpress.ponder.press_skill"
+          }
+        },
+        {
           "type": "text",
           "duration": 190,
           "text": {
-            "en_us": "Press the skill key to randomly swap the skins of all players on the field and apply a random voice effect to everyone, lasting 30s (150s cd, starts at 150s).",
-            "zh_cn": "【技能一·变身派对】按技能键发动，随机交换场上所有玩家的皮肤并为所有玩家施加随机变声效果，持续30秒（冷却150秒，开局拥有150秒冷却）。",
-            "zh_tw": "【技能一·變身派對】按技能鍵發動，隨機交換場上所有玩家的皮膚並為所有玩家施加隨機變聲效果，持續30秒（冷卻150秒，開局擁有150秒冷卻）。"
+            "en_us": "Masquerade shuffles players’ skins and gives everyone a random voice for 30 seconds. It has a 150-second cooldown at the start and after each use.",
+            "zh_cn": "变身派对会随机交换全场玩家的外观并为每人随机变声，持续 30 秒，开局及每次使用后冷却 150 秒。",
+            "zh_tw": "變身派對會隨機交換全場玩家的外觀並為每人隨機變聲，持續 30 秒，開局及每次使用後冷卻 150 秒。"
           },
           "point": [
             3.0,

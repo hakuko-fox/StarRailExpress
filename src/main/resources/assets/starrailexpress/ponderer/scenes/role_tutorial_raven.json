@@ -155,12 +155,12 @@
             "label": "ponder.starrailexpress.label.skill",
             "lines": [
               {
-                "en_us": "When the Loose Moment begins, you're forced back to your body, hunt effects clear, and 1 hunt charge is refunded.",
+                "en_us": "During the hunt, press the skill key to return early to your body, refunding 35% cooldown.",
                 "zh_cn": "狩猎期间按技能键可主动返回本体，返还35%冷却。",
                 "zh_tw": "狩獵期間按技能鍵可主動返回本體，返還35%冷卻。"
               },
               {
-                "en_us": "If your body is killed or force-killed, you die immediately.",
+                "en_us": "After the hunt, knife and lockpick are cleared and a 60s cooldown starts.",
                 "zh_cn": "猎杀态结束后刀和开锁器会被清除，并进入 60 秒冷却。",
                 "zh_tw": "獵殺態結束後刀和開鎖器會被清除，並進入 60 秒冷卻。"
               }
@@ -226,7 +226,7 @@
           "type": "text",
           "duration": 190,
           "text": {
-            "en_us": "When the Loose Moment begins, you're forced back to your body, hunt effects clear, and 1 hunt charge is refunded.",
+            "en_us": "During the hunt, press the skill key to return early to your body, refunding 35% cooldown.",
             "zh_cn": "狩猎期间按技能键可主动返回本体，返还35%冷却。",
             "zh_tw": "狩獵期間按技能鍵可主動返回本體，返還35%冷卻。"
           },
@@ -261,7 +261,7 @@
             ],
             "lines": [
               {
-                "en_us": "If your body is killed or force-killed, you die immediately.",
+                "en_us": "After the hunt, knife and lockpick are cleared and a 60s cooldown starts.",
                 "zh_cn": "猎杀态结束后刀和开锁器会被清除，并进入 60 秒冷却。",
                 "zh_tw": "獵殺態結束後刀和開鎖器會被清除，並進入 60 秒冷卻。"
               }
@@ -421,7 +421,7 @@
             "after": 0.85,
             "lines": [
               {
-                "en_us": "Players within 8 blocks who restore Sanity charge your hunt; max 5 stacks. Completing a task adds 0.5 charge. Whenever accumulated progress reaches total players/6 - 1.75 (min 1), gain 1 charge. Killing the correct target adds 1 charge (up to max).",
+                "en_us": "Players recovering Sanity within 8 blocks charge your hunt, up to 5 charges. A completed task adds 0.5 progress.",
                 "zh_cn": "附近 8 格内的玩家回心情值时会为你积累狩猎充能，最多 5 层。玩家完成任务时额外增加 0.5 充能进度。",
                 "zh_tw": "附近 8 格內的玩家回心情值時會為你積累狩獵充能，最多 5 層。玩家完成任務時額外增加 0.5 充能進度。"
               }
@@ -432,7 +432,7 @@
           "type": "text",
           "duration": 190,
           "text": {
-            "en_us": "Players within 8 blocks who restore Sanity charge your hunt; max 5 stacks. Completing a task adds 0.5 charge. Whenever accumulated progress reaches total players/6 - 1.75 (min 1), gain 1 charge. Killing the correct target adds 1 charge (up to max).",
+            "en_us": "Players recovering Sanity within 8 blocks charge your hunt, up to 5 charges. A completed task adds 0.5 progress.",
             "zh_cn": "附近 8 格内的玩家回心情值时会为你积累狩猎充能，最多 5 层。玩家完成任务时额外增加 0.5 充能进度。",
             "zh_tw": "附近 8 格內的玩家回心情值時會為你積累狩獵充能，最多 5 層。玩家完成任務時額外增加 0.5 充能進度。"
           },
@@ -512,12 +512,12 @@
             "label": "ponder.starrailexpress.label.psycho",
             "lines": [
               {
-                "en_us": "During the hunt, press the skill key to return early to your body, refunding 35% cooldown.",
+                "en_us": "Press the skill key to spend a charge, leave your killable body in place, and enter a 120s hunt: gain global instinct see-through, invincibility, black disguise, silence, no collision, a knife and lockpick.",
                 "zh_cn": "按技能键消耗一次充能，在原地留下可被击杀的本体，进入 120 秒猎杀态：获得全场的本能透视、无敌、黑色伪装、禁言、无碰撞、刀和开锁器。",
                 "zh_tw": "按技能鍵消耗一次充能，在原地留下可被擊殺的本體，進入 120 秒獵殺態：獲得全場的本能透視、無敵、黑色偽裝、禁言、無碰撞、刀和開鎖器。"
               },
               {
-                "en_us": "If your body is killed or force-killed, you die immediately.",
+                "en_us": "After the hunt, knife and lockpick are cleared and a 60s cooldown starts.",
                 "zh_cn": "猎杀态结束后刀和开锁器会被清除，并进入 60 秒冷却。",
                 "zh_tw": "獵殺態結束後刀和開鎖器會被清除，並進入 60 秒冷卻。"
               }
@@ -560,7 +560,7 @@
           "type": "text",
           "duration": 190,
           "text": {
-            "en_us": "During the hunt, press the skill key to return early to your body, refunding 35% cooldown.",
+            "en_us": "Press the skill key to spend a charge, leave your killable body in place, and enter a 120s hunt: gain global instinct see-through, invincibility, black disguise, silence, no collision, a knife and lockpick.",
             "zh_cn": "按技能键消耗一次充能，在原地留下可被击杀的本体，进入 120 秒猎杀态：获得全场的本能透视、无敌、黑色伪装、禁言、无碰撞、刀和开锁器。",
             "zh_tw": "按技能鍵消耗一次充能，在原地留下可被擊殺的本體，進入 120 秒獵殺態：獲得全場的本能透視、無敵、黑色偽裝、禁言、無碰撞、刀和開鎖器。"
           },
@@ -580,7 +580,7 @@
           "type": "text",
           "duration": 148,
           "text": {
-            "en_us": "If your body is killed or force-killed, you die immediately.",
+            "en_us": "After the hunt, knife and lockpick are cleared and a 60s cooldown starts.",
             "zh_cn": "猎杀态结束后刀和开锁器会被清除，并进入 60 秒冷却。",
             "zh_tw": "獵殺態結束後刀和開鎖器會被清除，並進入 60 秒冷卻。"
           },
@@ -662,7 +662,7 @@
           "type": "text",
           "duration": 190,
           "text": {
-            "en_us": "Press the skill key to spend a charge, leave your killable body in place, and enter a 120s hunt: gain global instinct see-through, invincibility, black disguise, silence, no collision, a knife and lockpick.",
+            "en_us": "Gain 1 charge when progress reaches the player count divided by 6 minus 1.75, with a minimum threshold of 1. Killing the right target also restores 1 charge, up to the cap.",
             "zh_cn": "每当累计进度达到场上总人数/6 - 1.75（最低为 1）时获得 1 次充能。击杀正确目标时充能次数+1（不超过上限）。",
             "zh_tw": "每當累計進度達到場上總人數/6 - 1.75（最低為 1）時獲得 1 次充能。擊殺正確目標時充能次數+1（不超過上限）。"
           },
@@ -709,7 +709,7 @@
           "type": "text",
           "duration": 190,
           "text": {
-            "en_us": "Killing the wrong role instantly ends the hunt and returns you to your body (the wrong target doesn't die).",
+            "en_us": "The target role is shown at the bottom right. Any player with that role counts.",
             "zh_cn": "右下角会显示需要击杀的职业；击杀任意同职业目标均有效。",
             "zh_tw": "右下角會顯示需要擊殺的職業；擊殺任意同職業目標均有效。"
           },
@@ -737,7 +737,7 @@
           "type": "text",
           "duration": 171,
           "text": {
-            "en_us": "After the hunt, knife and lockpick are cleared and a 60s cooldown starts.",
+            "en_us": "Choosing the wrong role ends your hunt immediately and returns you to your body. The other player survives.",
             "zh_cn": "误杀其他职业会立刻结束猎杀并返回本体(被误杀的人不会死)。",
             "zh_tw": "誤殺其他職業會立刻結束獵殺並返回本體(被誤殺的人不會死)。"
           },
@@ -784,7 +784,7 @@
           "type": "text",
           "duration": 190,
           "text": {
-            "en_us": "Killing (total players/8 + 0.5) rounded up (at least 2) players grants independent victory.",
+            "en_us": "You die immediately if your body is killed, including by a forced death.",
             "zh_cn": "本体被杀或被强制击杀时，你会立即死亡。",
             "zh_tw": "本體被殺或被強制擊殺時，你會立即死亡。"
           },
@@ -839,7 +839,7 @@
           "type": "text",
           "duration": 112,
           "text": {
-            "en_us": "击杀数达到(总人数/8 + 0.5)(向上取整)人（至少 2 人）即可独立获胜。",
+            "en_us": "Killing (total players/8 + 0.5) rounded up (at least 2) players grants independent victory.",
             "zh_cn": "击杀数达到(总人数/8 + 0.5)(向上取整)人（至少 2 人）即可独立获胜。",
             "zh_tw": "擊殺數達到(總人數/8 + 0.5)(向上取整)人（至少 2 人）即可獨立獲勝。"
           },

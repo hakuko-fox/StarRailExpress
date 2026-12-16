@@ -127,9 +127,9 @@
             "label": "ponder.starrailexpress.label.skill",
             "lines": [
               {
-                "en_us": "Click a player's avatar in your inventory to proselytize them, boosting their meeting vote weight (60s starting cd, 80s skill cd).",
-                "zh_cn": "在背包中点击玩家头像可以传教，增加其会议的投票权重（开局60秒冷却，技能冷却80秒）。",
-                "zh_tw": "在背包中點擊玩家頭像可以傳教，增加其會議的投票權重（開局60秒冷卻，技能冷卻80秒）。"
+                "en_us": "Press E to open your inventory and click a player's avatar to proselytize them, boosting their meeting vote weight (60s starting cd, 80s skill cd).",
+                "zh_cn": "按 E 打开背包，点击玩家头像可以传教，增加其会议的投票权重（开局60秒冷却，技能冷却80秒）。",
+                "zh_tw": "按 E 開啟背包，點擊玩家頭像可以傳教，增加其會議的投票權重（開局60秒冷卻，技能冷卻80秒）。"
               }
             ]
           },
@@ -159,7 +159,8 @@
             ],
             "direction": "down",
             "duration": 60,
-            "keyBind": "ability"
+            "keyBind": "inventory",
+            "text": "key.inventory"
           },
           "attachKeyFrame": true
         },
@@ -182,9 +183,9 @@
             ],
             "lines": [
               {
-                "en_us": "Click a player's avatar in your inventory to proselytize them, boosting their meeting vote weight (60s starting cd, 80s skill cd).",
-                "zh_cn": "在背包中点击玩家头像可以传教，增加其会议的投票权重（开局60秒冷却，技能冷却80秒）。",
-                "zh_tw": "在背包中點擊玩家頭像可以傳教，增加其會議的投票權重（開局60秒冷卻，技能冷卻80秒）。"
+                "en_us": "Press E to open your inventory and click a player's avatar to proselytize them, boosting their meeting vote weight (60s starting cd, 80s skill cd).",
+                "zh_cn": "按 E 打开背包，点击玩家头像可以传教，增加其会议的投票权重（开局60秒冷却，技能冷却80秒）。",
+                "zh_tw": "按 E 開啟背包，點擊玩家頭像可以傳教，增加其會議的投票權重（開局60秒冷卻，技能冷卻80秒）。"
               }
             ]
           },
@@ -198,9 +199,9 @@
           "type": "text",
           "duration": 190,
           "text": {
-            "en_us": "Click a player's avatar in your inventory to proselytize them, boosting their meeting vote weight (60s starting cd, 80s skill cd).",
-            "zh_cn": "在背包中点击玩家头像可以传教，增加其会议的投票权重（开局60秒冷却，技能冷却80秒）。",
-            "zh_tw": "在背包中點擊玩家頭像可以傳教，增加其會議的投票權重（開局60秒冷卻，技能冷卻80秒）。"
+            "en_us": "Press E to open your inventory and click a player's avatar to proselytize them, boosting their meeting vote weight (60s starting cd, 80s skill cd).",
+            "zh_cn": "按 E 打开背包，点击玩家头像可以传教，增加其会议的投票权重（开局60秒冷却，技能冷却80秒）。",
+            "zh_tw": "按 E 開啟背包，點擊玩家頭像可以傳教，增加其會議的投票權重（開局60秒冷卻，技能冷卻80秒）。"
           },
           "point": [
             3.0,

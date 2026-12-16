@@ -5,7 +5,7 @@
     "starrailexpress:role_ponder_daywalker"
   ],
   "title": {
-    "en_us": "逐日者",
+    "en_us": "Daywalker",
     "zh_cn": "逐日者",
     "zh_tw": "逐日者"
   },
@@ -18,7 +18,7 @@
     {
       "id": "faction",
       "title": {
-        "en_us": "逐日者",
+        "en_us": "Daywalker",
         "zh_cn": "逐日者",
         "zh_tw": "逐日者"
       },
@@ -98,7 +98,7 @@
           "type": "text",
           "duration": 55,
           "text": {
-            "en_us": "追逐时间的尽头。",
+            "en_us": "Chase the end of time.",
             "zh_cn": "追逐时间的尽头。",
             "zh_tw": "追逐時間的盡頭。"
           },
@@ -125,7 +125,7 @@
     {
       "id": "items",
       "title": {
-        "en_us": "逐日者",
+        "en_us": "Daywalker",
         "zh_cn": "逐日者",
         "zh_tw": "逐日者"
       },
@@ -180,7 +180,7 @@
     {
       "id": "skill",
       "title": {
-        "en_us": "逐日者",
+        "en_us": "Daywalker",
         "zh_cn": "逐日者",
         "zh_tw": "逐日者"
       },
@@ -347,7 +347,7 @@
     {
       "id": "shop",
       "title": {
-        "en_us": "逐日者",
+        "en_us": "Daywalker",
         "zh_cn": "逐日者",
         "zh_tw": "逐日者"
       },
@@ -410,7 +410,7 @@
     {
       "id": "vision",
       "title": {
-        "en_us": "逐日者",
+        "en_us": "Daywalker",
         "zh_cn": "逐日者",
         "zh_tw": "逐日者"
       },
@@ -518,7 +518,7 @@
     {
       "id": "form",
       "title": {
-        "en_us": "逐日者",
+        "en_us": "Daywalker",
         "zh_cn": "逐日者",
         "zh_tw": "逐日者"
       },
@@ -601,7 +601,7 @@
     {
       "id": "details",
       "title": {
-        "en_us": "逐日者",
+        "en_us": "Daywalker",
         "zh_cn": "逐日者",
         "zh_tw": "逐日者"
       },

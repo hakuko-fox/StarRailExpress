@@ -642,7 +642,8 @@
             ],
             "direction": "down",
             "duration": 60,
-            "keyBind": "ability"
+            "keyBind": "use",
+            "text": "key.use"
           },
           "attachKeyFrame": true
         },

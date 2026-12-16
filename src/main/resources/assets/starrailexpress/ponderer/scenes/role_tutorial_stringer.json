@@ -8,7 +8,7 @@
     "noellesroles:thread_ball"
   ],
   "title": {
-    "en_us": "丝线人",
+    "en_us": "Stringer",
     "zh_cn": "丝线人",
     "zh_tw": "絲線人"
   },
@@ -21,7 +21,7 @@
     {
       "id": "faction",
       "title": {
-        "en_us": "丝线人",
+        "en_us": "Stringer",
         "zh_cn": "丝线人",
         "zh_tw": "絲線人"
       },
@@ -101,7 +101,7 @@
           "type": "text",
           "duration": 55,
           "text": {
-            "en_us": "割开他们的喉咙。",
+            "en_us": "Cut their throats.",
             "zh_cn": "割开他们的喉咙。",
             "zh_tw": "割開他們的喉嚨。"
           },
@@ -128,7 +128,7 @@
     {
       "id": "skill",
       "title": {
-        "en_us": "丝线人",
+        "en_us": "Stringer",
         "zh_cn": "丝线人",
         "zh_tw": "絲線人"
       },
@@ -327,7 +327,7 @@
     {
       "id": "shop",
       "title": {
-        "en_us": "丝线人",
+        "en_us": "Stringer",
         "zh_cn": "丝线人",
         "zh_tw": "絲線人"
       },
@@ -407,7 +407,7 @@
     {
       "id": "vision",
       "title": {
-        "en_us": "丝线人",
+        "en_us": "Stringer",
         "zh_cn": "丝线人",
         "zh_tw": "絲線人"
       },

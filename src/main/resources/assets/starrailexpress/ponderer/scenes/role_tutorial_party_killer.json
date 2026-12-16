@@ -164,7 +164,8 @@
             ],
             "direction": "down",
             "duration": 60,
-            "keyBind": "ability"
+            "keyBind": "inventory",
+            "text": "key.inventory"
           },
           "attachKeyFrame": true
         },
@@ -212,9 +213,9 @@
           "type": "text",
           "duration": 184,
           "text": {
-            "en_us": "Click a player's avatar to cast the skill and give them the helium voice effect.",
-            "zh_cn": "点击玩家头像释放技能使目标获得氦气变声效果。",
-            "zh_tw": "點擊玩家頭像釋放技能使目標獲得氦氣變聲效果。"
+            "en_us": "Press E to open your inventory and click a player's avatar to cast the skill and give them the helium voice effect.",
+            "zh_cn": "按 E 打开背包，点击玩家头像释放技能使目标获得氦气变声效果。",
+            "zh_tw": "按 E 開啟背包，點擊玩家頭像釋放技能使目標獲得氦氣變聲效果。"
           },
           "point": [
             3.0,
@@ -227,20 +228,6 @@
         {
           "type": "idle",
           "duration": 194
-        },
-        {
-          "type": "starrailexpress:role_key",
-          "parameters": {
-            "point": [
-              3.0,
-              2.9,
-              3.0
-            ],
-            "direction": "down",
-            "duration": 60,
-            "keyBind": "ability"
-          },
-          "attachKeyFrame": true
         },
         {
           "type": "highlight_section",
@@ -292,20 +279,6 @@
         {
           "type": "idle",
           "duration": 200
-        },
-        {
-          "type": "starrailexpress:role_key",
-          "parameters": {
-            "point": [
-              3.0,
-              2.9,
-              3.0
-            ],
-            "direction": "down",
-            "duration": 60,
-            "keyBind": "ability"
-          },
-          "attachKeyFrame": true
         },
         {
           "type": "highlight_section",

@@ -71,6 +71,7 @@ public class SkillWheelScreen extends Screen {
     private final KeyMapping triggerKey;
     private final SRERole role;
     private final List<RoleSkill.Definition> skills;
+    private final RoleSkillKeys keys;
     private int hoveredIndex = -1;
     private boolean finalized = false;
 
@@ -81,7 +82,8 @@ public class SkillWheelScreen extends Screen {
         this.mode = mode;
         this.triggerKey = triggerKey;
         this.role = role;
-        this.skills = skills;
+        this.keys = RoleSkillKeys.current();
+        this.skills = mode == Mode.CAST ? skills.stream().filter(RoleSkillKeys::castable).toList() : skills;
     }
 
     @Override
@@ -191,8 +193,9 @@ public class SkillWheelScreen extends Screen {
 
             boolean hovered = (i == hoveredIndex);
             Component name = UiText.of(def.nameKey());
-            if (def.shifted()) {
-                name = name.copy().append(Component.literal(" [Shift]")
+            Component shortcut = keys.wheelShortcut(def);
+            if (!shortcut.getString().isEmpty()) {
+                name = name.copy().append(Component.literal(" [").append(shortcut).append("]")
                         .withStyle(s -> s.withColor(SRETheme.MUTED & SRETheme.RGB)));
             }
 

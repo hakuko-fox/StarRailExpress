@@ -61,8 +61,8 @@
             ],
             "direction": "down",
             "duration": 30,
-            "text": "ponder.starrailexpress.ponder.press_skill",
-            "key": "E"
+            "keyBind": "inventory",
+            "text": "key.inventory"
           }
         },
         {
@@ -155,9 +155,9 @@
         {
           "type": "text",
           "text": {
-            "en_us": "Buy a sticky note for 25 coins. Press E to write a message, then place the note in the scene or on a player's back for others to read.",
-            "zh_cn": "用 25 金币购买便利贴。按 E 写留言後，可贴在场景或玩家背上，其他玩家可以阅读。",
-            "zh_tw": "用 25 金幣購買便利貼。按 E 寫留言後，可貼在場景或玩家背上，其他玩家可以閱讀。"
+            "en_us": "Buy a sticky note for 25 coins. Press E, click “Edit Sticky Note” and write a message, then place the note in the scene or on a player's back for others to read.",
+            "zh_cn": "用 25 金币购买便利贴。按 E 打开背包，点击「编辑便利贴」写好留言后，可贴在场景或玩家背上，其他玩家可以阅读。",
+            "zh_tw": "用 25 金幣購買便利貼。按 E 開啟背包，點「編輯便利貼」寫好留言後，可貼在場景或玩家背上，其他玩家可以閱讀。"
           },
           "duration": 194,
           "point": [

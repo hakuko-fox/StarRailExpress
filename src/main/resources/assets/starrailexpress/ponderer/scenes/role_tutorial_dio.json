@@ -170,7 +170,7 @@
           "type": "text",
           "duration": 190,
           "text": {
-            "en_us": "Active skill - Time Stop: base duration 10 seconds; each successful use adds +0.5 seconds to the next; 15-second cooldown; unlocked by devouring corpses.",
+            "en_us": "Throwing Knife: Q or right-click to charge and throw; a ranged weapon.",
             "zh_cn": "飞刀：Q键或右键蓄力投掷飞刀，远程武器。",
             "zh_tw": "飛刀：Q鍵或右鍵蓄力投擲飛刀，遠程武器。"
           },
@@ -190,7 +190,7 @@
           "type": "text",
           "duration": 149,
           "text": {
-            "en_us": "The Clockmaker, Jotaro, and Sakuya can move during time stop.",
+            "en_us": "During time stop, most players but you cannot move or use items.",
             "zh_cn": "在时间停止期间，除了你以外的大部分玩家将无法移动、无法使用物品。",
             "zh_tw": "在時間停止期間，除了你以外的大部分玩家將無法移動、無法使用物品。"
           },
@@ -247,7 +247,7 @@
             "label": "ponder.starrailexpress.label.skill",
             "lines": [
               {
-                "en_us": "During time stop, most players but you cannot move or use items.",
+                "en_us": "Active skill - Time Stop: base duration 10 seconds; each successful use adds +0.5 seconds to the next; 15-second cooldown; unlocked by devouring corpses.",
                 "zh_cn": "主动技能-时间停止：基础持续时间10秒，每成功释放一次下次时长+0.5秒，冷却15秒,吸食尸体解锁。",
                 "zh_tw": "主動技能-時間停止：基礎持續時間10秒，每成功釋放一次下次時長+0.5秒，冷卻15秒,吸食屍體解鎖。"
               }
@@ -329,7 +329,7 @@
           "type": "text",
           "duration": 155,
           "text": {
-            "en_us": "During time stop, most players but you cannot move or use items.",
+            "en_us": "Active skill - Time Stop: base duration 10 seconds; each successful use adds +0.5 seconds to the next; 15-second cooldown; unlocked by devouring corpses.",
             "zh_cn": "主动技能-时间停止：基础持续时间10秒，每成功释放一次下次时长+0.5秒，冷却15秒,吸食尸体解锁。",
             "zh_tw": "主動技能-時間停止：基礎持續時間10秒，每成功釋放一次下次時長+0.5秒，冷卻15秒,吸食屍體解鎖。"
           },
@@ -412,7 +412,7 @@
           "type": "text",
           "duration": 166,
           "text": {
-            "en_us": "Throwing Knife: Q or right-click to charge and throw; a ranged weapon.",
+            "en_us": "The shop sells Throwing Knives, Power Outage, and Lockpicks.",
             "zh_cn": "商店可购买飞刀、停电、撬锁器。",
             "zh_tw": "商店可購買飛刀、停電、撬鎖器。"
           },
@@ -586,7 +586,7 @@
             "label": "ponder.starrailexpress.label.vision",
             "lines": [
               {
-                "en_us": "The shop sells Throwing Knives, Power Outage, and Lockpicks.",
+                "en_us": "You and Jotaro cannot see each other through walls.",
                 "zh_cn": "你无法透视承太郎，承太郎也无法透视到你。",
                 "zh_tw": "你無法透視承太郎，承太郎也無法透視到你。"
               }
@@ -597,7 +597,7 @@
           "type": "text",
           "duration": 148,
           "text": {
-            "en_us": "The shop sells Throwing Knives, Power Outage, and Lockpicks.",
+            "en_us": "You and Jotaro cannot see each other through walls.",
             "zh_cn": "你无法透视承太郎，承太郎也无法透视到你。",
             "zh_tw": "你無法透視承太郎，承太郎也無法透視到你。"
           },
@@ -735,7 +735,7 @@
           "type": "text",
           "duration": 190,
           "text": {
-            "en_us": "You can see through Jotaro within 7 blocks (highlighted in gold, no need to enable instinct).",
+            "en_us": "The Clockmaker, Jotaro, and Sakuya can move during time stop.",
             "zh_cn": "钟表匠、承太郎、女仆长咲夜在时间停止期间可以移动。",
             "zh_tw": "鐘錶匠、承太郎、女僕長咲夜在時間停止期間可以移動。"
           },

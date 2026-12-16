@@ -61,6 +61,7 @@
             ],
             "direction": "down",
             "duration": 30,
+            "keyBind": "ability",
             "text": "ponder.starrailexpress.ponder.press_skill"
           }
         },
@@ -280,8 +281,8 @@
             ],
             "direction": "down",
             "duration": 30,
-            "text": "ponder.starrailexpress.ponder.press_skill",
-            "key": "Shift+G"
+            "keyBind": "sneak_ability",
+            "text": "ponder.starrailexpress.ponder.press_skill"
           }
         },
         {

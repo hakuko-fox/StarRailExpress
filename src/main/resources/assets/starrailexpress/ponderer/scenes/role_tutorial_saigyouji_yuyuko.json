@@ -177,12 +177,22 @@
           }
         },
         {
+          "type": "starrailexpress:role_key",
+          "parameters": {
+            "point": [3.0, 2.9, 3.0],
+            "direction": "down",
+            "duration": 60,
+            "keyBind": "next_ability",
+            "text": "ponder.starrailexpress.ponder.press_next_ability"
+          }
+        },
+        {
           "type": "text",
           "duration": 189,
           "text": {
-            "en_us": "Use the skill key to devour corpses and players who stand idle for over 10 seconds.",
-            "zh_cn": "使用技能键可吞噬尸体、站立挂机超过10秒的玩家。",
-            "zh_tw": "使用技能鍵可吞噬屍體、站立掛機超過10秒的玩家。"
+            "en_us": "Press Y to switch between devouring a corpse and a player. Aim at a corpse or a player who has stood idle for at least 10 seconds, then press G to devour the target.",
+            "zh_cn": "按 Y 切换「吞噬尸体」或「吞噬玩家」，对准尸体或站立挂机满 10 秒的玩家，按 G 吞噬。",
+            "zh_tw": "按 Y 切換「吞噬屍體」或「吞噬玩家」，對準屍體或站立掛機滿 10 秒的玩家，按 G 吞噬。"
           },
           "point": [
             3.0,

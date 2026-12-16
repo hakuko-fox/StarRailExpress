@@ -1547,8 +1547,9 @@ public class RoleIntroduceScreen extends Screen {
                 lines.addAll(font.split(Component.translatable("screen.roleintroduce.skill.active")
                         .withStyle(ChatFormatting.GREEN, ChatFormatting.BOLD), contentWidth));
                 lines.addAll(font.split(dashes, contentWidth));
+                RoleSkillKeys keys = RoleSkillKeys.current();
                 for (RoleSkill.Definition def : actives)
-                    appendActiveSkill(def);
+                    appendActiveSkill(def, keys.trigger(def, actives));
             }
 
             List<RolePassive.Definition> passives = RolePassive.getDefinitions(role);
@@ -1568,14 +1569,9 @@ public class RoleIntroduceScreen extends Screen {
             }
         }
 
-        private void appendActiveSkill(RoleSkill.Definition def) {
+        private void appendActiveSkill(RoleSkill.Definition def, Component trigger) {
             appendSkillTitle(def.nameKey());
             List<Component> info = new ArrayList<>();
-            Component trigger = Component
-                    .translatable(def.continuous() ? "screen.roleintroduce.skill.hold"
-                            : "screen.roleintroduce.skill.press");
-            if (def.shifted())
-                trigger = Component.translatable("screen.roleintroduce.skill.shift", trigger);
             info.add(trigger);
             if (def.withTarget())
                 info.add(Component.translatable("screen.roleintroduce.skill.target"));
@@ -1588,8 +1584,6 @@ public class RoleIntroduceScreen extends Screen {
                 info.add(Component.translatable("screen.roleintroduce.skill.charges", def.maxCharges()));
             if (def.toggleable())
                 info.add(Component.translatable("screen.roleintroduce.skill.toggle"));
-            if (def.modeSwitch())
-                info.add(Component.translatable("screen.roleintroduce.skill.mode_switch"));
 
             MutableComponent infoLine = Component.empty();
             for (int i = 0; i < info.size(); i++) {

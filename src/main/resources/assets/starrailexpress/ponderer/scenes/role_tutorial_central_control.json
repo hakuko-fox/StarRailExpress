@@ -315,7 +315,7 @@
           "type": "text",
           "duration": 190,
           "text": {
-            "en_us": "[Laser Module] Costs 200 coins and can only be installed once per round. While viewing that camera, press the skill key to fire a laser along the crosshair. A hit player has their frenzy interrupted; otherwise they lose control for 5 seconds. Cooldown 120s.",
+            "en_us": "[Laser Module] Press the skill key to install it on a camera in a 15-block cone in front of you for 200 coins, once per round. Press the skill key in that feed to fire at the crosshair. A hit ends frenzy or makes a normal player lose control for 5 seconds. Cooldown is 120 seconds.",
             "zh_cn": "【激光模块】按技能键花费 200 金币为视野 15 格锥形范围内的摄像头安装，一局仅能安装一次。在对应摄像头的监控页面按下 技能键 ，可以朝画面准星方向射出激光：命中处于疯狂模式的玩家会使该玩家的疯狂模式立即结束，命中普通玩家则使其失控 5 秒，激光射击冷却为 120 秒。",
             "zh_tw": "【鐳射模組】按技能鍵花費 200 金幣為視野 15 格錐形範圍內的攝像頭安裝，一局僅能安裝一次。在對應攝像頭的監控頁面按下 技能鍵 ，可以朝畫面準星方向射出鐳射：命中處於瘋狂模式的玩家會使該玩家的瘋狂模式立即結束，命中普通玩家則使其失控 5 秒，鐳射射擊冷卻為 120 秒。"
           },
@@ -378,7 +378,7 @@
           "type": "text",
           "duration": 190,
           "text": {
-            "en_us": "Spend 100 coins in the shop for a Remote Monitoring Terminal, then right-click a monitor console to open its bound camera feed.",
+            "en_us": "Buy a Remote Monitoring Terminal from the shop and right-click a monitor console to link it.",
             "zh_cn": "商店可购买远程监控终端，右键监控台绑定。",
             "zh_tw": "商店可購買遠程監控終端，右鍵監控臺綁定。"
           },
@@ -455,7 +455,7 @@
                 "zh_tw": "你可以透視到所有監控攝像頭的位置(任務點透視)。"
               },
               {
-                "en_us": "[Infrared Scanner] Costs 150 coins. The feed gains night vision, and only while you are actually watching this camera's feed does the infrared light illuminate the watched cone: players inside it who are not hidden get highlighted, so you can pin them down through the lens. The cone follows wherever you aim the camera; leave the feed or switch cameras and this camera's infrared goes dark immediately. Cooldown 90s.",
+                "en_us": "[Infrared Scanner] Press the skill key to install it on a camera in a 15-block cone in front of you for 150 coins. The feed gains night vision. While you watch, players in view are highlighted as the camera turns. Cooldown is 90 seconds.",
                 "zh_cn": "【红外线扫描仪】按技能键花费 150 金币为视野 15 格锥形范围内的摄像头安装。该摄像头画面自带夜视效果；当你正在观看这台摄像头的监控画面时，会使监控范围内的所有玩家发光，此范围会跟随你的镜头移动。冷却 90 秒。",
                 "zh_tw": "【紅外線掃描器】按技能鍵花費 150 金幣為視野 15 格錐形範圍內的攝像頭安裝。該攝像頭畫面自帶夜視效果；當你正在觀看這臺攝像頭的監控畫面時，會使監控範圍內的所有玩家發光，此範圍會跟隨你的鏡頭移動。冷卻 90 秒。"
               }
@@ -486,7 +486,7 @@
           "type": "text",
           "duration": 190,
           "text": {
-            "en_us": "[Infrared Scanner] Costs 150 coins. The feed gains night vision, and only while you are actually watching this camera's feed does the infrared light illuminate the watched cone: players inside it who are not hidden get highlighted, so you can pin them down through the lens. The cone follows wherever you aim the camera; leave the feed or switch cameras and this camera's infrared goes dark immediately. Cooldown 90s.",
+            "en_us": "[Infrared Scanner] Press the skill key to install it on a camera in a 15-block cone in front of you for 150 coins. The feed gains night vision. While you watch, players in view are highlighted as the camera turns. Cooldown is 90 seconds.",
             "zh_cn": "【红外线扫描仪】按技能键花费 150 金币为视野 15 格锥形范围内的摄像头安装。该摄像头画面自带夜视效果；当你正在观看这台摄像头的监控画面时，会使监控范围内的所有玩家发光，此范围会跟随你的镜头移动。冷却 90 秒。",
             "zh_tw": "【紅外線掃描器】按技能鍵花費 150 金幣為視野 15 格錐形範圍內的攝像頭安裝。該攝像頭畫面自帶夜視效果；當你正在觀看這臺攝像頭的監控畫面時，會使監控範圍內的所有玩家發光，此範圍會跟隨你的鏡頭移動。冷卻 90 秒。"
           },

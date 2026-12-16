@@ -443,6 +443,16 @@
           "duration": 154
         },
         {
+          "type": "starrailexpress:role_key",
+          "parameters": {
+            "point": [3.0, 2.9, 3.0],
+            "direction": "down",
+            "duration": 60,
+            "keyBind": "ability",
+            "text": "ponder.starrailexpress.ponder.press_skill"
+          }
+        },
+        {
           "type": "text",
           "duration": 190,
           "text": {
@@ -469,6 +479,16 @@
             0,
             3
           ]
+        },
+        {
+          "type": "starrailexpress:role_key",
+          "parameters": {
+            "point": [3.0, 2.9, 3.0],
+            "direction": "down",
+            "duration": 60,
+            "keyBind": "sneak_ability",
+            "text": "ponder.starrailexpress.ponder.press_skill"
+          }
         },
         {
           "type": "text",

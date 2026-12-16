@@ -190,7 +190,7 @@
           "type": "text",
           "duration": 190,
           "text": {
-            "en_us": "A unique Halloween Reaper spawns at the map's fixed coordinate: right-click to open a shop trading items for pumpkins and coins, and deliver a Soul Contract near the Reaper to register the server-wide unique revival. Sneak with empty hands and right-click a small door to knock; each player has an independent cooldown: 60% chance for 1–2 pumpkins, 30% to spawn an undead, 10% for a candy bag; there is also a 20% chance a temporary candy Reaper appears. In Halloween rounds, the backpack shop of players who sell knives can additionally buy an 8-durability Blood Saw for 260 coins. Every 3 real tasks completed grants a 20% chance to earn a Soul Contract; after delivery, dying revives you as an unattackable Soul-Bound Wraith who wins with the faction of the nearest living player at revival. Each real task completed by a living player grants 1–2 Halloween pumpkins (candy and candy bags each have a separate 10% chance); pumpkin rewards are boosted by 30%, then halved again for the civilian faction. The Fright Gun, Bone Sword and Blood Saw are usable; gunshots, door knocks or kills near the Reaper spawn orange-gold event undead. The Pumpkin Spirit only spawns on Halloween maps and wins alone by collecting enough pumpkins.",
+            "en_us": "A single Halloween Reaper appears at a fixed point. Right-click to spend pumpkins and coins at the shop. Hand in a Soul Contract nearby to qualify for revival.",
             "zh_cn": "地图固定坐标生成唯一的万圣残月：右键打开商店用南瓜与金币兑换道具，靠近残月可交付魂契并登记复活资格。",
             "zh_tw": "地圖固定座標生成唯一的萬聖殘月：右鍵打開商店用南瓜與金幣兌換道具，靠近殘月可交付魂契並登記復活資格。"
           },
@@ -210,7 +210,7 @@
           "type": "text",
           "duration": 164,
           "text": {
-            "en_us": "潜行并空手右键小门可敲门，每名玩家拥有独立冷却：60%概率获得1–2个南瓜、30%生成亡灵、10%获得糖果袋；另有20%概率出现发糖残月。",
+            "en_us": "Sneak and right-click a small door with an empty hand to knock. Each player has a separate cooldown. You have a 60% chance of 1–2 pumpkins, 30% of an undead and 10% of a candy bag. A candy Reaper can also appear with a 20% chance.",
             "zh_cn": "潜行并空手右键小门可敲门，每名玩家拥有独立冷却：60%概率获得1–2个南瓜、30%生成亡灵、10%获得糖果袋；另有20%概率出现发糖残月。",
             "zh_tw": "潛行並空手右鍵小門可敲門，每名玩家擁有獨立冷卻：60%概率獲得1–2個南瓜、30%生成亡靈、10%獲得糖果袋；另有20%概率出現發糖殘月。"
           },
@@ -292,7 +292,7 @@
           "type": "text",
           "duration": 103,
           "text": {
-            "en_us": "万圣节事件中持有刀具的职业商店可额外以260金币购买8耐久的献血锯子。",
+            "en_us": "During Halloween, roles that have knives in their shops can also buy a Blood Saw with 8 durability for 260 coins.",
             "zh_cn": "万圣节事件中持有刀具的职业商店可额外以260金币购买8耐久的献血锯子。",
             "zh_tw": "萬聖節事件中持有刀具的職業商店可額外以260金幣購買8耐久的獻血鋸子。"
           },
@@ -339,7 +339,7 @@
           "type": "text",
           "duration": 110,
           "text": {
-            "en_us": "每完成3个真实任务有20%概率获得魂契，交付后死亡可复活为不能攻击的魂契亡灵。",
+            "en_us": "Every 3 real tasks give you a 20% chance of a Soul Contract. Turn it in to revive as a Pact Spirit who cannot attack.",
             "zh_cn": "每完成3个真实任务有20%概率获得魂契，交付后死亡可复活为不能攻击的魂契亡灵。",
             "zh_tw": "每完成3個真實任務有20%概率獲得魂契，交付後死亡可復活為不能攻擊的魂契亡靈。"
           },
@@ -414,7 +414,7 @@
           "type": "text",
           "duration": 113,
           "text": {
-            "en_us": "存活玩家每次真实完成任务基础获得1–2个活动南瓜（糖果与糖果袋另各有10%概率）。",
+            "en_us": "Each real task completed while alive earns 1–2 event pumpkins. Candy and candy bags each have an extra 10% chance to drop.",
             "zh_cn": "存活玩家每次真实完成任务基础获得1–2个活动南瓜（糖果与糖果袋另各有10%概率）。",
             "zh_tw": "存活玩家每次真實完成任務基礎獲得1–2個活動南瓜（糖果與糖果袋另各有10%概率）。"
           },
@@ -509,7 +509,7 @@
           "type": "text",
           "duration": 92,
           "text": {
-            "en_us": "枪击、敲门或靠近万圣残月击杀玩家会生成橙金色的万圣节亡灵。",
+            "en_us": "Gunshots, knocks and kills near the Halloween Reaper spawn orange-gold undead.",
             "zh_cn": "枪击、敲门或靠近万圣残月击杀玩家会生成橙金色的万圣节亡灵。",
             "zh_tw": "槍擊、敲門或靠近萬聖殘月擊殺玩家會生成橙金色的萬聖節亡靈。"
           },

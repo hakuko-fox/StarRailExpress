@@ -6,7 +6,7 @@
     "minecraft:trident"
   ],
   "title": {
-    "en_us": "祈月者",
+    "en_us": "Moon Worshipper",
     "zh_cn": "祈月者",
     "zh_tw": "祈月者"
   },
@@ -19,7 +19,7 @@
     {
       "id": "faction",
       "title": {
-        "en_us": "祈月者",
+        "en_us": "Moon Worshipper",
         "zh_cn": "祈月者",
         "zh_tw": "祈月者"
       },
@@ -71,7 +71,7 @@
           "type": "text",
           "duration": 59,
           "text": {
-            "en_us": "吞下那轮只属于你的月亮",
+            "en_us": "Swallow the moon that belongs to you alone.",
             "zh_cn": "吞下那轮只属于你的月亮",
             "zh_tw": "吞下那輪只屬於你的月亮"
           },
@@ -98,7 +98,7 @@
     {
       "id": "items",
       "title": {
-        "en_us": "祈月者",
+        "en_us": "Moon Worshipper",
         "zh_cn": "祈月者",
         "zh_tw": "祈月者"
       },
@@ -257,7 +257,7 @@
     {
       "id": "skill",
       "title": {
-        "en_us": "祈月者",
+        "en_us": "Moon Worshipper",
         "zh_cn": "祈月者",
         "zh_tw": "祈月者"
       },
@@ -376,8 +376,8 @@
             ],
             "direction": "down",
             "duration": 60,
-            "keyBind": "next_ability",
-            "text": "ponder.starrailexpress.ponder.press_next_ability"
+            "keyBind": "ability",
+            "text": "ponder.starrailexpress.ponder.press_skill"
           },
           "attachKeyFrame": true
         },
@@ -426,7 +426,7 @@
     {
       "id": "domain",
       "title": {
-        "en_us": "祈月者",
+        "en_us": "Moon Worshipper",
         "zh_cn": "祈月者",
         "zh_tw": "祈月者"
       },
@@ -540,7 +540,7 @@
     {
       "id": "bond",
       "title": {
-        "en_us": "祈月者",
+        "en_us": "Moon Worshipper",
         "zh_cn": "祈月者",
         "zh_tw": "祈月者"
       },
@@ -623,7 +623,7 @@
     {
       "id": "form",
       "title": {
-        "en_us": "祈月者",
+        "en_us": "Moon Worshipper",
         "zh_cn": "祈月者",
         "zh_tw": "祈月者"
       },
@@ -733,7 +733,7 @@
     {
       "id": "details",
       "title": {
-        "en_us": "祈月者",
+        "en_us": "Moon Worshipper",
         "zh_cn": "祈月者",
         "zh_tw": "祈月者"
       },

@@ -127,9 +127,9 @@
             "label": "ponder.starrailexpress.label.skill",
             "lines": [
               {
-                "en_us": "Use the skill-switch key to switch to skill 2; hold a mushroom and press the skill key to brew it into mushroom extract, 90s cd.",
-                "zh_cn": "可使用技能切换键切换到第二技能，手持蘑菇时按技能键可将蘑菇调制为对应蘑菇素，冷却 90 秒。",
-                "zh_tw": "可使用技能切換鍵切換到第二技能，手持蘑菇時按技能鍵可將蘑菇調製為對應蘑菇素，冷卻 90 秒。"
+                "en_us": "Press Y to select the extract skill. Hold a mushroom and press G to brew the extract. Cooldown is 90 seconds.",
+                "zh_cn": "按 Y 切换至「调制蘑菇素」，手持蘑菇再按 G 调制，冷却 90 秒。",
+                "zh_tw": "按 Y 切換至「調製蘑菇素」，手持蘑菇再按 G 調製，冷卻 90 秒。"
               }
             ]
           },
@@ -274,9 +274,9 @@
           "type": "text",
           "duration": 190,
           "text": {
-            "en_us": "Use the skill-switch key to switch to skill 2; hold a mushroom and press the skill key to brew it into mushroom extract, 90s cd.",
-            "zh_cn": "可使用技能切换键切换到第二技能，手持蘑菇时按技能键可将蘑菇调制为对应蘑菇素，冷却 90 秒。",
-            "zh_tw": "可使用技能切換鍵切換到第二技能，手持蘑菇時按技能鍵可將蘑菇調製為對應蘑菇素，冷卻 90 秒。"
+            "en_us": "Press Y to select the extract skill. Hold a mushroom and press G to brew the extract. Cooldown is 90 seconds.",
+            "zh_cn": "按 Y 切换至「调制蘑菇素」，手持蘑菇再按 G 调制，冷却 90 秒。",
+            "zh_tw": "按 Y 切換至「調製蘑菇素」，手持蘑菇再按 G 調製，冷卻 90 秒。"
           },
           "point": [
             3.0,

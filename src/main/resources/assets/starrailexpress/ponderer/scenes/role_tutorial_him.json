@@ -101,7 +101,7 @@
           "type": "text",
           "duration": 55,
           "text": {
-            "en_us": "他们视你为神明。",
+            "en_us": "They see you as a god.",
             "zh_cn": "他们视你为神明。",
             "zh_tw": "他們視你為神明。"
           },
@@ -279,9 +279,9 @@
           "type": "text",
           "duration": 190,
           "text": {
-            "en_us": "Press again to reappear, cooldown 8 seconds.",
-            "zh_cn": "再次按下即可显形，冷却 8 秒。",
-            "zh_tw": "再次按下即可顯形，冷卻 8 秒。"
+            "en_us": "Press Y to switch between Void Blink and Void Vanish. Press G to cast. Cast Void Vanish again to reappear. Cooldown is 8 seconds.",
+            "zh_cn": "按 Y 在「虚空雷闪」与「虚空隐匿」之间切换，按 G 施放。 再次施放虚空隐匿即可显形，冷却 8 秒。",
+            "zh_tw": "按 Y 在「虛空雷閃」與「虛空隱匿」之間切換，按 G 施放。 再次施放虛空隱匿即可顯形，冷卻 8 秒。"
           },
           "point": [
             3.0,

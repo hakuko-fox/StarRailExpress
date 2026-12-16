@@ -6,7 +6,7 @@
     "trainmurdermystery:lockpick"
   ],
   "title": {
-    "en_us": "纸人",
+    "en_us": "Paper Doll",
     "zh_cn": "纸人",
     "zh_tw": "紙人"
   },
@@ -19,7 +19,7 @@
     {
       "id": "faction",
       "title": {
-        "en_us": "纸人",
+        "en_us": "Paper Doll",
         "zh_cn": "纸人",
         "zh_tw": "紙人"
       },
@@ -99,7 +99,7 @@
           "type": "text",
           "duration": 55,
           "text": {
-            "en_us": "裁掉他们。",
+            "en_us": "Cut them out.",
             "zh_cn": "裁掉他们。",
             "zh_tw": "裁掉他們。"
           },
@@ -126,7 +126,7 @@
     {
       "id": "skill",
       "title": {
-        "en_us": "纸人",
+        "en_us": "Paper Doll",
         "zh_cn": "纸人",
         "zh_tw": "紙人"
       },
@@ -562,7 +562,7 @@
     {
       "id": "vision",
       "title": {
-        "en_us": "纸人",
+        "en_us": "Paper Doll",
         "zh_cn": "纸人",
         "zh_tw": "紙人"
       },

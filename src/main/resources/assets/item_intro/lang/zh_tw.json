@@ -235,7 +235,7 @@
   "item.noellesroles.cake_egg.desc": "蛋糕烹飪材料。",
   "item.noellesroles.cake_milk_bucket.desc": "蛋糕烹飪材料，可堆疊至 16 個。",
   "shop.noellesroles.undead_lord.plague_fog.desc": "腳下釋放半徑5格、持續15秒的毒霧，每秒增加8%感染並使目標反胃，不消耗靈魂。以上為默認配置。",
-  "shop.noellesroles.undead_lord.summon_charm.desc": "不消耗靈魂，在身邊召最多2只臨時亡靈，壽命45秒，獨立冷卻90秒，受統一亡靈上限限制。未生成亡靈不扣金幣，不同於Shift+R冥火招魂。以上為默認配置。",
+  "shop.noellesroles.undead_lord.summon_charm.desc": "不消耗靈魂，在身邊召最多2只臨時亡靈，壽命45秒，獨立冷卻90秒，受統一亡靈上限限制。未生成亡靈不扣金幣，不同於Shift+G冥火招魂。以上為默認配置。",
   "shop.noellesroles.undead_lord.infection_amp.desc": "60秒內亡靈攻擊感染翻倍，並使亡靈獲得迅捷，不消耗靈魂。以上為默認配置。",
   "item.noellesroles.reasoner_compass.desc": "推理師專屬物品。遊戲開始 2 分鐘後自動獲得，右鍵打開羅盤占卜介面。每次提交答案後冷卻 35 秒，全部問題推理正確即可獨立勝利。",
   "item.noellesroles.inferior_lockpick.desc": "冤魂專屬的劣質開鎖器，繼承開鎖器的開門與封鎖特性；每次成功用於開鎖後進入 15 秒冷卻。",

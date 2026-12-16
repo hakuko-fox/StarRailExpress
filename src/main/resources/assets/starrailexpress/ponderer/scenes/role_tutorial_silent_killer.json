@@ -127,9 +127,9 @@
             "label": "ponder.starrailexpress.label.skill",
             "lines": [
               {
-                "en_us": "Skill: Grand Entrance. Effect: when your balance is below 5, you can trigger this skill to kill everyone within 2.5 blocks (including the Killer team, up to 5 people).",
-                "zh_cn": "技能：华丽登场。效果：当你余额小于5的时候，可以发动此技能，使周围2格半的人死亡（包括杀手阵营，最多5人）。",
-                "zh_tw": "技能：華麗登場。效果：當你餘額小於5的時候，可以發動此技能，使周圍2格半的人死亡（包括殺手陣營，最多5人）。"
+                "en_us": "Press Y to select and G to cast. Grand Finale eliminates up to 5 players within 2.5 blocks, including killers. Outside Evil War it requires 5 coins or less. The other skill empties your balance.",
+                "zh_cn": "按 Y 切换，按 G 施放。 除邪恶战争外，华丽收场需要余额不高于 5 金币，会淘汰 2.5 格内最多 5 名玩家，包含杀手。 另一技能可清空余额。",
+                "zh_tw": "按 Y 切換，按 G 施放。 除邪惡戰爭外，華麗收場需要餘額不高於 5 金幣，會淘汰 2.5 格內最多 5 名玩家，包含殺手。 另一技能可清空餘額。"
               }
             ]
           },
@@ -220,9 +220,9 @@
           "type": "text",
           "duration": 190,
           "text": {
-            "en_us": "Skill: Grand Entrance. Effect: when your balance is below 5, you can trigger this skill to kill everyone within 2.5 blocks (including the Killer team, up to 5 people).",
-            "zh_cn": "技能：华丽登场。效果：当你余额小于5的时候，可以发动此技能，使周围2格半的人死亡（包括杀手阵营，最多5人）。",
-            "zh_tw": "技能：華麗登場。效果：當你餘額小於5的時候，可以發動此技能，使周圍2格半的人死亡（包括殺手陣營，最多5人）。"
+            "en_us": "Press Y to select and G to cast. Grand Finale eliminates up to 5 players within 2.5 blocks, including killers. Outside Evil War it requires 5 coins or less. The other skill empties your balance.",
+            "zh_cn": "按 Y 切换，按 G 施放。 除邪恶战争外，华丽收场需要余额不高于 5 金币，会淘汰 2.5 格内最多 5 名玩家，包含杀手。 另一技能可清空余额。",
+            "zh_tw": "按 Y 切換，按 G 施放。 除邪惡戰爭外，華麗收場需要餘額不高於 5 金幣，會淘汰 2.5 格內最多 5 名玩家，包含殺手。 另一技能可清空餘額。"
           },
           "point": [
             3.0,

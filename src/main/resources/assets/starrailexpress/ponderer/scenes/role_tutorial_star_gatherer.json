@@ -5,7 +5,7 @@
     "noellesroles:star_scepter"
   ],
   "title": {
-    "en_us": "摘星者",
+    "en_us": "Star Gatherer",
     "zh_cn": "摘星者",
     "zh_tw": "摘星者"
   },
@@ -18,7 +18,7 @@
     {
       "id": "faction",
       "title": {
-        "en_us": "摘星者",
+        "en_us": "Star Gatherer",
         "zh_cn": "摘星者",
         "zh_tw": "摘星者"
       },
@@ -70,7 +70,7 @@
           "type": "text",
           "duration": 59,
           "text": {
-            "en_us": "把坠落的光重新挂回天上",
+            "en_us": "Hang the fallen light back in the sky.",
             "zh_cn": "把坠落的光重新挂回天上",
             "zh_tw": "把墜落的光重新掛回天上"
           },
@@ -97,7 +97,7 @@
     {
       "id": "items",
       "title": {
-        "en_us": "摘星者",
+        "en_us": "Star Gatherer",
         "zh_cn": "摘星者",
         "zh_tw": "摘星者"
       },
@@ -196,7 +196,8 @@
             ],
             "direction": "down",
             "duration": 60,
-            "keyBind": "ability"
+            "keyBind": "use",
+            "text": "key.use"
           },
           "attachKeyFrame": true
         },
@@ -321,7 +322,7 @@
     {
       "id": "skill",
       "title": {
-        "en_us": "摘星者",
+        "en_us": "Star Gatherer",
         "zh_cn": "摘星者",
         "zh_tw": "摘星者"
       },
@@ -645,7 +646,7 @@
     {
       "id": "domain",
       "title": {
-        "en_us": "摘星者",
+        "en_us": "Star Gatherer",
         "zh_cn": "摘星者",
         "zh_tw": "摘星者"
       },
@@ -747,7 +748,7 @@
     {
       "id": "bond",
       "title": {
-        "en_us": "摘星者",
+        "en_us": "Star Gatherer",
         "zh_cn": "摘星者",
         "zh_tw": "摘星者"
       },
@@ -830,7 +831,7 @@
     {
       "id": "details",
       "title": {
-        "en_us": "摘星者",
+        "en_us": "Star Gatherer",
         "zh_cn": "摘星者",
         "zh_tw": "摘星者"
       },
@@ -954,6 +955,16 @@
         {
           "type": "idle",
           "duration": 168
+        },
+        {
+          "type": "starrailexpress:role_key",
+          "parameters": {
+            "point": [3.0, 2.9, 3.0],
+            "direction": "down",
+            "duration": 60,
+            "keyBind": "ability",
+            "text": "ponder.starrailexpress.ponder.press_skill"
+          }
         },
         {
           "type": "text",

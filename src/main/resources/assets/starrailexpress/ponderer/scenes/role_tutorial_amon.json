@@ -155,7 +155,7 @@
             "label": "ponder.starrailexpress.label.skill",
             "lines": [
               {
-                "en_us": "On usurp, the host is killed (leaving an unidentified corpse) and you take their position, skin and name.",
+                "en_us": "Stay inside the host for 60 seconds, then sneak and press the skill key to take over. If the host dies, you return to their last position.",
                 "zh_cn": "阿蒙需要在宿主身上停留 60 秒后按潜行+技能键才能夺舍宿主。若宿主死亡，你会回到宿主生前的位置。",
                 "zh_tw": "阿蒙需要在宿主身上停留 60 秒後按潛行+技能鍵才能奪舍宿主。若宿主死亡，你會回到宿主生前的位置。"
               }
@@ -278,7 +278,7 @@
             ],
             "direction": "down",
             "duration": 60,
-            "keyBind": "ability"
+            "keyBind": "sneak_ability"
           },
           "attachKeyFrame": true
         },
@@ -348,7 +348,7 @@
           "type": "text",
           "duration": 190,
           "text": {
-            "en_us": "On usurp, the host is killed (leaving an unidentified corpse) and you take their position, skin and name.",
+            "en_us": "Stay inside the host for 60 seconds, then sneak and press the skill key to take over. If the host dies, you return to their last position.",
             "zh_cn": "阿蒙需要在宿主身上停留 60 秒后按潜行+技能键才能夺舍宿主。若宿主死亡，你会回到宿主生前的位置。",
             "zh_tw": "阿蒙需要在宿主身上停留 60 秒後按潛行+技能鍵才能奪舍宿主。若宿主死亡，你會回到宿主生前的位置。"
           },
@@ -570,12 +570,12 @@
                 "zh_tw": "每個時之蟲潛伏 75 秒後，該宿主被同化，可被阿蒙寄宿，並成為成熟宿主。"
               },
               {
-                "en_us": "Click a mature host in your inventory to inhabit: you shrink greatly and slip inside them, following along but unable to control them. You must stay on them 60s, then sneak + skill key to usurp them. If the target dies, you return to where you inhabited.",
+                "en_us": "Open your inventory and click a mature host. You shrink and move with them, but you cannot control them.",
                 "zh_cn": "在背包中点选成熟宿主进行寄宿：寄宿后你的体型大幅缩小并潜入其体内跟随宿主移动，但你无法操控宿主。",
                 "zh_tw": "在背包中點選成熟宿主進行寄宿：寄宿後你的體型大幅縮小並潛入其體內跟隨宿主移動，但你無法操控宿主。"
               },
               {
-                "en_us": "Survive 80 seconds or kill everyone for independent victory; if found and killed, the originally-scheduled side wins.",
+                "en_us": "Your inhabited form reverts to a backup ability (consume one on a lethal hit to blink away and briefly turn invincible); you glow throughout for the hunt, while stealing a random item from each player (except keys and letters; guns/revolvers are copied, not taken). If your hotbar can't hold stolen items, they go into a non-full storage bag.",
                 "zh_cn": "寄宿体回归为备用能力（受致命伤时消耗 1 个瞬移逃脱并短暂无敌），你全程发光供众人追猎，同时窃取每名玩家的随机一件物品（钥匙与信件除外；枪/左轮为复制而非夺走）。若快捷栏无法存放偷来的物品，会自动放入未满的收纳袋。",
                 "zh_tw": "寄宿體回歸為備用能力（受致命傷時消耗 1 個瞬移逃脫並短暫無敵），你全程發光供眾人追獵，同時竊取每名玩家的隨機一件物品（鑰匙與信件除外；槍/左輪為複製而非奪走）。若快捷欄無法存放偷來的物品，會自動放入未滿的收納袋。"
               }
@@ -607,7 +607,7 @@
           "type": "text",
           "duration": 190,
           "text": {
-            "en_us": "Click a mature host in your inventory to inhabit: you shrink greatly and slip inside them, following along but unable to control them. You must stay on them 60s, then sneak + skill key to usurp them. If the target dies, you return to where you inhabited.",
+            "en_us": "Open your inventory and click a mature host. You shrink and move with them, but you cannot control them.",
             "zh_cn": "在背包中点选成熟宿主进行寄宿：寄宿后你的体型大幅缩小并潜入其体内跟随宿主移动，但你无法操控宿主。",
             "zh_tw": "在背包中點選成熟宿主進行寄宿：寄宿後你的體型大幅縮小並潛入其體內跟隨宿主移動，但你無法操控宿主。"
           },
@@ -635,7 +635,7 @@
           "type": "text",
           "duration": 190,
           "text": {
-            "en_us": "Survive 80 seconds or kill everyone for independent victory; if found and killed, the originally-scheduled side wins.",
+            "en_us": "Your inhabited form reverts to a backup ability (consume one on a lethal hit to blink away and briefly turn invincible); you glow throughout for the hunt, while stealing a random item from each player (except keys and letters; guns/revolvers are copied, not taken). If your hotbar can't hold stolen items, they go into a non-full storage bag.",
             "zh_cn": "寄宿体回归为备用能力（受致命伤时消耗 1 个瞬移逃脱并短暂无敌），你全程发光供众人追猎，同时窃取每名玩家的随机一件物品（钥匙与信件除外；枪/左轮为复制而非夺走）。若快捷栏无法存放偷来的物品，会自动放入未满的收纳袋。",
             "zh_tw": "寄宿體回歸為備用能力（受致命傷時消耗 1 個瞬移逃脫並短暫無敵），你全程發光供眾人追獵，同時竊取每名玩家的隨機一件物品（鑰匙與信件除外；槍/左輪為複製而非奪走）。若快捷欄無法存放偷來的物品，會自動放入未滿的收納袋。"
           },
@@ -736,7 +736,7 @@
             "label": "ponder.starrailexpress.label.psycho",
             "lines": [
               {
-                "en_us": "When you'd take a lethal hit, as long as any mature host exists you don't die — instead you randomly slip into a mature host (killing it); only with no mature hosts do you truly die.",
+                "en_us": "On usurp, the host is killed (leaving an unidentified corpse) and you take their position, skin and name.",
                 "zh_cn": "完成夺舍时，该宿主被杀死（留下一具死因不明的尸体），你顶替其位置、皮肤与名字。",
                 "zh_tw": "完成奪舍時，該宿主被殺死（留下一具死因不明的屍體），你頂替其位置、皮膚與名字。"
               }
@@ -779,7 +779,7 @@
           "type": "text",
           "duration": 190,
           "text": {
-            "en_us": "When you'd take a lethal hit, as long as any mature host exists you don't die — instead you randomly slip into a mature host (killing it); only with no mature hosts do you truly die.",
+            "en_us": "On usurp, the host is killed (leaving an unidentified corpse) and you take their position, skin and name.",
             "zh_cn": "完成夺舍时，该宿主被杀死（留下一具死因不明的尸体），你顶替其位置、皮肤与名字。",
             "zh_tw": "完成奪舍時，該宿主被殺死（留下一具死因不明的屍體），你頂替其位置、皮膚與名字。"
           },
@@ -859,7 +859,7 @@
           "type": "text",
           "duration": 190,
           "text": {
-            "en_us": "Finale: when the game is about to settle, if you're alive with at least 1 backup host, the game doesn't end; an 80-second [Find Amon] finale begins.",
+            "en_us": "When you'd take a lethal hit, as long as any mature host exists you don't die — instead you randomly slip into a mature host (killing it); only with no mature hosts do you truly die.",
             "zh_cn": "当你将受到致命伤时，只要存在任一成熟宿主，你便不会死亡，而是随机遁入一名成熟宿主（并使该宿主死亡）；只有在没有成熟宿主时你才会真正死亡。",
             "zh_tw": "當你將受到致命傷時，只要存在任一成熟宿主，你便不會死亡，而是隨機遁入一名成熟宿主（並使該宿主死亡）；只有在沒有成熟宿主時你才會真正死亡。"
           },
@@ -879,7 +879,7 @@
           "type": "text",
           "duration": 190,
           "text": {
-            "en_us": "Your inhabited form reverts to a backup ability (consume one on a lethal hit to blink away and briefly turn invincible); you glow throughout for the hunt, while stealing a random item from each player (except keys and letters; guns/revolvers are copied, not taken). If your hotbar can't hold stolen items, they go into a non-full storage bag.",
+            "en_us": "Finale: when the game is about to settle, if you're alive with at least 1 backup host, the game doesn't end; an 80-second [Find Amon] finale begins.",
             "zh_cn": "终幕：当游戏即将结算时，若你存活且至少有 1 个备选宿主，游戏不会结束，而是进入 80 秒的「寻找阿蒙」终幕。",
             "zh_tw": "終幕：當遊戲即將結算時，若你存活且至少有 1 個備選宿主，遊戲不會結束，而是進入 80 秒的「尋找阿蒙」終幕。"
           },
@@ -934,7 +934,7 @@
           "type": "text",
           "duration": 113,
           "text": {
-            "en_us": "撑过 80 秒或杀光所有人即可独立获胜；若被找出并击杀，则由本来待结算的一方获胜。",
+            "en_us": "Survive for 80 seconds or eliminate everyone else to win alone. If the hunters find and kill you, the side that was about to win takes the victory.",
             "zh_cn": "撑过 80 秒或杀光所有人即可独立获胜；若被找出并击杀，则由本来待结算的一方获胜。",
             "zh_tw": "撐過 80 秒或殺光所有人即可獨立獲勝；若被找出並擊殺，則由本來待結算的一方獲勝。"
           },

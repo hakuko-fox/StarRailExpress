@@ -31,6 +31,7 @@ import io.wifi.starrailexpress.api.SRERole;
 import io.wifi.starrailexpress.util.ShopEntry;
 import org.agmas.noellesroles.init.RoleInitialItems;
 import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
@@ -1339,8 +1340,16 @@ public final class PonderSreExtension {
         if (key != null && !key.isBlank()) {
             return key;
         }
-        KeyMapping mapping = switch (keyBind == null ? "" : keyBind.toLowerCase(java.util.Locale.ROOT)) {
+        String binding = keyBind == null ? "" : keyBind.toLowerCase(java.util.Locale.ROOT);
+        boolean sneak = binding.startsWith("sneak_");
+        if (sneak) {
+            binding = binding.substring("sneak_".length());
+        }
+        KeyMapping mapping = switch (binding) {
             case "next_ability", "next" -> NoellesrolesClient.nextAbilityBind;
+            case "inventory" -> Minecraft.getInstance().options.keyInventory;
+            case "use" -> Minecraft.getInstance().options.keyUse;
+            case "attack" -> Minecraft.getInstance().options.keyAttack;
             case "guess_role_note" -> NoellesrolesClient.roleGuessNoteClientBind;
             case "map_intro" -> NoellesrolesClient.mapIntroClientBind;
             case "task_instinct" -> NoellesrolesClient.taskInstinctBind;
@@ -1350,7 +1359,11 @@ public final class PonderSreExtension {
             return "?";
         }
         String keyName = mapping.getTranslatedKeyMessage().getString();
-        return keyName.isBlank() ? "?" : keyName;
+        if (keyName.isBlank()) {
+            return "?";
+        }
+        return sneak ? Minecraft.getInstance().options.keyShift.getTranslatedKeyMessage().getString()
+                + " + " + keyName : keyName;
     }
 
     /** 说明文字：翻译键写法按当前语言解析，其余按原文显示。 */

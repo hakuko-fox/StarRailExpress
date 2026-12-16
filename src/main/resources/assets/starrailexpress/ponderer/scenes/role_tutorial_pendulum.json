@@ -8,7 +8,7 @@
     "noellesroles:clock_hammer"
   ],
   "title": {
-    "en_us": "钟摆",
+    "en_us": "Pendulum",
     "zh_cn": "钟摆",
     "zh_tw": "鐘擺"
   },
@@ -21,7 +21,7 @@
     {
       "id": "faction",
       "title": {
-        "en_us": "钟摆",
+        "en_us": "Pendulum",
         "zh_cn": "钟摆",
         "zh_tw": "鐘擺"
       },
@@ -73,7 +73,7 @@
           "type": "text",
           "duration": 55,
           "text": {
-            "en_us": "滴答~滴答~",
+            "en_us": "Tick, tock. Tick, tock.",
             "zh_cn": "滴答~滴答~",
             "zh_tw": "滴答~滴答~"
           },
@@ -100,7 +100,7 @@
     {
       "id": "skill",
       "title": {
-        "en_us": "钟摆",
+        "en_us": "Pendulum",
         "zh_cn": "钟摆",
         "zh_tw": "鐘擺"
       },
@@ -299,7 +299,7 @@
     {
       "id": "shop",
       "title": {
-        "en_us": "钟摆",
+        "en_us": "Pendulum",
         "zh_cn": "钟摆",
         "zh_tw": "鐘擺"
       },
@@ -406,7 +406,7 @@
     {
       "id": "vision",
       "title": {
-        "en_us": "钟摆",
+        "en_us": "Pendulum",
         "zh_cn": "钟摆",
         "zh_tw": "鐘擺"
       },
@@ -456,6 +456,16 @@
                 "zh_tw": "定擺：標記視線內10格內的玩家，4秒後若目標仍在原點28格內，將其擺回原點並禁錮8秒。每20秒恢復一次，可儲存3次。"
               }
             ]
+          }
+        },
+        {
+          "type": "starrailexpress:role_key",
+          "parameters": {
+            "point": [3.0, 2.9, 3.0],
+            "direction": "down",
+            "duration": 60,
+            "keyBind": "sneak_ability",
+            "text": "ponder.starrailexpress.ponder.press_skill"
           }
         },
         {

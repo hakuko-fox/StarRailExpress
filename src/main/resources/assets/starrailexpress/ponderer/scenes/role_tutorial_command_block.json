@@ -5,7 +5,7 @@
     "starrailexpress:role_ponder_command_block"
   ],
   "title": {
-    "en_us": "命令方块",
+    "en_us": "Command Block",
     "zh_cn": "命令方块",
     "zh_tw": "命令方塊"
   },
@@ -18,7 +18,7 @@
     {
       "id": "event_start",
       "title": {
-        "en_us": "命令方块",
+        "en_us": "Command Block",
         "zh_cn": "命令方块",
         "zh_tw": "命令方塊"
       },
@@ -174,7 +174,7 @@
     {
       "id": "abnormal",
       "title": {
-        "en_us": "命令方块",
+        "en_us": "Command Block",
         "zh_cn": "命令方块",
         "zh_tw": "命令方塊"
       },
@@ -338,7 +338,7 @@
     {
       "id": "field_event",
       "title": {
-        "en_us": "命令方块",
+        "en_us": "Command Block",
         "zh_cn": "命令方块",
         "zh_tw": "命令方塊"
       },
@@ -436,7 +436,7 @@
     {
       "id": "settle",
       "title": {
-        "en_us": "命令方块",
+        "en_us": "Command Block",
         "zh_cn": "命令方块",
         "zh_tw": "命令方塊"
       },

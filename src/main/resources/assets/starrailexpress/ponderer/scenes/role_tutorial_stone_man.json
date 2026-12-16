@@ -8,7 +8,7 @@
     "noellesroles:summon_rolling_stone"
   ],
   "title": {
-    "en_us": "方块石头人",
+    "en_us": "Stone Man",
     "zh_cn": "方块石头人",
     "zh_tw": "方塊石頭人"
   },
@@ -21,7 +21,7 @@
     {
       "id": "faction",
       "title": {
-        "en_us": "方块石头人",
+        "en_us": "Stone Man",
         "zh_cn": "方块石头人",
         "zh_tw": "方塊石頭人"
       },
@@ -101,7 +101,7 @@
           "type": "text",
           "duration": 65,
           "text": {
-            "en_us": "用坚硬的身体和长枪清除乘客。",
+            "en_us": "Use your stone body and spear to clear out the passengers.",
             "zh_cn": "用坚硬的身体和长枪清除乘客。",
             "zh_tw": "用堅硬的身體和長槍清除乘客。"
           },
@@ -128,7 +128,7 @@
     {
       "id": "skill",
       "title": {
-        "en_us": "方块石头人",
+        "en_us": "Stone Man",
         "zh_cn": "方块石头人",
         "zh_tw": "方塊石頭人"
       },
@@ -298,7 +298,7 @@
     {
       "id": "details",
       "title": {
-        "en_us": "方块石头人",
+        "en_us": "Stone Man",
         "zh_cn": "方块石头人",
         "zh_tw": "方塊石頭人"
       },

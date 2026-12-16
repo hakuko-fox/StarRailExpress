@@ -7,7 +7,7 @@
     "trainmurdermystery:lockpick"
   ],
   "title": {
-    "en_us": "烛影",
+    "en_us": "Candle Shade",
     "zh_cn": "烛影",
     "zh_tw": "燭影"
   },
@@ -20,7 +20,7 @@
     {
       "id": "faction",
       "title": {
-        "en_us": "烛影",
+        "en_us": "Candle Shade",
         "zh_cn": "烛影",
         "zh_tw": "燭影"
       },
@@ -100,7 +100,7 @@
           "type": "text",
           "duration": 55,
           "text": {
-            "en_us": "烛火摇曳的灯笼。",
+            "en_us": "A lantern flickers in the candlelight.",
             "zh_cn": "烛火摇曳的灯笼。",
             "zh_tw": "燭火搖曳的燈籠。"
           },
@@ -127,7 +127,7 @@
     {
       "id": "skill",
       "title": {
-        "en_us": "烛影",
+        "en_us": "Candle Shade",
         "zh_cn": "烛影",
         "zh_tw": "燭影"
       },
@@ -272,7 +272,7 @@
     {
       "id": "vision",
       "title": {
-        "en_us": "烛影",
+        "en_us": "Candle Shade",
         "zh_cn": "烛影",
         "zh_tw": "燭影"
       },
@@ -355,7 +355,7 @@
     {
       "id": "details",
       "title": {
-        "en_us": "烛影",
+        "en_us": "Candle Shade",
         "zh_cn": "烛影",
         "zh_tw": "燭影"
       },

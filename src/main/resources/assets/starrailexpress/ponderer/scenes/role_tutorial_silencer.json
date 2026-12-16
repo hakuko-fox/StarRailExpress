@@ -259,7 +259,8 @@
             ],
             "direction": "down",
             "duration": 60,
-            "keyBind": "ability"
+            "keyBind": "inventory",
+            "text": "key.inventory"
           },
           "attachKeyFrame": true
         },
@@ -307,9 +308,9 @@
           "type": "text",
           "duration": 190,
           "text": {
-            "en_us": "Open the skill page and click a player's avatar to cast; the target enters these stages in order",
-            "zh_cn": "打开技能页面点击玩家头像释放技能,使目标按次序进入以下阶段",
-            "zh_tw": "打開技能頁面點擊玩家頭像釋放技能,使目標按次序進入以下階段"
+            "en_us": "Press E to open your inventory and click a player's avatar to cast; the target enters these stages in order",
+            "zh_cn": "按 E 打开背包，点击玩家头像释放技能,使目标按次序进入以下阶段",
+            "zh_tw": "按 E 開啟背包，點擊玩家頭像釋放技能,使目標按次序進入以下階段"
           },
           "point": [
             3.0,
@@ -322,20 +323,6 @@
         {
           "type": "idle",
           "duration": 200
-        },
-        {
-          "type": "starrailexpress:role_key",
-          "parameters": {
-            "point": [
-              3.0,
-              2.9,
-              3.0
-            ],
-            "direction": "down",
-            "duration": 60,
-            "keyBind": "ability"
-          },
-          "attachKeyFrame": true
         },
         {
           "type": "highlight_section",

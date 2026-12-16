@@ -665,7 +665,7 @@
           "type": "text",
           "duration": 74,
           "text": {
-            "en_us": "被灭火器喷射的玩家燃烧值每秒降低20点",
+            "en_us": "Players hit by the spray lose 20 heat per second.",
             "zh_cn": "被灭火器喷射的玩家燃烧值每秒降低20点",
             "zh_tw": "被滅火器噴射的玩家燃燒值每秒降低20點"
           },

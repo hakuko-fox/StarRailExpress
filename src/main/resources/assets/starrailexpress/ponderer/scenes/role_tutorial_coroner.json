@@ -252,7 +252,7 @@
             "label": "ponder.starrailexpress.label.skill",
             "lines": [
               {
-                "en_us": "Right-click an unobstructed real corpse within 5 blocks to privately reveal its name and role at death in the center of your screen.",
+                "en_us": "You can drop the scanner once its cooldown ends. You cannot drop it for the first 150 seconds after starting as or becoming the Coroner.",
                 "zh_cn": "扫描仪可以在冷却结束后丢弃。开局或本局首次成为验尸官后的150秒内无法丢弃。",
                 "zh_tw": "掃描器可以在冷卻結束後丟棄。開局或本局首次成為驗屍官後的150秒內無法丟棄。"
               }
@@ -279,7 +279,7 @@
             ],
             "lines": [
               {
-                "en_us": "Right-click an unobstructed real corpse within 5 blocks to privately reveal its name and role at death in the center of your screen.",
+                "en_us": "You can drop the scanner once its cooldown ends. You cannot drop it for the first 150 seconds after starting as or becoming the Coroner.",
                 "zh_cn": "扫描仪可以在冷却结束后丢弃。开局或本局首次成为验尸官后的150秒内无法丢弃。",
                 "zh_tw": "掃描器可以在冷卻結束後丟棄。開局或本局首次成為驗屍官後的150秒內無法丟棄。"
               }
@@ -312,7 +312,7 @@
           "type": "text",
           "duration": 190,
           "text": {
-            "en_us": "Right-click an unobstructed real corpse within 5 blocks to privately reveal its name and role at death in the center of your screen.",
+            "en_us": "You can drop the scanner once its cooldown ends. You cannot drop it for the first 150 seconds after starting as or becoming the Coroner.",
             "zh_cn": "扫描仪可以在冷却结束后丢弃。开局或本局首次成为验尸官后的150秒内无法丢弃。",
             "zh_tw": "掃描器可以在冷卻結束後丟棄。開局或本局首次成為驗屍官後的150秒內無法丟棄。"
           },
@@ -419,7 +419,7 @@
           "type": "text",
           "duration": 157,
           "text": {
-            "en_us": "Buy a Portable Identity Scanner for 125 coins.",
+            "en_us": "Buy a Portable Identity Scanner. Right-click a body within 5 blocks to see the name and role at death on your screen. You cannot drop the scanner during the 120-second cooldown.",
             "zh_cn": "商店可购买随身身份扫描仪，右键瞄准5格内的尸体，会在自己屏幕中央显示死者姓名和死亡时的职业，冷却120秒，冷却期间不可丢弃扫描仪。",
             "zh_tw": "商店可購買隨身身份掃描器，右鍵瞄準5格內的屍體，會在自己螢幕中央顯示死者姓名和死亡時的職業，冷卻120秒，冷卻期間不可丟棄掃描器。"
           },

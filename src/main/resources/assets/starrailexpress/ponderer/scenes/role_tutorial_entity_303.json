@@ -6,7 +6,7 @@
     "trainmurdermystery:lockpick"
   ],
   "title": {
-    "en_us": "实体303",
+    "en_us": "Entity 303",
     "zh_cn": "实体303",
     "zh_tw": "實體303"
   },
@@ -19,7 +19,7 @@
     {
       "id": "faction",
       "title": {
-        "en_us": "实体303",
+        "en_us": "Entity 303",
         "zh_cn": "实体303",
         "zh_tw": "實體303"
       },
@@ -99,7 +99,7 @@
           "type": "text",
           "duration": 55,
           "text": {
-            "en_us": "撕开他们的脸。",
+            "en_us": "Tear away their faces.",
             "zh_cn": "撕开他们的脸。",
             "zh_tw": "撕開他們的臉。"
           },
@@ -126,7 +126,7 @@
     {
       "id": "form",
       "title": {
-        "en_us": "实体303",
+        "en_us": "Entity 303",
         "zh_cn": "实体303",
         "zh_tw": "實體303"
       },
@@ -372,7 +372,7 @@
     {
       "id": "details",
       "title": {
-        "en_us": "实体303",
+        "en_us": "Entity 303",
         "zh_cn": "实体303",
         "zh_tw": "實體303"
       },
