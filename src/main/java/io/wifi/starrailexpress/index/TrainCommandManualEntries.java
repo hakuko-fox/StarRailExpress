@@ -146,6 +146,7 @@ public final class TrainCommandManualEntries {
                     e("changerole", "/changeRole"),
                     e("changemodifier", "/changeModifier"),
                     e("forcerole", "/forceRole"),
+                    e("persistent_role", "/force-role"),
                     e("forcemodifier", "/forceModifier"),
                     e("setrolecount", "/setRoleCount"),
                     e("setroleweight", "/setRoleWeight"),

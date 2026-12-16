@@ -1035,9 +1035,12 @@ public class SREMurderGameMode extends GameMode {
                         (existing, replacement) -> existing, // 如果键重复，保留第一个值
                         LinkedHashMap::new));
         var hashMap = new LinkedHashMap<>(collect);
-        // Reserve the actual, already expanded role instances before faction/random assignment.
-        var finalRoster = new ArrayList<SRERole>(forcedSet.members());
-        expandedRoles.forEach(instance -> finalRoster.add(instance.role()));
+        // 绑定搭档已在可分配池内。只加实际派给玩家的职业，避免重复计数或计入已作废的强制职业。
+        var finalRoster = new ArrayList<SRERole>();
+        for (var assigned : roleAssignments.values()) {
+            if (assigned != null) finalRoster.add(assigned);
+        }
+        hashMap.keySet().forEach(instance -> finalRoster.add(instance.role()));
         List<ServerPlayer> shuffledForCards = new ArrayList<>(unassignedPlayers);
         Collections.shuffle(shuffledForCards);
         for (ServerPlayer player : shuffledForCards) {

@@ -468,7 +468,8 @@ public final class ForcedRolePlanner {
             return ForcedSet.empty();
         }
         List<SRERole> primaries = new ArrayList<>();
-        List<SRERole> companions = new ArrayList<>();
+        Map<SRERole, Integer> assigned = new LinkedHashMap<>();
+        Map<SRERole, Integer> required = new LinkedHashMap<>();
         List<SRERole> safePrimaries = new ArrayList<>();
         Map<UUID, SRERole> applied = new LinkedHashMap<>();
         List<SRERole> dropped = new ArrayList<>();
@@ -502,11 +503,17 @@ public final class ForcedRolePlanner {
 
             applied.put(entry.getKey(), role);
             primaries.add(role);
+            int copies = assigned.merge(role, 1, Integer::sum);
             for (int i = 1; i < group.size(); i++) {
-                companions.add(group.get(i));
+                required.merge(group.get(i), copies, Math::max);
             }
         }
 
+        // 持续指定会预先分配整条绑定链。扣除真正分给玩家的成员，多条路径到达同一成员只补一次。
+        List<SRERole> companions = new ArrayList<>();
+        required.forEach((role, count) -> {
+            for (int i = assigned.getOrDefault(role, 0); i < count; i++) companions.add(role);
+        });
         List<SRERole> members = new ArrayList<>(primaries);
         members.addAll(companions);
         Collection<SRERole> registry = context == null ? null : context.roleRegistry();

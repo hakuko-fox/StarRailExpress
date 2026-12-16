@@ -176,6 +176,50 @@ class ForcedRolePlannerTest {
     }
 
     @Test
+    void persistentGroupAlreadyAssignedToPlayersDoesNotReserveSlotsTwice() {
+        NormalRole primary = role("persistent_primary", RoleTeam.KILLER);
+        NormalRole partner = role("persistent_partner", RoleTeam.SHERIFF);
+        NormalRole last = role("persistent_last", RoleTeam.CIVILIAN);
+        primary.addOccupationRoleOnce(partner);
+        partner.addOccupationRoleOnce(last);
+        Map<UUID, SRERole> assigned = new HashMap<>();
+        for (var member : org.agmas.harpymodloader.Harpymodloader.getOccupationRoleGroup(primary)) {
+            assigned.put(UUID.randomUUID(), member);
+        }
+        assertEquals(3, assigned.size());
+        var plan = ForcedRolePlanner.resolve(assigned, context(primary, partner, last));
+        assertEquals(assigned, plan.applied());
+        assertEquals(3, plan.memberCount());
+        assertEquals(1, plan.vigilanteSlots());
+        assertTrue(plan.companions().isEmpty());
+    }
+
+    @Test
+    void partialBindingChainAddsOnlyTheUnassignedRole() {
+        NormalRole primary = role("partial_primary", RoleTeam.KILLER);
+        NormalRole partner = role("partial_partner", RoleTeam.SHERIFF);
+        NormalRole last = role("partial_last", RoleTeam.CIVILIAN);
+        primary.addOccupationRoleOnce(partner);
+        partner.addOccupationRoleOnce(last);
+        var plan = ForcedRolePlanner.resolve(Map.of(UUID.randomUUID(), primary, UUID.randomUUID(), partner),
+                context(primary, partner, last));
+        assertEquals(List.of(last), plan.companions());
+        assertEquals(3, plan.memberCount());
+    }
+
+    @Test
+    void explicitlyRepeatedPrimaryStillHasEnoughCompanions() {
+        NormalRole primary = role("repeated_primary", RoleTeam.KILLER);
+        NormalRole partner = role("repeated_partner", RoleTeam.CIVILIAN);
+        primary.addOccupationRoleOnce(partner);
+        var plan = ForcedRolePlanner.resolve(Map.of(UUID.randomUUID(), primary, UUID.randomUUID(), primary,
+                UUID.randomUUID(), partner), context(primary, partner));
+        assertEquals(List.of(partner), plan.companions());
+        assertEquals(4, plan.memberCount());
+        assertEquals(2, plan.killerSlots());
+    }
+
+    @Test
     void resolveHandlesPoolerAndStarGathererCombination() {
         // 祈月者 + 摘星者：既是绑定刷新，又与水鬼 / 愚者互斥，而且各占 2 个位置
         SRERole pooler = role("pooler_combo", RoleTeam.KILLER).setOccupiedRoleCount(2);
