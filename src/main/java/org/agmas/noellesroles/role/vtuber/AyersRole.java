@@ -4,11 +4,11 @@ import io.wifi.starrailexpress.SRE;
 import io.wifi.starrailexpress.api.NormalRole;
 import io.wifi.starrailexpress.api.RoleSkill;
 import io.wifi.starrailexpress.api.data.RoleData;
+import io.wifi.starrailexpress.event.GameUtilityEvents;
 import io.wifi.starrailexpress.game.GameUtils;
 import io.wifi.starrailexpress.index.TMMItems;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.player.Player;
 import org.agmas.noellesroles.init.ModEffects;
 import org.agmas.noellesroles.role.ModRoles;
@@ -33,13 +33,15 @@ public class AyersRole extends NormalRole {
     @Override public boolean canUseInstinct(Player player) { return false; }
     @Override public boolean haveInstinctNightVision(Player player) { return false; }
     public static void registerSkills() {
+        GameUtilityEvents.AFTER_REVIVE.register(player ->
+                RoleData.ifPresent(VtuberRoleData.class, player, VtuberRoleData::restoreAyersVision));
         RoleSkill.register(ModRoles.AYERS, RoleSkill.skill(SRE.id("ayers_personality"),
                 "skill.noellesroles.ayers.personality", context -> {
                     ServerPlayer player = context.player();
                     var data = RoleData.getNullable(VtuberRoleData.class, player);
                     if (data == null || !GameUtils.isPlayerAliveAndSurvival(player)) return false;
                     data.ayersEvil = !data.ayersEvil;
-                    if (data.ayersEvil) player.addEffect(new MobEffectInstance(ModEffects.BLIND_VISION, -1, 0, false, false, true));
+                    if (data.ayersEvil) data.restoreAyersVision();
                     else player.removeEffect(ModEffects.BLIND_VISION);
                     data.sync();
                     return true;

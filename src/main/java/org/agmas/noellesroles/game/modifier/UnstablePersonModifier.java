@@ -1,7 +1,9 @@
 package org.agmas.noellesroles.game.modifier;
 
+import io.wifi.starrailexpress.cca.SREAbilityPlayerComponent;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import io.wifi.starrailexpress.event.GameUtilityEvents;
+import io.wifi.starrailexpress.event.TargetingEvents;
 import io.wifi.starrailexpress.game.GameUtils;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.Event;
@@ -79,6 +81,11 @@ public final class UnstablePersonModifier {
         NEXT_SHIFT.put(player, now + PHASE_TICKS + randomWait(player));
         player.addEffect(new MobEffectInstance(ModEffects.UNSTABLE_SHIFT, PHASE_TICKS, 0, false, false, false));
         EffectBroadcastSync.syncNow(player, ModEffects.UNSTABLE_SHIFT);
+        var ability = SREAbilityPlayerComponent.KEY.get(player);
+        var casting = ability.getCastingSkill();
+        if (casting != null) {
+            ability.stopCasting(casting);
+        }
         player.stopUsingItem();
         player.closeContainer();
         for (ServerPlayer listener : player.serverLevel().players()) {
@@ -104,6 +111,10 @@ public final class UnstablePersonModifier {
     }
 
     static void init() {
+        TargetingEvents.AllowTarget outsideRift = (actor, target) ->
+                !(target instanceof Player player) || !isShifted(player);
+        TargetingEvents.ALLOW_SKILL_TARGET.register(outsideRift);
+        TargetingEvents.ALLOW_GUN_TARGET.register(outsideRift);
         GameUtilityEvents.BEFORE_KILL.register((victim, body, killer, reason, force) ->
                 force || killer == null || killer == victim || (!isShifted(killer) && (victim == null || !isShifted(victim))));
         ServerLivingEntityEvents.ALLOW_DAMAGE.register((victim, source, amount) ->

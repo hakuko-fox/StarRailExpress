@@ -3951,6 +3951,9 @@ public class ModRoles {
             if (target instanceof io.wifi.starrailexpress.content.entity.PlayerBodyEntity body) {
                 var comp = RoleData.getNullable(ImitatorRoleData.class, sp);
                 if (comp != null && !comp.isCharging) {
+                    if (org.agmas.noellesroles.game.roles.vtuber.FoxCorpsePrivacy.denyReading(body, sp)) {
+                        return InteractionResult.FAIL;
+                    }
                     comp.startCharging(body.getUUID());
                     return InteractionResult.SUCCESS;
                 }

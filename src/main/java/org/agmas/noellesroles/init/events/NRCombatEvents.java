@@ -47,6 +47,7 @@ import org.agmas.noellesroles.game.roles.vigilante.guard.GuardPlayerHandler;
 import org.agmas.noellesroles.init.ModItems;
 import org.agmas.noellesroles.role.ModRoles;
 import org.agmas.noellesroles.role.TraitorAndModifiers;
+import org.agmas.noellesroles.role.vtuber.VtuberWeaponCooldowns;
 import org.agmas.noellesroles.utils.MCItemsUtils;
 
 import java.util.ArrayList;
@@ -85,9 +86,12 @@ public class NRCombatEvents {
 
     private static void registerOnRevolverUsed() {
         OnRevolverUsed.EVENT.register((player, target) -> {
-            handleUniversalGunCooldown(player);
-            handleJojoDoubleCooldown(player);
-            handleButterFingersCooldown(player);
+            // 分身不触发共享冷却，也不能用零刻覆盖其他物品已有的冷却。
+            if (!VtuberWeaponCooldowns.hitDecoy(player.getUUID())) {
+                handleUniversalGunCooldown(player);
+                handleJojoDoubleCooldown(player);
+                handleButterFingersCooldown(player);
+            }
             DesperadoGunItem.onFired(player);
         });
     }

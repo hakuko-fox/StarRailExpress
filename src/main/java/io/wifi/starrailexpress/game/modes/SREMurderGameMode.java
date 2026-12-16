@@ -62,6 +62,7 @@ import org.agmas.harpymodloader.events.ModdedRoleAssigned;
 import org.agmas.harpymodloader.events.ModifierAssigned;
 import org.agmas.harpymodloader.events.OnGamePlayerRolesConfirm;
 import org.agmas.harpymodloader.modded_murder.PlayerRoleAssigner;
+import org.agmas.harpymodloader.modded_murder.LunaYoruAssignments;
 import org.agmas.harpymodloader.modded_murder.PlayerRoleWeightManager;
 import org.agmas.harpymodloader.modded_murder.RoleAssignmentManager;
 import org.agmas.harpymodloader.modded_murder.RoleAssignmentPool;
@@ -142,6 +143,7 @@ public class SREMurderGameMode extends GameMode {
                 ? assignRolesToPlayers(serverWorld, players)
                 : AllRoleRotation.buildRotationAssignments(serverWorld, rotation, players);
         OnGamePlayerRolesConfirm.EVENT.invoker().beforeAssignRole(serverWorld, roleAssignments);
+        LunaYoruAssignments.finishDraw(roleAssignments);
         // 计算有特殊角色的玩家数量（用于AnnounceWelcomePayload）
         long killCount = roleAssignments.values().stream()
                 .filter(role -> role != null && role != TMMRoles.CIVILIAN && role.canUseKiller())
@@ -192,7 +194,6 @@ public class SREMurderGameMode extends GameMode {
         assignModifiers(modifierRoleCount, serverWorld, gameWorldComponent, players);
 
         Harpymodloader.FORCED_MODDED_ROLE.clear();
-        Harpymodloader.FORCED_MODDED_MODIFIER.clear();
         PlayerRoleWeightManager.ForcePlayerTeam.clear();
     }
 
@@ -248,6 +249,9 @@ public class SREMurderGameMode extends GameMode {
         assignModifiers(desiredModifierCount, serverWorld, gameWorldComponent, players, true);
     }
 
+    /** Apply mode-specific additions and removals before rotation, synchronization and announcements. */
+    protected void adjustRoundModifiers(ServerLevel world, List<ServerPlayer> players) {}
+
     protected static void assignModifiers(int desiredModifierCount, ServerLevel serverWorld,
             SREGameWorldComponent gameWorldComponent, List<ServerPlayer> players, boolean startingRound) {
         WorldModifierComponent worldModifierComponent = WorldModifierComponent.KEY.get(serverWorld);
@@ -279,22 +283,9 @@ public class SREMurderGameMode extends GameMode {
                     }));
         }
 
-        // 修饰符轮换名单接管：仅当名单启用且管理员已在名单中配置了至少一个修饰符时，
-        // 才由名单决定修饰符的启用/禁用（取代 disabledModifiers），但数量仍沿用 MODIFIER_MAX，
-        // 地图限制也仍然生效。未配置任何修饰符时保持原有行为，避免老名单升级后修饰符全部消失。
-        final HashMap<SREModifier, List<UUID>> FORCED_MODDED_MODIFIER_FLIP = new HashMap<>();
-        for (var pu : Harpymodloader.FORCED_MODDED_MODIFIER.entrySet()) {
-            UUID puid = pu.getKey();
-            List<SREModifier> modifiers = pu.getValue();
-            if (modifiers != null) {
-                for (var m : modifiers) {
-                    if (!FORCED_MODDED_MODIFIER_FLIP.containsKey(m)) {
-                        FORCED_MODDED_MODIFIER_FLIP.put(m, new ArrayList<>());
-                    }
-                    FORCED_MODDED_MODIFIER_FLIP.get(m).add(puid);
-                }
-            }
-        }
+        // Class changes remove only the modifiers being redrawn. All retained holders still occupy slots.
+        var retained = ModifierAssignments.retainedCounts(worldModifierComponent.getModifiers().values());
+        var forcedPlayers = ModifierAssignments.takeForced(Harpymodloader.FORCED_MODDED_MODIFIER, startingRound);
         ArrayList<ServerPlayer> shuffledPlayers = new ArrayList<>(players);
         for (var mod : allModifiers) {
             if (SREDisableManager.isModifierDisabled(mod, serverWorld)) {
@@ -310,9 +301,9 @@ public class SREMurderGameMode extends GameMode {
                 specificDesiredRoleCount = (int) Math.floor(Math.floor((double) players.size() / 7) / killerMods);
                 specificDesiredRoleCount = Math.max(specificDesiredRoleCount, 1);
             }
-            if (FORCED_MODDED_MODIFIER_FLIP.containsKey(mod)) {
+            if (forcedPlayers.containsKey(mod)) {
                 for (ServerPlayer player : shuffledPlayers) {
-                    if (FORCED_MODDED_MODIFIER_FLIP.get(mod).contains(player.getUUID())) {
+                    if (forcedPlayers.get(mod).contains(player.getUUID())) {
                         // 不限制数量
                         // 临时存储，稍后统一添加
                         if (addModifierAssignment(tempModifierAssignments, player.getUUID(), mod)) {
@@ -324,13 +315,8 @@ public class SREMurderGameMode extends GameMode {
             }
             // 名单只决定修饰符是否启用（上面的过滤），数量始终沿用 MODIFIER_MAX，名单不再接管数量。
             int m_max = Harpymodloader.MODIFIER_MAX.getOrDefault(mod.identifier(), 1);
-            int targetAssignments = specificDesiredRoleCount;
-
-            if (m_max == -1 || m_max == 0)
-                continue;
-            if (m_max != -2) {
-                targetAssignments = Math.min(targetAssignments, m_max);
-            }
+            int targetAssignments = ModifierAssignments.drawLimit(specificDesiredRoleCount, m_max,
+                    retained.getOrDefault(mod, 0));
             if (playersAssigned >= targetAssignments) {
                 continue;
             }
@@ -382,18 +368,13 @@ public class SREMurderGameMode extends GameMode {
                 ModifierAssigned.EVENT.invoker().assignModifier(player, mod);
             }
         }
-        // 等所有修饰符都添加完成后，再同步整个组件
+        ModifierAssignments.finish(() -> {
+            if (startingRound && gameWorldComponent.getGameMode() instanceof SREMurderGameMode mode) {
+                mode.adjustRoundModifiers(serverWorld, players);
+            }
+        }, modifierRotation, worldModifierComponent.getModifiers(), players.stream().map(Player::getUUID).toList(),
+                modifier -> !SREDisableManager.isModifierDisabled(modifier, serverWorld));
         worldModifierComponent.syncNow();
-
-        if (modifierRotation.isEnabled()) {
-            Set<SREModifier> assignedThisRound = players.stream()
-                    .map(worldModifierComponent::getModifiers)
-                    .flatMap(Collection::stream)
-                    .filter(modifier -> !SREDisableManager.isModifierDisabled(modifier, serverWorld))
-                    .collect(Collectors.toSet());
-            for (SREModifier modifier : assignedThisRound)
-                modifierRotation.markPlayed(modifier.identifier().toString());
-        }
 
         for (ServerPlayer player : players) {
             var modifiers = worldModifierComponent.getDisplayableModifiers(player);
@@ -929,6 +910,10 @@ public class SREMurderGameMode extends GameMode {
                     candidates.add(entry.getKey());
                 }
             }
+            // Prefer an independent seat. If only linked roles remain, the final pair
+            // check can release both Luna/Yoru seats without orphaning another companion.
+            candidates.sort(Comparator.comparingInt(player ->
+                    LunaYoruAssignments.replacementPriority(roleAssignments.get(player))));
             int filledPlayers = 0;
             int filledSlots = 0;
             for (Player player : candidates) {
@@ -1185,7 +1170,7 @@ public class SREMurderGameMode extends GameMode {
                 case CUSTOM:
                 case CUSTOM_COMPONENT:
                     String roleIdentifier = playerRole.identifier().getPath();
-                    if (roundEnd.CustomWinnerID != null && roundEnd.CustomWinnerID.equals(roleIdentifier)) {
+                    if (roundEnd.customWinner().matches(roleIdentifier, player.getUUID())) {
                         isWinner = true;
                     }
                     // 条件6：只剩自己和指定职业时，指定职业（整类）也一同获胜，对齐教父/杀手团队

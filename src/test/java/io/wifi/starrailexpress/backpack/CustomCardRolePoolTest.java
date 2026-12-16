@@ -40,6 +40,16 @@ class CustomCardRolePoolTest {
     private static final UUID ALICE = UUID.fromString("00000000-0000-0000-0000-00000000a11c");
     private static final UUID BOB = UUID.fromString("00000000-0000-0000-0000-000000000b0b");
 
+    @Test
+    void refreshesOnlinePlayersOncePerServerDayEvenWhenTheMidnightTickIsMissed() {
+        long midnight = java.time.Instant.parse("2026-12-12T00:00:00Z").toEpochMilli();
+        var refresh = new CustomCardRolePool.DailyRefresh(midnight - 2_000L);
+        assertFalse(refresh.due(midnight - 1L));
+        assertTrue(refresh.due(midnight + 320L));
+        assertFalse(refresh.due(midnight + 1_500L));
+        assertTrue(refresh.due(midnight + 86_400_000L));
+    }
+
     /** 一个够大的候选集，保证每次都能抽出满额 30 个。 */
     private static List<String> candidates(int count) {
         List<String> roles = new ArrayList<>(count);

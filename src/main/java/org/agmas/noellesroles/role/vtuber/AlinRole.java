@@ -85,11 +85,8 @@ public class AlinRole extends NormalRole {
                     && !smallDoor.isOpen(repairedState)) {
                 smallDoor.open(repairedState, level, door, lowerPos);
             }
-        } else {
-            if (door.isBlasted()) {
-                return InteractionResult.FAIL;
-            }
-            door.blast();
+        } else if (!door.tryBlast()) {
+            return InteractionResult.FAIL;
         }
 
         if (!level.isClientSide) {

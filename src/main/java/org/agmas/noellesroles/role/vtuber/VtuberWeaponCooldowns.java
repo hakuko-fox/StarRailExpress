@@ -22,7 +22,7 @@ public final class VtuberWeaponCooldowns {
         }
     }
 
-    static boolean hitDecoy(UUID attacker) {
+    public static boolean hitDecoy(UUID attacker) {
         return attacker.equals(DECOY_ATTACKER.get());
     }
 

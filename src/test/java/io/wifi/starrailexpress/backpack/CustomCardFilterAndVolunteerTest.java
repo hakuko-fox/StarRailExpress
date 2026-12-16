@@ -86,6 +86,19 @@ class CustomCardFilterAndVolunteerTest {
         assertFalse(BackpackManager.isStructurallySelectable(variantLooseEnd));
     }
 
+    @Test
+    void customCardBoostRespectsBothInclusivePlayerLimits() {
+        var target = makeNormalRole("limited");
+        target.spawnInfo.setMinEnabledPlayer(12).setMaxEnabledPlayer(13);
+        assertFalse(BackpackManager.isSelectableForCustomCard(target, 11));
+        assertTrue(BackpackManager.withinCustomCardPlayerLimits(target, 12));
+        assertTrue(BackpackManager.withinCustomCardPlayerLimits(target, 13));
+        assertFalse(BackpackManager.isSelectableForCustomCard(target, 14));
+        target.spawnInfo.setMinEnabledPlayer(-1).setMaxEnabledPlayer(-1);
+        assertTrue(BackpackManager.withinCustomCardPlayerLimits(target, 11));
+        assertTrue(BackpackManager.withinCustomCardPlayerLimits(target, 14));
+    }
+
     // ==================== 海选模式（VolunteerOpenDraftState）适配 ====================
 
     @Test

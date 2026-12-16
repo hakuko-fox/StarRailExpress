@@ -15,6 +15,7 @@
 
 package org.agmas.noellesroles.init;
 
+import org.agmas.noellesroles.game.modifier.RiftActionReceiver;
 import io.wifi.starrailexpress.network.packet.EditNewspaperPacket;
 import io.wifi.starrailexpress.network.packet.EnableTaskHighlightPacket;
 import io.wifi.starrailexpress.network.packet.ShowCustomNewspaperPacket;
@@ -57,7 +58,7 @@ public class ModPackets {
         PayloadTypeRegistry.playC2S().register(
                 org.agmas.noellesroles.packet.StringerLinkC2SPayload.ID,
                 org.agmas.noellesroles.packet.StringerLinkC2SPayload.CODEC);
-        ServerPlayNetworking.registerGlobalReceiver(
+        RiftActionReceiver.registerGlobalReceiver(
                 org.agmas.noellesroles.packet.StringerLinkC2SPayload.ID,
                 org.agmas.noellesroles.packet.StringerLinkC2SPayload::receive);
         org.agmas.noellesroles.game.minigame.roulette.RouletteNetworking.register();
@@ -145,7 +146,7 @@ public class ModPackets {
         PayloadTypeRegistry.playS2C().register(Error404StateS2CPacket.ID, Error404StateS2CPacket.CODEC);
         PayloadTypeRegistry.playS2C().register(Error404FeedbackS2CPacket.ID, Error404FeedbackS2CPacket.CODEC);
         PayloadTypeRegistry.playC2S().register(Error404ActionC2SPacket.ID, Error404ActionC2SPacket.CODEC);
-        ServerPlayNetworking.registerGlobalReceiver(Error404ActionC2SPacket.ID,
+        RiftActionReceiver.registerGlobalReceiver(Error404ActionC2SPacket.ID,
                 (payload, context) -> context.server().execute(() ->
                         org.agmas.noellesroles.game.command_block.Error404Role.handleAction(context.player(), payload)));
         PayloadTypeRegistry.playS2C().register(RefreshDimensionsS2CPacket.ID,
@@ -203,7 +204,7 @@ public class ModPackets {
         PayloadTypeRegistry.playC2S().register(
                 org.agmas.noellesroles.packet.SpearStabC2SPacket.ID,
                 org.agmas.noellesroles.packet.SpearStabC2SPacket.CODEC);
-        ServerPlayNetworking.registerGlobalReceiver(
+        RiftActionReceiver.registerGlobalReceiver(
                 org.agmas.noellesroles.packet.SpearStabC2SPacket.ID,
                 (payload, context) -> context.server().execute(() -> SpearCombat
                         .handleStab(context.player(), payload.entityId())));
@@ -256,7 +257,7 @@ public class ModPackets {
 
         PayloadTypeRegistry.playC2S().register(MorphC2SPacket.ID, MorphC2SPacket.CODEC);
         PayloadTypeRegistry.playC2S().register(MissionaryConvertC2SPacket.ID, MissionaryConvertC2SPacket.CODEC);
-        ServerPlayNetworking.registerGlobalReceiver(MissionaryConvertC2SPacket.ID,
+        RiftActionReceiver.registerGlobalReceiver(MissionaryConvertC2SPacket.ID,
                 MissionaryConvertC2SPacket::handle);
         PayloadTypeRegistry.playC2S().register(SilencerC2SPacket.ID, SilencerC2SPacket.CODEC);
         PayloadTypeRegistry.playC2S().register(SilencerHelpC2SPacket.ID, SilencerHelpC2SPacket.CODEC);
@@ -303,14 +304,14 @@ public class ModPackets {
         PayloadTypeRegistry.playS2C().register(ReasonerOpenScreenS2CPacket.ID,
                 ReasonerOpenScreenS2CPacket.CODEC);
         PayloadTypeRegistry.playC2S().register(ReasonerSubmitC2SPacket.ID, ReasonerSubmitC2SPacket.CODEC);
-        ServerPlayNetworking.registerGlobalReceiver(ReasonerSubmitC2SPacket.ID,
+        RiftActionReceiver.registerGlobalReceiver(ReasonerSubmitC2SPacket.ID,
                 ReasonerSubmitC2SPacket::handle);
 
         // 独裁者：裁决之剑（死因+凶手）与独裁之书（猜职业）
         PayloadTypeRegistry.playC2S().register(DictatorJudgeC2SPacket.ID, DictatorJudgeC2SPacket.CODEC);
-        ServerPlayNetworking.registerGlobalReceiver(DictatorJudgeC2SPacket.ID, DictatorJudgeC2SPacket::handle);
+        RiftActionReceiver.registerGlobalReceiver(DictatorJudgeC2SPacket.ID, DictatorJudgeC2SPacket::handle);
         PayloadTypeRegistry.playC2S().register(DictatorGuessC2SPacket.ID, DictatorGuessC2SPacket.CODEC);
-        ServerPlayNetworking.registerGlobalReceiver(DictatorGuessC2SPacket.ID, DictatorGuessC2SPacket::handle);
+        RiftActionReceiver.registerGlobalReceiver(DictatorGuessC2SPacket.ID, DictatorGuessC2SPacket::handle);
 
         PayloadTypeRegistry.playS2C().register(DoomedSinnerFateRevealS2CPacket.ID,
                 DoomedSinnerFateRevealS2CPacket.CODEC);
@@ -323,7 +324,7 @@ public class ModPackets {
                 CreateCreeperBombAreaPacket.CODEC);
         PayloadTypeRegistry.playC2S().register(BanditRevolverShootPayload.ID,
                 BanditRevolverShootPayload.CODEC);
-        ServerPlayNetworking.registerGlobalReceiver(BanditRevolverShootPayload.ID,
+        RiftActionReceiver.registerGlobalReceiver(BanditRevolverShootPayload.ID,
                 new BanditRevolverShootPayload.Receiver());
 
         // 注册消防斧攻击网络包
@@ -407,7 +408,7 @@ public class ModPackets {
         PayloadTypeRegistry.playS2C().register(
                 org.agmas.noellesroles.game.roles.innocence.fool.FoolOpenTarotVoteS2CPacket.ID,
                 org.agmas.noellesroles.game.roles.innocence.fool.FoolOpenTarotVoteS2CPacket.CODEC);
-        ServerPlayNetworking.registerGlobalReceiver(
+        RiftActionReceiver.registerGlobalReceiver(
                 org.agmas.noellesroles.game.roles.innocence.fool.FoolExecutionerGunShootC2SPacket.ID,
                 new org.agmas.noellesroles.game.roles.innocence.fool.FoolExecutionerGunShootC2SPacket.Receiver());
 
@@ -509,16 +510,16 @@ public class ModPackets {
         // 信使邮件包
         PayloadTypeRegistry.playC2S().register(org.agmas.noellesroles.packet.CourierMailSendC2SPacket.TYPE,
                 org.agmas.noellesroles.packet.CourierMailSendC2SPacket.STREAM_CODEC);
-        ServerPlayNetworking.registerGlobalReceiver(org.agmas.noellesroles.packet.CourierMailSendC2SPacket.TYPE,
+        RiftActionReceiver.registerGlobalReceiver(org.agmas.noellesroles.packet.CourierMailSendC2SPacket.TYPE,
                 org.agmas.noellesroles.packet.CourierMailSendC2SPacket::handle);
         PayloadTypeRegistry.playC2S().register(org.agmas.noellesroles.packet.CourierMailReceiveC2SPacket.TYPE,
                 org.agmas.noellesroles.packet.CourierMailReceiveC2SPacket.STREAM_CODEC);
-        ServerPlayNetworking.registerGlobalReceiver(
+        RiftActionReceiver.registerGlobalReceiver(
                 org.agmas.noellesroles.packet.CourierMailReceiveC2SPacket.TYPE,
                 org.agmas.noellesroles.packet.CourierMailReceiveC2SPacket::handle);
         PayloadTypeRegistry.playC2S().register(org.agmas.noellesroles.packet.CourierMailReplyC2SPacket.TYPE,
                 org.agmas.noellesroles.packet.CourierMailReplyC2SPacket.STREAM_CODEC);
-        ServerPlayNetworking.registerGlobalReceiver(
+        RiftActionReceiver.registerGlobalReceiver(
                 org.agmas.noellesroles.packet.CourierMailReplyC2SPacket.TYPE,
                 org.agmas.noellesroles.packet.CourierMailReplyC2SPacket::handle);
 

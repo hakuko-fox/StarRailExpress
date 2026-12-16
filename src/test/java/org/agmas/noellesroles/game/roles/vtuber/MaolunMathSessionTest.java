@@ -6,6 +6,19 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.agmas.noellesroles.game.roles.vtuber.MaolunMathSession.Result.*;
 
 class MaolunMathSessionTest {
+    @Test
+    void deathCancelsAnExamWithoutCountingItOrKillingTheSpectatorAgain() {
+        var failures = new java.util.HashMap<java.util.UUID, Integer>();
+        var player = java.util.UUID.randomUUID();
+        assertEquals(MaolunMathSession.Settlement.FAILED, MaolunMathSession.settle(failures, player, true, false));
+        assertEquals(MaolunMathSession.Settlement.CANCELLED, MaolunMathSession.settle(failures, player, false, false));
+        assertEquals(1, failures.get(player));
+        assertEquals(MaolunMathSession.Settlement.PASSED, MaolunMathSession.settle(failures, player, true, true));
+        assertEquals(1, failures.get(player));
+        assertEquals(MaolunMathSession.Settlement.LETHAL, MaolunMathSession.settle(failures, player, true, false));
+        assertFalse(failures.containsKey(player));
+    }
+
     private MaolunMathSession.Result correct(MaolunMathSession session) {
         return session.answer(session.id(), session.sequence(), session.question().getCorrectIndex(), 10);
     }

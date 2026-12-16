@@ -179,7 +179,7 @@ public class PlayerBodyEntityComponent implements RoleComponent, ServerTickingCo
     }
 
     public void writeToNbtFromBody(@NotNull CompoundTag tag, HolderLookup.Provider registryLookup) {
-        tag.putString("playerRole", playerRole.toString());
+        FoxCorpsePrivacy.writeForStorage(tag, isFoxHidden(), ownerName, playerRole, deathReason);
         tag.putBoolean("vultured", vultured);
         tag.putBoolean("isFakeBody", isFakeBody);
         tag.putBoolean("nonInteractable", nonInteractable);
@@ -189,8 +189,6 @@ public class PlayerBodyEntityComponent implements RoleComponent, ServerTickingCo
         if (conspiratorEvidence != null) {
             tag.putUUID("ConspiratorEvidence", conspiratorEvidence);
         }
-        tag.putString("DeathReason", deathReason);
-
         // 同步大头，砍掉
         // ListTag items = new ListTag();
         // for (int i = 0; i < 54; i++) {
@@ -219,6 +217,10 @@ public class PlayerBodyEntityComponent implements RoleComponent, ServerTickingCo
     }
 
     public void readFromNbtFromBody(@NotNull CompoundTag tag, HolderLookup.Provider registryLookup) {
+        this.ownerName = tag.getString("oname");
+        if (!playerBodyEntity.level().isClientSide && tag.getBoolean("FoxHidden") && !isFoxHidden()) {
+            FoxCorpsePrivacy.mark(playerBodyEntity);
+        }
         this.playerRole = ResourceLocation.tryParse(tag.getString("playerRole"));
         if (this.playerRole == null)
             this.playerRole = TMMRoles.CIVILIAN.identifier();

@@ -28,6 +28,7 @@ import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
 import org.ladysnake.cca.api.v3.component.ComponentKey;
 import org.ladysnake.cca.api.v3.component.ComponentRegistry;
 import org.ladysnake.cca.api.v3.component.sync.AutoSyncedComponent;
@@ -54,6 +55,38 @@ public class SREGameRoundEndComponent implements AutoSyncedComponent {
     public Component CustomWinnerSubtitle = null;
     public String CustomWinnerID = "";
     public int CustomWinnerColor = 0;
+    // CustomWinnerPlayers is populated during settlement, so it cannot identify the original claimant.
+    private @Nullable UUID individualWinner;
+
+    public record CustomWinner(String roleId, @Nullable UUID playerId) {
+        public boolean matches(String candidateRole, UUID candidateId) {
+            return roleId != null && roleId.equals(candidateRole)
+                    && (playerId == null || playerId.equals(candidateId));
+        }
+
+        public static CustomWinner read(CompoundTag tag) {
+            return new CustomWinner(tag.getString("winner_id"),
+                    tag.hasUUID("winner_player") ? tag.getUUID("winner_player") : null);
+        }
+
+        public void write(CompoundTag tag) {
+            tag.putString("winner_id", roleId == null ? "" : roleId);
+            if (playerId != null) {
+                tag.putUUID("winner_player", playerId);
+            } else {
+                tag.remove("winner_player");
+            }
+        }
+    }
+
+    public CustomWinner customWinner() {
+        return new CustomWinner(CustomWinnerID, individualWinner);
+    }
+
+    public void setCustomWinner(CustomWinner winner) {
+        this.CustomWinnerID = winner.roleId();
+        this.individualWinner = winner.playerId();
+    }
 
     public SREGameRoundEndComponent(Level world) {
         this.world = world;
@@ -72,6 +105,7 @@ public class SREGameRoundEndComponent implements AutoSyncedComponent {
         this.CustomWinnerTitle = null;
         this.CustomWinnerSubtitle = null;
         this.CustomWinnerID = "";
+        this.individualWinner = null;
         this.CustomWinnerColor = 0;
     }
 
@@ -93,8 +127,7 @@ public class SREGameRoundEndComponent implements AutoSyncedComponent {
             this.players.add(new RoundEndData(player.getGameProfile(), player.getDisplayName().copy(),
                     !io.wifi.starrailexpress.game.GameUtils.isPlayerAliveAndSurvival(player), false));
         }
-        this.winStatus = winStatus;
-        this.sync();
+        this.setWinStatus(winStatus);
     }
 
     public Component getCustomWinners() {
@@ -119,6 +152,9 @@ public class SREGameRoundEndComponent implements AutoSyncedComponent {
     }
 
     public void setWinStatus(GameUtils.WinStatus winStatus) {
+        if (winStatus != WinStatus.CUSTOM) {
+            this.individualWinner = null;
+        }
         this.winStatus = winStatus;
         this.sync();
     }
@@ -149,7 +185,7 @@ public class SREGameRoundEndComponent implements AutoSyncedComponent {
             }
         }
 
-        CustomWinnerID = tag.getString("winner_id");
+        setCustomWinner(CustomWinner.read(tag));
         CustomWinnerColor = tag.getInt("winner_color");
     }
 
@@ -193,11 +229,7 @@ public class SREGameRoundEndComponent implements AutoSyncedComponent {
         tag.put("players", list);
         // tag.put("winners", clist);
         if (winStatus.equals(WinStatus.CUSTOM) || winStatus.equals(WinStatus.CUSTOM_COMPONENT)) {
-            if (CustomWinnerID == null) {
-                tag.putString("winner_id", "");
-            } else {
-                tag.putString("winner_id", CustomWinnerID);
-            }
+            customWinner().write(tag);
             if (CustomWinnerTitle != null) {
                 try {
                     tag.putString("winner_title", Component.Serializer.toJson(CustomWinnerTitle, registryLookup));

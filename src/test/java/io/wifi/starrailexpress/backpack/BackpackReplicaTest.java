@@ -173,6 +173,67 @@ class BackpackReplicaTest {
         assertEquals(50L, merged.lastUsedAt(KILLER));
     }
 
+    @Test
+    void losingOfflineReservationRestoresItsOwnCooldownInEitherMergeDirection() {
+        for (var other : FactionCardType.values()) {
+            if (other == FactionCardType.NONE || other == KILLER) continue;
+            BackpackState original = backpack(0, 1);
+            original.cards.put(other, 1);
+            original.markUsed(other, 12L);
+            BackpackState earlier = copy(original);
+            assertTrue(other == FactionCardType.CUSTOM
+                    ? earlier.reserveCustomRole("test:doctor", 1, 100L)
+                    : earlier.reserveFactionCard(other, 100L));
+            earlier.version = 2;
+            BackpackState later = copy(original);
+            assertTrue(later.reserveFactionCard(KILLER, 200L));
+            later.version = 3;
+
+            for (boolean remoteWins : new boolean[]{true, false}) {
+                BackpackReplica replica = new BackpackReplica(original);
+                BackpackState remote = remoteWins ? later : earlier;
+                BackpackState merged = replica.receive(remote, null, remoteWins ? earlier : later);
+                merged = replica.receive(remote, null, merged);
+                assertEquals(KILLER, merged.pendingFactionCard);
+                assertEquals(200L, merged.lastUsedAt(KILLER));
+                assertEquals(1, merged.cards.get(other));
+                assertEquals(12L, merged.lastUsedAt(other));
+                assertEquals(CardSettlement.Result.FACTION_REFUNDED, CardSettlement.settle(merged, null, -1));
+                assertEquals(1, merged.cards.get(KILLER));
+                assertEquals(0L, merged.lastUsedAt(KILLER));
+            }
+        }
+    }
+
+    @Test
+    void consumingAnOlderOfflineReservationDoesNotMoveTheCooldownBackwards() {
+        BackpackState original = backpack(0, 2);
+        BackpackState spent = copy(original);
+        assertTrue(spent.reserveFactionCard(KILLER, 300L));
+        spent.consumeFactionCard();
+        BackpackState reserved = copy(original);
+        assertTrue(reserved.reserveFactionCard(KILLER, 100L));
+        BackpackState merged = new BackpackReplica(original).receive(spent, null, reserved);
+        merged.consumeFactionCard();
+        assertEquals(0, merged.cards.get(KILLER));
+        assertEquals(300L, merged.lastUsedAt(KILLER));
+    }
+
+    @Test
+    void refundCannotEraseARealUseOnTheOtherServer() {
+        BackpackState original = backpack(0, 2);
+        BackpackState spent = copy(original);
+        assertTrue(spent.reserveFactionCard(KILLER, 100L));
+        spent.consumeFactionCard();
+        BackpackState reserved = copy(original);
+        assertTrue(reserved.reserveFactionCard(KILLER, 200L));
+        BackpackState merged = new BackpackReplica(original).receive(spent, null, reserved);
+        assertEquals(0, merged.cards.get(KILLER));
+        assertTrue(merged.refundFactionCard(KILLER));
+        assertEquals(1, merged.cards.get(KILLER));
+        assertEquals(100L, merged.lastUsedAt(KILLER));
+    }
+
     private static BackpackState backpack(int coins, int cards) {
         BackpackState state = BackpackState.createDefault();
         state.vtuberCoins = coins;

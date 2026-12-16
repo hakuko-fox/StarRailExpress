@@ -46,8 +46,10 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
+import org.agmas.noellesroles.client.gunfx.GunTracerS2CPacket;
 import org.agmas.noellesroles.content.block.scene.TrainTargetBlock;
 import org.agmas.noellesroles.content.entity.UndeadEntity;
+import org.agmas.noellesroles.role.vtuber.HoshizoraRole;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -157,6 +159,14 @@ public record SniperShootPayload(Action action, int targetOrShooterId, @Nullable
                     }
 
                     SniperRifleItem.consumeAmmo(mainHandStack);
+                    if (shooterRole instanceof HoshizoraRole) {
+                        var from = player.getEyePosition();
+                        var to = serverHit.getLocation();
+                        PacketTracker.sendToClient(player, new GunTracerS2CPacket(player.getId(),
+                                from.x, from.y, from.z, to.x, to.y, to.z, hitEntity == null
+                                ? GunTracerS2CPacket.STYLE_SNIPER_CONFIRMED
+                                : GunTracerS2CPacket.STYLE_SNIPER_CONFIRMED_HIT));
+                    }
 
                     // 同步修改后的弹药数量回客户端，防止客户端和服务端 DataComponent 不一致
                     player.inventoryMenu.broadcastChanges();

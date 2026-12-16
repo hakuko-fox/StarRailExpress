@@ -16,6 +16,7 @@ import net.minecraft.world.entity.player.Player;
 import org.agmas.noellesroles.init.ModEffects;
 import org.agmas.noellesroles.role.ModRoles;
 import org.agmas.noellesroles.role_data.vtuber.VtuberRoleData;
+import org.agmas.noellesroles.utils.MoneyUtils;
 
 /** 佳奈：对最近且尚未被影响的玩家施加随机变声。 */
 public class KanaRole extends NormalRole {
@@ -41,12 +42,18 @@ public class KanaRole extends NormalRole {
         if (data == null || !GameUtils.isPlayerAliveAndSurvival(caster)) return false;
         ServerPlayer target = caster.serverLevel().players().stream()
                 .filter(p -> p != caster && GameUtils.isPlayerAliveAndSurvival(p))
-                .filter(p -> !data.kanaAffected.contains(p.getUUID()))
+                .filter(p -> !data.kanaAffected.containsKey(p.getUUID()))
                 .min(Comparator.comparingDouble(caster::distanceToSqr)).orElse(null);
-        if (target == null || !VtuberRoleSupport.deduct(caster, 30)) return false;
-        target.addEffect(new MobEffectInstance(VOICES.get(caster.getRandom().nextInt(VOICES.size())),
-                -1, 0, false, false, true));
-        data.kanaAffected.add(target.getUUID());
+        if (target == null) return false;
+        var available = VOICES.stream().filter(voice -> !target.hasEffect(voice)).toList();
+        if (available.isEmpty() || !VtuberRoleSupport.deduct(caster, 30)) return false;
+        var voice = new MobEffectInstance(available.get(caster.getRandom().nextInt(available.size())),
+                -1, 0, false, false, true);
+        if (!target.addEffect(voice)) {
+            MoneyUtils.addToBalance(caster, 30);
+            return false;
+        }
+        data.kanaAffected.put(target.getUUID(), new VtuberRoleData.KanaVoice(voice));
         return true;
     }
 

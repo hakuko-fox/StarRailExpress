@@ -27,6 +27,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import org.agmas.noellesroles.game.modifier.UnstablePersonModifier;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
@@ -196,6 +197,8 @@ public class VoteManager {
     public static void handleVoteCast(ServerPlayer player, List<Integer> optionIndices) {
         VoteSession session = getCurrentSession();
         if (session == null || session.isEnded())
+            return;
+        if ("meeting".equals(session.getTypeId()) && UnstablePersonModifier.blockAction(player))
             return;
         if (!session.isAllowedToVote(player.getUUID())) {
             player.displayClientMessage(Component.translatable("vote.not_allowed").withStyle(ChatFormatting.RED), true);

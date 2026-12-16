@@ -32,6 +32,19 @@ class VtuberV21RulesTest {
         assertEquals(200, VtuberV21Rules.fatalDelayTicks(true));
     }
 
+    @Test void lafinaDelaysDirectHitsButNeverDefersPenaltiesOrBackfires() {
+        long pending = VtuberV21Rules.fatalDeadline(0, 100, "knife_stab");
+        assertEquals(400, pending);
+        for (String reason : new String[]{"gun_shot", "revolver_shot", "derringer_shot", "sniper_rifle",
+                "short_shotgun", "zero_one_five_shot", "execute", "halloween_fright_gun"}) {
+            assertEquals(320, VtuberV21Rules.fatalDeadline(pending, 120, reason), reason);
+        }
+        for (String reason : new String[]{"shot_innocent", "sniper_rifle_backfire", "backfire", "fall_damage"}) {
+            assertEquals(0, VtuberV21Rules.fatalDeadline(0, 120, reason), reason);
+            assertEquals(0, VtuberV21Rules.fatalDeadline(pending, 120, reason), reason);
+        }
+    }
+
     @Test void repeatedHitsCannotPostponeDeathAndEarlierGunDamageTakesPriority() {
         long knife = VtuberV21Rules.fatalDeadline(0, 100, false);
         assertEquals(400, knife);

@@ -32,6 +32,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.world.entity.Entity;
 
 import org.agmas.noellesroles.client.screen.SkillWheelScreen;
+import org.agmas.noellesroles.game.modifier.UnstablePersonModifier;
 import org.agmas.noellesroles.role_data.killer.ImitatorRoleData;
 import org.agmas.noellesroles.game.roles.neutral.puppeteer.PuppeteerPlayerComponent;
 import org.agmas.noellesroles.role_data.killer.ManipulatorRoleData;
@@ -68,6 +69,11 @@ public class ClientAbilityHandler {
     }
 
     public static void tickSkillKeys(Minecraft client, boolean abilityPressed, boolean nextPressed) {
+        // A key held before entering the rift must not turn into a fresh cast on release.
+        if (client.player != null && UnstablePersonModifier.isShifted(client.player)) {
+            onWheelClosed();
+            return;
+        }
         if (client.player == null || client.level == null || client.screen != null) {
             if (client.screen == null) {
                 abilityKeyTracking = false;
@@ -151,7 +157,7 @@ public class ClientAbilityHandler {
     }
 
     public static void castWheelSkill(Minecraft client, SRERole role, Definition def) {
-        if (client.player == null || role == null || def == null) {
+        if (client.player == null || role == null || def == null || UnstablePersonModifier.blockAction(client.player)) {
             return;
         }
         List<Definition> defs = RoleSkill.getVisibleDefinitions(role, client.player);
@@ -168,7 +174,7 @@ public class ClientAbilityHandler {
     }
 
     public static void selectWheelSkill(Minecraft client, SRERole role, Definition def, int index) {
-        if (client.player == null || role == null || def == null) {
+        if (client.player == null || role == null || def == null || UnstablePersonModifier.blockAction(client.player)) {
             return;
         }
         if (def.modeSwitch()) {

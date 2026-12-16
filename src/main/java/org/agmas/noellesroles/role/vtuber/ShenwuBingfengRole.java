@@ -1,12 +1,10 @@
 package org.agmas.noellesroles.role.vtuber;
 
-import io.wifi.starrailexpress.api.CustomWinnerRole;
 import io.wifi.starrailexpress.api.SRERole;
 import io.wifi.starrailexpress.api.SRERole.MoodType;
 import io.wifi.starrailexpress.api.data.RoleData;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import io.wifi.starrailexpress.event.AllowPlayerDeathWithKiller;
-import io.wifi.starrailexpress.game.GameUtils;
 import io.wifi.starrailexpress.game.GameUtils.WinStatus;
 import io.wifi.starrailexpress.util.TrueFalseResult;
 import java.util.Set;
@@ -16,11 +14,10 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import org.agmas.noellesroles.init.ModItems;
-import org.agmas.noellesroles.role.ModRoles;
 import org.agmas.noellesroles.role_data.vtuber.ShenwuBingfengRoleData;
 import org.agmas.noellesroles.utils.RoleUtils;
 
-public class ShenwuBingfengRole extends CustomWinnerRole {
+public class ShenwuBingfengRole extends VtuberSoloWinnerRole {
     public ShenwuBingfengRole(ResourceLocation id, int color, boolean innocent, boolean killer,
             MoodType mood, int sprint, boolean seeTime) {
         super(id, color, innocent, killer, mood, sprint, seeTime);
@@ -53,37 +50,35 @@ public class ShenwuBingfengRole extends CustomWinnerRole {
 
     public static void registerEvents() {
         AllowPlayerDeathWithKiller.EVENT.register((victim, killer, deathReason) -> {
-                    if (!(victim instanceof ServerPlayer shenwu)
-                        || !SREGameWorldComponent.KEY.get(victim.level()).isRole(shenwu, ModRoles.SHENWU_BINGFENG)
-                    || !(killer instanceof ServerPlayer)) {
-                        return true;
-                    }
-                    var data = RoleData.getNullable(ShenwuBingfengRoleData.class, shenwu);
-                    if (data == null) return true;
-                    Set<ShenwuDamageGroup> groups = data.damageGroups;
-                    if (groups.size() >= ShenwuDamageGroup.values().length
-                    && hasNonKillerPlayerBesides(shenwu)) {
-                        RoleUtils.customWinnerWin(shenwu.serverLevel(),
-                        ModRoles.SHENWU_BINGFENG.identifier().getPath(), ModRoles.SHENWU_BINGFENG.color());
-                        return false;
-                    }
-                    ShenwuDamageGroup attackerGroup = getShenwuDamageGroup(
-                    SREGameWorldComponent.KEY.get(victim.level()).getRole(killer));
-                    if (attackerGroup == null || !groups.add(attackerGroup)) {
-                        return true;
-                    }
-                    shenwu.addEffect(new net.minecraft.world.effect.MobEffectInstance(
-                            net.minecraft.world.effect.MobEffects.INVISIBILITY, 20 * 10, 0, false, false, true));
-                    shenwu.displayClientMessage(Component.translatable("message.noellesroles.kamikiri_ice.fatal_saved"), true);
-                    return false;
-                });
+            if (!(victim instanceof ServerPlayer shenwu) || !(killer instanceof ServerPlayer)) {
+                return true;
+            }
+            var game = SREGameWorldComponent.KEY.get(shenwu.level());
+            if (!(game.getRole(shenwu) instanceof ShenwuBingfengRole role)) return true;
+            var data = RoleData.getNullable(ShenwuBingfengRoleData.class, shenwu);
+            if (data == null) return true;
+            Set<ShenwuDamageGroup> groups = data.damageGroups;
+            if (groups.size() >= ShenwuDamageGroup.values().length
+                    && role.hasOtherSurvivor(shenwu, other -> isNonKiller(game.getAllegianceRole(other)))) {
+                role.win(shenwu);
+                return false;
+            }
+            ShenwuDamageGroup attackerGroup = getShenwuDamageGroup(game.getAllegianceRole(killer));
+            if (attackerGroup == null || !groups.add(attackerGroup)) {
+                return true;
+            }
+            shenwu.addEffect(new net.minecraft.world.effect.MobEffectInstance(
+                    net.minecraft.world.effect.MobEffects.INVISIBILITY, 20 * 10, 0, false, false, true));
+            shenwu.displayClientMessage(Component.translatable("message.noellesroles.kamikiri_ice.fatal_saved"), true);
+            return false;
+        });
     }
 
-    private static ShenwuDamageGroup getShenwuDamageGroup(SRERole attackerRole) {
+    static ShenwuDamageGroup getShenwuDamageGroup(SRERole attackerRole) {
         if (attackerRole == null) {
             return null;
         }
-        if (attackerRole.isKiller() && !attackerRole.isNeutrals()) {
+        if (!isNonKiller(attackerRole)) {
             return ShenwuDamageGroup.KILLER;
         }
         if (attackerRole.isVigilanteTeam()) {
@@ -95,12 +90,8 @@ public class ShenwuBingfengRole extends CustomWinnerRole {
         return null;
     }
 
-    private static boolean hasNonKillerPlayerBesides(ServerPlayer shenwu) {
-        var game = SREGameWorldComponent.KEY.get(shenwu.level());
-        return shenwu.level().players().stream()
-                .filter(player -> player != shenwu && GameUtils.isPlayerAliveAndSurvival(player))
-                .map(game::getRole)
-                .anyMatch(role -> role != null && !(role.isKiller() && !role.isNeutrals()));
+    static boolean isNonKiller(SRERole role) {
+        return role != null && !(role.isKiller() && !role.isNeutrals());
     }
 
     public enum ShenwuDamageGroup { CIVILIAN, SHERIFF, KILLER }

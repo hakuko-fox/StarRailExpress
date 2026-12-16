@@ -39,6 +39,7 @@ import org.agmas.harpymodloader.modded_murder.PlayerRoleWeightManager;
 import org.agmas.harpymodloader.modded_murder.RoleAssignmentPool;
 import org.agmas.harpymodloader.modifiers.SREModifier;
 import org.agmas.noellesroles.content.item.LetterItem;
+import org.agmas.noellesroles.game.fake_steve.FakeSteveDirector;
 import org.agmas.noellesroles.game.roles.special.variant_loose_end.VariantLooseEndRole;
 import org.agmas.noellesroles.init.ModItems;
 import org.agmas.noellesroles.role.ModRoles;
@@ -157,7 +158,8 @@ public class SREClassChangeGameMode extends SREMurderGameMode {
             specialRoleCheckTimer = SPECIAL_ROLE_CHECK_INTERVAL;
             SRERoleWorldComponent roleWorld = SRERoleWorldComponent.KEY.get(serverWorld);
             for (ServerPlayer player : serverWorld.players()) {
-                if (!GameUtils.isPlayerAliveAndSurvival(player) || player.isSpectator()) {
+                if (!canChangeClass(GameUtils.isPlayerAliveAndSurvival(player),
+                        player.isSpectator(), FakeSteveDirector.isReplaced(player))) {
                     continue;
                 }
                 SRERole currentRole = roleWorld.getRole(player);
@@ -185,6 +187,11 @@ public class SREClassChangeGameMode extends SREMurderGameMode {
 
     // ==================== 核心变换逻辑 ====================
 
+    // 被夺舍者保留原职业和标记，否则换职会让仍受 AI 控制的身体被判作人类。
+    static boolean canChangeClass(boolean alive, boolean spectator, boolean replaced) {
+        return alive && !spectator && !replaced;
+    }
+
     /**
      * 执行职业变换
      */
@@ -198,9 +205,9 @@ public class SREClassChangeGameMode extends SREMurderGameMode {
         // 获取所有存活且非旁观者/非创造模式的玩家（排除亡命徒、红海军、叛徒）
         List<ServerPlayer> transformablePlayers = new ArrayList<>();
         for (ServerPlayer player : serverWorld.players()) {
-            if (!GameUtils.isPlayerAliveAndSurvivalIgnoreShitSplit(player)
+            if (!canChangeClass(GameUtils.isPlayerAliveAndSurvivalIgnoreShitSplit(player),
+                    player.isSpectator(), FakeSteveDirector.isReplaced(player))
                     || GameUtils.isPlayerEliminated(player)
-                    || player.isSpectator()
                     || player.isCreative()) {
                 continue;
             }

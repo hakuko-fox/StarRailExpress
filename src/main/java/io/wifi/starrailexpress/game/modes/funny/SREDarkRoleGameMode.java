@@ -91,8 +91,7 @@ public class SREDarkRoleGameMode extends SRECustomRoleGameMode {
     }
 
     @Override
-    protected void assignModifiersForRound(ServerLevel world, SREGameWorldComponent game, List<ServerPlayer> players) {
-        super.assignModifiersForRound(world, game, players);
+    protected void adjustRoundModifiers(ServerLevel world, List<ServerPlayer> players) {
         var modifiers = WorldModifierComponent.KEY.get(world);
         for (ServerPlayer player : players) {
             if (!modifiers.isModifier(player, SEModifiers.UNYIELDING)) continue;
@@ -108,7 +107,6 @@ public class SREDarkRoleGameMode extends SRECustomRoleGameMode {
                 }
             }
         }
-        modifiers.syncNow();
     }
 
     @Override

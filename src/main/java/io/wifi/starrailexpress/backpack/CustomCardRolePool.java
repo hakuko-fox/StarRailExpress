@@ -54,6 +54,22 @@ public final class CustomCardRolePool {
         return Math.floorDiv(epochMs, DAY_MS);
     }
 
+    /** The server clock determines the pool, including when MySQL is offline. */
+    static final class DailyRefresh {
+        private long lastDay;
+
+        DailyRefresh(long now) {
+            lastDay = dayIndex(now);
+        }
+
+        boolean due(long now) {
+            long today = dayIndex(now);
+            if (today == lastDay) return false;
+            lastDay = today;
+            return true;
+        }
+    }
+
     /**
      * 单个玩家某一天的池子种子：UUID 高低位混合日序号，再用 SplitMix64 打散，
      * 相邻两天的种子不会线性相邻。

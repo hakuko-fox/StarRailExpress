@@ -17,9 +17,7 @@ package io.wifi.starrailexpress.client.gui.screen;
 
 import io.wifi.starrailexpress.api.SRERole;
 import io.wifi.starrailexpress.api.TMMRoles;
-import io.wifi.starrailexpress.backpack.BackpackManager;
 import io.wifi.starrailexpress.backpack.CustomCardRolePool;
-import io.wifi.starrailexpress.backpack.PendingCardState;
 import io.wifi.starrailexpress.client.data.ClientPlayerDataCache;
 import io.wifi.starrailexpress.client.ui.SRETheme;
 import io.wifi.starrailexpress.progression.ProgressionState.FactionCardType;
@@ -29,11 +27,14 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 import org.agmas.noellesroles.utils.RoleUtils;
 
 import java.util.ArrayList;
 import java.util.List;
+
+import static io.wifi.starrailexpress.client.gui.screen.CardTargetLayout.*;
 
 /**
  * 自定义阵营卡的目标<b>职业</b>选择屏：从背包界面点自定义卡进入。
@@ -54,17 +55,10 @@ import java.util.List;
  */
 public class FactionCardTargetScreen extends Screen {
 
-    /** 一屏展示多少个职业（2 列 × 8 行）。 */
-    private static final int COLUMNS = 2;
-    private static final int ROWS = 8;
-    private static final int PAGE_SIZE = COLUMNS * ROWS;
-
-    private static final int PAD = 8;
-    private static final int HEADER_H = 44;
-    private static final int FOOTER_H = 30;
-    private static final int ROW_H = 22;
-    private static final int ROW_GAP = 4;
     private static final int COL_GAP = 6;
+    private CardTargetLayout layout;
+    private List<FormattedCharSequence> hintLines;
+    private int footerHeight;
 
     private final LocalPlayer player;
     private final Screen parent;
@@ -72,8 +66,7 @@ public class FactionCardTargetScreen extends Screen {
 
     /** 今日个人职业池（已解析成职业实例；注销 / 未知 ID 会被跳过）。 */
     private final List<SRERole> pool = new ArrayList<>();
-    /** 池子是不是来自服务端下发（否则是客户端本地按同样算法推出来的）。 */
-    private boolean poolFromServer;
+    private List<String> displayedPool;
 
     private int page;
     private int pageCount = 1;
@@ -93,21 +86,23 @@ public class FactionCardTargetScreen extends Screen {
         this.ownedCustomCards = player == null ? 0
                 : ClientPlayerDataCache.backpack(player.getUUID())
                         .cards.getOrDefault(FactionCardType.CUSTOM, 0);
-        rebuildPool();
     }
 
     // =========================================================================
     // 数据
     // =========================================================================
 
-    /**
-     * 取今日职业池：优先用服务端下发的那份（职业启用状态只有服务端知道），
-     * 拿不到时按同样的算法本地推一份，保证界面永远有内容。
-     */
-    private void rebuildPool() {
+    private List<String> serverPool() {
+        return player == null ? null : ClientPlayerDataCache.dailyCardPool(player.getUUID());
+    }
+
+    private void refreshPool() {
+        List<String> ids = serverPool();
+        if (java.util.Objects.equals(displayedPool, ids)) return;
+        displayedPool = ids;
         pool.clear();
-        poolFromServer = false;
-        List<String> ids = dailyPoolIds();
+        page = 0;
+        if (ids == null) return;
         for (String id : ids) {
             ResourceLocation roleId = ResourceLocation.tryParse(id);
             SRERole role = roleId == null ? null : TMMRoles.getRole(roleId);
@@ -115,39 +110,22 @@ public class FactionCardTargetScreen extends Screen {
                 pool.add(role);
             }
         }
-        pageCount = Math.max(1, (pool.size() + PAGE_SIZE - 1) / PAGE_SIZE);
-        page = Mth.clamp(page, 0, pageCount - 1);
-    }
-
-    private List<String> dailyPoolIds() {
-        if (player == null) {
-            return List.of();
-        }
-        PendingCardState pending = ClientPlayerDataCache.pendingCard(player.getUUID());
-        if (pending.dailyPool != null && !pending.dailyPool.isEmpty()) {
-            poolFromServer = true;
-            return pending.dailyPool;
-        }
-        // 服务端那份还没到（刚进服 / 刚刷新）：按同样的算法本地推
-        List<String> candidates = new ArrayList<>();
-        for (SRERole role : TMMRoles.ROLES.values()) {
-            if (BackpackManager.isStructurallySelectable(role)) {
-                candidates.add(role.identifier().toString());
-            }
-        }
-        return CustomCardRolePool.build(player.getUUID(),
-                CustomCardRolePool.dayIndex(System.currentTimeMillis()),
-                candidates, CustomCardRolePool.DEFAULT_SIZE);
     }
 
     // =========================================================================
     // 布局
     // =========================================================================
 
-    private void computeLayout() {
-        panelW = Mth.clamp((int) (width * 0.72F), 330, 520);
-        panelH = PAD * 2 + HEADER_H + ROWS * ROW_H + (ROWS - 1) * ROW_GAP + FOOTER_H;
-        panelH = Math.min(panelH, height - 8);
+    @Override
+    protected void init() {
+        int firstIndex = layout == null ? 0 : layout.index(page, 0);
+        hintLines = font.split(Component.translatable("sre.backpack.custom.hint"),
+                CardTargetLayout.widthFor(width) - PAD * 2);
+        footerHeight = 30 + Math.max(0, hintLines.size() - 1) * (font.lineHeight + 1);
+        layout = CardTargetLayout.fit(width, height, footerHeight);
+        page = firstIndex / layout.pageSize();
+        panelW = layout.panelWidth();
+        panelH = layout.panelHeight();
         panelX = (width - panelW) / 2;
         panelY = Math.max(4, (height - panelH) / 2);
         rowX = panelX + PAD;
@@ -156,16 +134,11 @@ public class FactionCardTargetScreen extends Screen {
     }
 
     private int rowY(int row) {
-        return panelY + PAD + HEADER_H + row * (ROW_H + ROW_GAP);
+        return panelY + layout.rowOffset(row);
     }
 
     private int colX(int col) {
         return rowX + col * (colW + COL_GAP);
-    }
-
-    /** 本页第 {@code index} 个槽位对应的池子下标。 */
-    private int poolIndex(int index) {
-        return page * PAGE_SIZE + index;
     }
 
     // =========================================================================
@@ -174,7 +147,9 @@ public class FactionCardTargetScreen extends Screen {
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        computeLayout();
+        refreshPool();
+        pageCount = layout.pageCount(pool.size());
+        page = Mth.clamp(page, 0, pageCount - 1);
         super.render(g, mouseX, mouseY, partialTick);
 
         g.fillGradient(panelX, panelY, panelX + panelW, panelY + panelH, SRETheme.SURFACE_TOP,
@@ -187,10 +162,11 @@ public class FactionCardTargetScreen extends Screen {
                 panelX + panelW / 2, panelY + PAD + 16, SRETheme.MUTED);
 
         if (pool.isEmpty()) {
-            g.drawCenteredString(font, Component.translatable("sre.backpack.custom.empty"),
+            g.drawCenteredString(font, Component.translatable(displayedPool == null
+                            ? "message.sre.backpack.choice.not_loaded" : "sre.backpack.custom.empty"),
                     panelX + panelW / 2, panelY + PAD + HEADER_H + 8, SRETheme.MUTED);
         } else {
-            for (int i = 0; i < PAGE_SIZE; i++) {
+            for (int i = 0; i < layout.pageSize(); i++) {
                 renderRoleSlot(g, i, mouseX, mouseY);
             }
         }
@@ -199,7 +175,7 @@ public class FactionCardTargetScreen extends Screen {
     }
 
     private void renderRoleSlot(GuiGraphics g, int index, int mouseX, int mouseY) {
-        int poolIndex = poolIndex(index);
+        int poolIndex = layout.index(page, index);
         if (poolIndex >= pool.size()) {
             return;
         }
@@ -235,13 +211,15 @@ public class FactionCardTargetScreen extends Screen {
     }
 
     private void renderFooter(GuiGraphics g) {
-        int footerY = panelY + panelH - FOOTER_H;
-        Component hint = Component.translatable("sre.backpack.custom.hint");
-        g.drawString(font, hint, rowX, footerY + 4, SRETheme.MUTED, false);
+        int hintY = panelY + panelH - footerHeight + 4;
+        for (var line : hintLines) {
+            g.drawString(font, line, rowX, hintY, SRETheme.MUTED, false);
+            hintY += font.lineHeight + 1;
+        }
+        int footerY = panelY + panelH - 30;
 
         Component pageText = Component.translatable("sre.backpack.custom.page", page + 1, pageCount,
-                poolFromServer ? Component.translatable("sre.backpack.custom.pool_synced")
-                        : Component.translatable("sre.backpack.custom.pool_local"));
+                displayedPool != null ? Component.translatable("sre.backpack.custom.pool_synced") : Component.empty());
         g.drawString(font, pageText, rowX, footerY + 15, SRETheme.GOLD_DIM, false);
 
         Component close = Component.translatable("sre.backpack.close_hint");
@@ -259,9 +237,11 @@ public class FactionCardTargetScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        // Never apply a click intended for an old grid to the replacement pool.
+        if (!java.util.Objects.equals(displayedPool, serverPool())) return true;
         if (button == 0 && !pool.isEmpty()) {
-            for (int i = 0; i < PAGE_SIZE; i++) {
-                int poolIndex = poolIndex(i);
+            for (int i = 0; i < layout.pageSize(); i++) {
+                int poolIndex = layout.index(page, i);
                 if (poolIndex >= pool.size()) {
                     continue;
                 }

@@ -32,6 +32,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 
 import org.agmas.noellesroles.AbilityHandler;
+import org.agmas.noellesroles.game.modifier.UnstablePersonModifier;
 import org.agmas.noellesroles.init.ModEffects;
 import org.jetbrains.annotations.Nullable;
 
@@ -604,6 +605,7 @@ public final class RoleSkill {
     }
 
     public static boolean selectSkill(ServerPlayer player, int slot) {
+        if (UnstablePersonModifier.blockAction(player)) return false;
         SRERole role = getRole(player);
         List<Definition> definitions = getSelectableDefinitions(role, player);
         if (definitions.isEmpty()) {
@@ -757,6 +759,8 @@ public final class RoleSkill {
             }
             return false;
         }
+        // The rift applies even to possessed casts. RELEASE only clears the casting state.
+        if (phase != Phase.RELEASE && UnstablePersonModifier.blockAction(player)) return false;
         SRERole role = getRole(player);
         if (role == null) {
             return false;

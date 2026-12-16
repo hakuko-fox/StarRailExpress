@@ -36,6 +36,7 @@ import net.minecraft.world.entity.player.Player;
 import org.agmas.noellesroles.Noellesroles;
 import org.agmas.noellesroles.init.ModEffects;
 import org.agmas.noellesroles.packet.BroadcastMessageS2CPacket;
+import org.agmas.noellesroles.role_data.vtuber.VtuberRoleData;
 import org.jetbrains.annotations.NotNull;
 import java.util.HashSet;
 import java.util.List;
@@ -175,7 +176,9 @@ public class VoiceChangerRoleData extends SimpleRoleData {
                 continue;
             }
             // 施加变声药水效果：持续 60 秒，等级 = currentVoiceLevel（0 = 1 级），不显示药水粒子
-            target.addEffect(ModEffects.of(effect, 60 * 20, currentVoiceLevel, false, false, true));
+            var voice = ModEffects.of(effect, 60 * 20, currentVoiceLevel, false, false, true);
+            VtuberRoleData.KanaVoice.beforeTemporaryVoice(target, voice);
+            target.addEffect(voice);
             // 与广播员一致的广播通知（仅通知被施加者自身）
             ServerPlayNetworking.send(target, new BroadcastMessageS2CPacket(
                     Component.translatable("message.noellesroles.voice_changer.applied_to_target",

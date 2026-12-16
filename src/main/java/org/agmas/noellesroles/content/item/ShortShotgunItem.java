@@ -40,11 +40,15 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import org.agmas.noellesroles.Noellesroles;
+import org.agmas.noellesroles.content.entity.PuppeteerBodyEntity;
 import org.agmas.noellesroles.role_data.vtuber.HakukoFoxRoleData;
 import org.agmas.noellesroles.init.ModItems;
 import org.agmas.noellesroles.init.NRSounds;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.function.BooleanSupplier;
 
 public class ShortShotgunItem extends io.wifi.starrailexpress.content.item.SkinableItem
         implements HeldLikeBat, TrainWeapon {
@@ -140,16 +144,16 @@ public class ShortShotgunItem extends io.wifi.starrailexpress.content.item.Skina
         // 击杀范围随蓄力从2格提升到4格，达到3格后外扩2格造成1点伤害并击退。
         Vec3 look = player.getLookAngle();
         double lookLength = look.length();
+        FanHits hits = new FanHits();
         if (lookLength > 1e-6) {
             Vec3 aim = look.scale(1.0 / lookLength);
             Vec3 origin = player.getEyePosition();
             double cosHalfAngle = Math.cos(Math.toRadians(FAN_HALF_ANGLE_DEGREES)); // 70度锥角
 
-            java.util.Set<Integer> processed = new java.util.HashSet<>();
-            applyFanEffect(world, player, origin, aim, cosHalfAngle, 0.0, killRange, true, processed);
+            applyFanEffect(world, player, origin, aim, cosHalfAngle, 0.0, killRange, true, hits);
             if (killRange >= KNOCKBACK_UNLOCK_RANGE) {
                 applyFanEffect(world, player, origin, aim, cosHalfAngle,
-                        killRange, killRange + KNOCKBACK_RANGE_EXTENSION, false, processed);
+                        killRange, killRange + KNOCKBACK_RANGE_EXTENSION, false, hits);
             }
         }
 
@@ -157,7 +161,27 @@ public class ShortShotgunItem extends io.wifi.starrailexpress.content.item.Skina
             InteractionHand usedHand = player.getUsedItemHand();
             stack.hurtAndBreak(1, player,
                     usedHand == InteractionHand.MAIN_HAND ? EquipmentSlot.MAINHAND : EquipmentSlot.OFFHAND);
-            player.getCooldowns().addCooldown(ModItems.SHORT_SHOTGUN, 30 * 20);
+            if (!hits.hitDecoy()) {
+                player.getCooldowns().addCooldown(ModItems.SHORT_SHOTGUN, 30 * 20);
+            }
+        }
+    }
+
+    /** 两层扇形共享一次命中记录。每个目标只处理一次，任一分身实际受击就豁免本次冷却。 */
+    static final class FanHits {
+        private final Set<Integer> processed = new HashSet<>();
+        private boolean hitDecoy;
+
+        boolean claim(int id, BooleanSupplier visible) {
+            return !processed.contains(id) && visible.getAsBoolean() && processed.add(id);
+        }
+
+        void strikeDecoy(int id, BooleanSupplier visible, BooleanSupplier strike) {
+            if (claim(id, visible) && strike.getAsBoolean()) hitDecoy = true;
+        }
+
+        boolean hitDecoy() {
+            return hitDecoy;
         }
     }
 
@@ -176,7 +200,7 @@ public class ShortShotgunItem extends io.wifi.starrailexpress.content.item.Skina
      */
     private static void applyFanEffect(Level world, Player player, Vec3 origin, Vec3 aim, double cosHalfAngle,
                                        double minRange, double maxRange, boolean lethal,
-                                       java.util.Set<Integer> processed) {
+                                       FanHits hits) {
         int pBlockX = player.blockPosition().getX();
         int pBlockY = player.blockPosition().getY();
         int pBlockZ = player.blockPosition().getZ();
@@ -208,10 +232,9 @@ public class ShortShotgunItem extends io.wifi.starrailexpress.content.item.Skina
                     List<Player> tilePlayers = world.getEntitiesOfClass(Player.class, tileBox,
                             p -> p != player && GameUtils.isPlayerAliveAndSurvival(p));
                     for (Player target : tilePlayers) {
-                        if (processed.contains(target.getId()) || !canSeeTarget(world, player, target)) {
+                        if (!hits.claim(target.getId(), () -> canSeeTarget(world, player, target))) {
                             continue;
                         }
-                        processed.add(target.getId());
                         // 防暴盾牌格挡：无论本次是致命扇形还是击退扇形，正举盾正面朝向枪口的目标
                         // 都会被挡下（消耗盾牌 1 点耐久），不吃击杀也不吃伤害与击退
                         if (RiotShieldHandler.tryBlockAttack(target, player)) {
@@ -226,13 +249,17 @@ public class ShortShotgunItem extends io.wifi.starrailexpress.content.item.Skina
                             target.knockback(0.5F, -aim.x, -aim.z);
                         }
                     }
+                    for (PuppeteerBodyEntity decoy : world.getEntitiesOfClass(
+                            PuppeteerBodyEntity.class, tileBox, PuppeteerBodyEntity::isActiveHalicDecoy)) {
+                        hits.strikeDecoy(decoy.getId(), () -> canSeeTarget(world, player, decoy),
+                                () -> decoy.playerHurt(player));
+                    }
                     for (io.wifi.starrailexpress.traindummy.TrainDummyEntity dummy : world.getEntitiesOfClass(
                             io.wifi.starrailexpress.traindummy.TrainDummyEntity.class, tileBox,
                             io.wifi.starrailexpress.traindummy.TrainDummyEntity::canReceiveHits)) {
-                        if (processed.contains(dummy.getId()) || !canSeeTarget(world, player, dummy)) {
+                        if (!hits.claim(dummy.getId(), () -> canSeeTarget(world, player, dummy))) {
                             continue;
                         }
-                        processed.add(dummy.getId());
                         if (lethal) {
                             io.wifi.starrailexpress.traindummy.TrainDummyCombat.applyLethal(dummy, player,
                                     Noellesroles.id("short_shotgun"));

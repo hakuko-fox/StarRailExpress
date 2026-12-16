@@ -48,6 +48,7 @@ import net.minecraft.world.effect.MobEffects;
 import org.agmas.harpymodloader.Harpymodloader;
 import org.agmas.harpymodloader.config.HarpyModLoaderConfig;
 import org.agmas.harpymodloader.events.ModdedRoleAssigned;
+import org.agmas.harpymodloader.modded_murder.LunaYoruAssignments;
 import org.agmas.harpymodloader.modded_murder.PlayerRoleWeightManager;
 import org.agmas.harpymodloader.modded_murder.ForceTeamInfo.ForceTeamType;
 import org.agmas.noellesroles.init.ModEffects;
@@ -256,7 +257,8 @@ public class SRERoleRotationGameMode extends SREMurderGameMode {
     }
 
     private void finishRotationPhase(ServerLevel world, SREGameWorldComponent gameComp) {
-        Map<UUID, SRERole> finalRoles = new HashMap<>(draftState.selectedRoles);
+        Map<UUID, SRERole> finalRoles = draftState.selectedRoles;
+        LunaYoruAssignments.finishDraft(world, finalRoles);
         // 无论轮选以何种路径结束（确认倒计时归零 / 总超时强制收尾 / 最后一名选完），
         // 都向客户端广播一次“轮选已结束”的终态同步，避免 isSelecting/confirmCountdown
         // 在客户端残留，冻结角色公布 welcome 或把轮选界面反复顶出。
@@ -277,7 +279,6 @@ public class SRERoleRotationGameMode extends SREMurderGameMode {
         OnGameTrueStarted.EVENT.invoker().onGameTrueStarted(world);
         SREGameTimeComponent.KEY.get(world).setTimeFrozen(false);
         Harpymodloader.FORCED_MODDED_ROLE.clear();
-        Harpymodloader.FORCED_MODDED_MODIFIER.clear();
         PlayerRoleWeightManager.ForcePlayerTeam.clear();
     }
 

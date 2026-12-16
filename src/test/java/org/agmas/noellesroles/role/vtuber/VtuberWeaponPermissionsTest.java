@@ -30,6 +30,18 @@ class VtuberWeaponPermissionsTest {
         assertEquals(60, cooldown(attacker, 60));
     }
 
+    @Test void revolverSharedCooldownAndFinalCooldownUseTheSameHitScope() throws IOException {
+        String gun = source(SRE + "network/original/GunShootPayload");
+        int hit = gun.indexOf("decoy.playerHurt(player)");
+        int scope = gun.indexOf("VtuberWeaponCooldowns.afterHit(player.getUUID(), hitHalicDecoy");
+        int event = gun.indexOf("OnRevolverUsed.EVENT.invoker().onPlayerShoot");
+        int finish = gun.indexOf("finishShot(player, mainHandStack, killedUndead)");
+        assertTrue(hit >= 0 && hit < scope && scope < event && event < finish && finish < gun.indexOf("});", scope));
+        String events = source(ROLES + "init/events/NRCombatEvents");
+        int guard = events.indexOf("if (!VtuberWeaponCooldowns.hitDecoy(player.getUUID()))");
+        assertTrue(guard >= 0 && guard < events.indexOf("handleUniversalGunCooldown(player)"));
+    }
+
     @Test void axeAndIncendiaryGrenadeFollowWeaponRegistrationForUsePickupAndCooldown() throws IOException {
         String items = source(ROLES + "init/ModItems");
         assertTrue(items.matches("(?s).*\"throwing_axe\",\\s*WEAPONS_GROUP\\).*"));

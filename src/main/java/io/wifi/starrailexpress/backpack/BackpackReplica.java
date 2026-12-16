@@ -81,6 +81,7 @@ final class BackpackReplica {
                 || !baseline.purchasedSkins.equals(current.purchasedSkins)
                 || !baseline.appliedQueuedVtuberRewards.equals(current.appliedQueuedVtuberRewards)
                 || !baseline.cardLastUsedAt.equals(current.cardLastUsedAt)
+                || baseline.pendingFactionCardPreviousUsedAt != current.pendingFactionCardPreviousUsedAt
                 || baseline.migrated != current.migrated || !sameReservation(baseline, current)
                 || !sameRound(baseline, current);
     }
@@ -91,8 +92,9 @@ final class BackpackReplica {
         BackpackState local = copy(current);
         remote = copy(remote);
         BackpackState merged = copy(remote);
-        if (!sameReservation(local, before)
-                && (sameReservation(remote, before) || local.version >= remote.version)) {
+        boolean useLocalReservation = !sameReservation(local, before)
+                && (sameReservation(remote, before) || local.version >= remote.version);
+        if (useLocalReservation) {
             merged.pendingRoleId = local.pendingRoleId;
             merged.pendingFactionCard = local.pendingFactionCard;
             merged.pendingCustomRoleId = local.pendingCustomRoleId;
@@ -117,12 +119,19 @@ final class BackpackReplica {
             if (cards < 0) merged.factionCardDebts.put(type, -cards);
             else merged.factionCardDebts.remove(type);
 
-            long used = local.lastUsedAt(type);
-            if (used != before.lastUsedAt(type)) {
-                if (remote.lastUsedAt(type) != before.lastUsedAt(type)) used = Math.max(used, remote.lastUsedAt(type));
-                if (used == 0L) merged.cardLastUsedAt.remove(type);
-                else merged.markUsed(type, used);
+            // 預約時間只跟隨勝出的預約。先合併已真正使用的時間，退卡時才不會
+            // 留下落選預約的冷卻，或把另一服已結算的使用紀錄清掉。
+            long previous = settledUse(before, type);
+            long localUse = settledUse(local, type);
+            long remoteUse = settledUse(remote, type);
+            long used = localUse == previous ? remoteUse : remoteUse == previous ? localUse
+                    : Math.max(localUse, remoteUse);
+            if (merged.pendingFactionCard == type) {
+                merged.pendingFactionCardPreviousUsedAt = used;
+                used = (useLocalReservation ? local : remote).lastUsedAt(type);
             }
+            if (used == 0L) merged.cardLastUsedAt.remove(type);
+            else merged.markUsed(type, used);
         }
         mergeSet(merged.purchasedSkins, local.purchasedSkins, before.purchasedSkins);
         mergeSet(merged.appliedQueuedVtuberRewards, local.appliedQueuedVtuberRewards, before.appliedQueuedVtuberRewards);
@@ -136,6 +145,10 @@ final class BackpackReplica {
         baseline = remote;
         attempt = null;
         return merged;
+    }
+
+    private static long settledUse(BackpackState state, FactionCardType type) {
+        return state.pendingFactionCard == type ? state.pendingFactionCardPreviousUsedAt : state.lastUsedAt(type);
     }
 
     private static long totalCards(BackpackState state, FactionCardType type) {
@@ -163,7 +176,7 @@ final class BackpackReplica {
         return a.pendingRoleId.equals(b.pendingRoleId) && a.pendingFactionCard == b.pendingFactionCard
                 && Objects.equals(a.pendingCustomRoleId, b.pendingCustomRoleId)
                 && a.pendingFactionCardTargetRoleType == b.pendingFactionCardTargetRoleType
-                && a.pendingFactionCardPreviousUsedAt == b.pendingFactionCardPreviousUsedAt;
+                && a.lastUsedAt(a.pendingFactionCard) == b.lastUsedAt(b.pendingFactionCard);
     }
 
     private static boolean sameRound(BackpackState a, BackpackState b) {

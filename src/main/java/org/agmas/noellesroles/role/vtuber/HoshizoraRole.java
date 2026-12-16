@@ -112,19 +112,25 @@ public class HoshizoraRole extends NormalRole {
 
     public static boolean canHoshizoraUseWeapon(Player player) {
         VtuberRoleData data = player == null ? null : RoleData.getNullable(VtuberRoleData.class, player);
-        return data != null && player.level().getGameTime() >= data.hoshizoraWeaponBlockedUntil;
+        if (data == null || data.isHoshizoraBlocked()) return false;
+        // 处理上一游戏刻后刚进入范围的玩家，服务端仍独立核对。
+        if (!hasNearbyPlayer(player)) return true;
+        if (player instanceof ServerPlayer) data.updateHoshizoraProximity(player.level().getGameTime(), true);
+        return false;
+    }
+
+    private static boolean hasNearbyPlayer(Player player) {
+        return player.level().players().stream()
+                .anyMatch(other -> other != player && other.distanceToSqr(player) <= 7.0D * 7.0D
+                        && GameUtils.isPlayerAliveAndSurvival(other));
     }
 
     public static void tickHoshizora(ServerPlayer player, SREGameWorldComponent game, long now) {
         if (!game.isRole(player, ModRoles.HOSHIZORA)) {
             return;
         }
-        boolean nearby = player.serverLevel().players().stream()
-                .anyMatch(other -> other != player && GameUtils.isPlayerAliveAndSurvival(other)
-                && other.distanceToSqr(player) <= 7.0D * 7.0D);
-        if (nearby) {
-            RoleData.getNullable(VtuberRoleData.class, player).hoshizoraWeaponBlockedUntil = now + 20L;
-        }
+        VtuberRoleData data = RoleData.getNullable(VtuberRoleData.class, player);
+        if (data != null) data.updateHoshizoraProximity(now, hasNearbyPlayer(player));
     }
 
     @Override

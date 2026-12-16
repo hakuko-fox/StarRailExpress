@@ -27,7 +27,23 @@ public final class FoxCorpsePrivacy {
         return Component.translatable("message.noellesroles.vtuber.fox_hidden");
     }
 
-    /** World saves keep the true identity. Tracking clients receive only the permitted fields. */
+    /** For skills whose result would identify the hidden killer, role or death reason. */
+    public static boolean denyReading(PlayerBodyEntity body, Player viewer) {
+        if (!body.getComponent().isFoxHidden()) return false;
+        viewer.displayClientMessage(Component.translatable("message.noellesroles.vtuber.fox_unreadable"), true);
+        return true;
+    }
+
+    /** Saves and replacement bodies copy this tag, without relying on the original entity's effects. */
+    public static void writeForStorage(CompoundTag tag, boolean hidden, @Nullable String owner,
+            ResourceLocation role, String reason) {
+        if (owner != null) tag.putString("oname", owner);
+        tag.putBoolean("FoxHidden", hidden);
+        tag.putString("playerRole", role.toString());
+        tag.putString("DeathReason", reason);
+    }
+
+    /** Tracking clients receive only the permitted fields. */
     public static void writeForTracking(CompoundTag tag, boolean hidden, ResourceLocation role, String reason) {
         tag.putBoolean("FoxHidden", hidden);
         if (hidden) {

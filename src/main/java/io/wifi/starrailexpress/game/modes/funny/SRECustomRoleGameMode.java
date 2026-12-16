@@ -46,6 +46,7 @@ import org.agmas.harpymodloader.Harpymodloader;
 import org.agmas.harpymodloader.commands.RoleCountManager;
 import org.agmas.harpymodloader.config.HarpyModLoaderConfig;
 import org.agmas.harpymodloader.events.ModdedRoleAssigned;
+import org.agmas.harpymodloader.modded_murder.LunaYoruAssignments;
 import org.agmas.harpymodloader.modded_murder.PlayerRoleWeightManager;
 import org.agmas.harpymodloader.modded_murder.ForceTeamInfo.ForceTeamType;
 import org.agmas.noellesroles.init.ModEffects;
@@ -107,7 +108,6 @@ public class SRECustomRoleGameMode extends SREMurderGameMode {
         gameWorldComponent.syncRoles();
         if (!deferModifiersUntilRoleSelected()) {
             assignModifiersForRound(serverWorld, gameWorldComponent, players);
-            Harpymodloader.FORCED_MODDED_MODIFIER.clear();
         }
         Harpymodloader.FORCED_MODDED_ROLE.clear();
         PlayerRoleWeightManager.ForcePlayerTeam.clear();
@@ -311,6 +311,7 @@ public class SRECustomRoleGameMode extends SREMurderGameMode {
             }
         }
         SRERoleWorldComponent roleWorldComponent = SRERoleWorldComponent.KEY.get(serverWorld);
+        LunaYoruAssignments.finishCustom(serverWorld, roleWorldComponent);
         roleWorldComponent.sync();
         List<ServerPlayer> players = serverWorld
                 .getPlayers((p) -> GameUtils.isPlayerAliveAndSurvivalIgnoreShitSplit(p));
@@ -332,7 +333,6 @@ public class SRECustomRoleGameMode extends SREMurderGameMode {
         if (deferModifiersUntilRoleSelected()) {
             // 职业已全部落定，这时才分配修饰符，判定依据是玩家真正的职业
             assignModifiersForRound(serverWorld, gameWorldComponent, players);
-            Harpymodloader.FORCED_MODDED_MODIFIER.clear();
         }
         GameUtils.recordPlayerStats(serverWorld, gameWorldComponent, new ArrayList<>(serverWorld.players()));
         int SAFE_TIME_COOLDOWN = SREConfig.instance().safeTimeCooldown * 20;

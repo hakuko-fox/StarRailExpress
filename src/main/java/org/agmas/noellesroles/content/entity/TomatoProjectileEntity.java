@@ -22,12 +22,14 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import org.agmas.noellesroles.content.item.TomatoItem;
+import org.agmas.noellesroles.game.modifier.UnstablePersonModifier;
 import org.agmas.noellesroles.init.ModItems;
 import org.agmas.noellesroles.role_data.innocence.TomatoHeadRoleData;
 
@@ -51,7 +53,7 @@ public class TomatoProjectileEntity extends NoHeavyWaterInfluencedThrowableItemP
 
     @Override
     protected boolean canHitEntity(Entity entity) {
-        if (entity == getOwner()) {
+        if (entity == getOwner() || (entity instanceof Player player && UnstablePersonModifier.isShifted(player))) {
             return false;
         }
         return super.canHitEntity(entity);
@@ -65,7 +67,9 @@ public class TomatoProjectileEntity extends NoHeavyWaterInfluencedThrowableItemP
         }
         if (hitResult instanceof EntityHitResult entityHit
                 && entityHit.getEntity() instanceof ServerPlayer target
-                && GameUtils.isPlayerAliveAndSurvival(target)) {
+                && GameUtils.isPlayerAliveAndSurvival(target)
+                && !UnstablePersonModifier.isShifted(target)
+                && !(getOwner() instanceof Player owner && UnstablePersonModifier.isShifted(owner))) {
             TomatoHeadRoleData.giveTomato(target);
             TomatoHeadRoleData.applyTomatoSauce(target);
             TomatoItem.applyItemCooldown(target);

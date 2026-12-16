@@ -33,6 +33,9 @@ public record GunTracerS2CPacket(int shooterId,
     public static final int STYLE_DEFAULT = 0;
     /** 狙击枪样式：轨迹线之外，客户端再沿弹道生成烟雾。 */
     public static final int STYLE_SNIPER = 1;
+    /** 仅发给射手本人，播放已获服务端确认的第一人称效果。 */
+    public static final int STYLE_SNIPER_CONFIRMED = 2;
+    public static final int STYLE_SNIPER_CONFIRMED_HIT = 3;
 
     public static final Type<GunTracerS2CPacket> ID = new Type<>(Noellesroles.id("gun_tracer"));
     public static final StreamCodec<RegistryFriendlyByteBuf, GunTracerS2CPacket> CODEC =

@@ -233,6 +233,17 @@ public final class MeetingClientHandler {
 
         // 分号键 — 会议中：发言（讨论阶段）或跳过（开场/讨论阶段）；会议外：上报尸体
         while (speakKey.consumeClick()) {
+            if (player.hasEffect(ModEffects.UNSTABLE_SHIFT)) {
+                if (speakingToggled) {
+                    speakingToggled = false;
+                    ClientPlayNetworking.send(new MeetingSpeakC2SPayload(false));
+                }
+                if (skipVoted) {
+                    skipVoted = false;
+                    ClientPlayNetworking.send(new MeetingSkipC2SPayload(false));
+                }
+                continue;
+            }
             if (!inMeeting) {
                 // 会议外 → 上报尸体
 

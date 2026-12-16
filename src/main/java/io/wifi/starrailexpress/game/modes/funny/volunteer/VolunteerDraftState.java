@@ -25,6 +25,7 @@ import net.minecraft.server.level.ServerPlayer;
 import org.agmas.harpymodloader.Harpymodloader;
 import org.agmas.harpymodloader.commands.RoleCountManager;
 import org.agmas.harpymodloader.config.HarpyModLoaderConfig;
+import org.agmas.harpymodloader.modded_murder.LunaYoruAssignments;
 import org.agmas.harpymodloader.modded_murder.PlayerRoleWeightManager;
 import org.agmas.harpymodloader.modded_murder.ForceTeamInfo.ForceTeamType;
 import org.agmas.harpymodloader.modded_murder.RoleAssignmentPool;
@@ -256,7 +257,7 @@ public class VolunteerDraftState {
     }
 
     public boolean submitPreference(UUID playerId, List<Integer> orderedPreferences) {
-        if (submittedPlayers.contains(playerId))
+        if (phase != Phase.COMMIT || submittedPlayers.contains(playerId))
             return false;
         List<SRERole> candidates = candidatePool.get(playerId);
         if (candidates == null)
@@ -276,6 +277,31 @@ public class VolunteerDraftState {
         return false;
     }
 
+    public void finishCommit(List<ServerPlayer> online, long gameTime) {
+        if (phase != Phase.COMMIT) return;
+        var automatic = missingPreferences(online.stream().map(ServerPlayer::getUUID).toList(),
+                candidatePool, submittedPlayers, random);
+        submittedPreferences.putAll(automatic);
+        submittedPlayers.addAll(automatic.keySet());
+        phase = Phase.ADJUST;
+        phaseStartTime = gameTime;
+    }
+
+    // Only players dealt a hand participate. Reserved players and spectators have no hand.
+    static Map<UUID, List<Integer>> missingPreferences(Collection<UUID> online,
+            Map<UUID, List<SRERole>> candidates, Set<UUID> submitted, Random random) {
+        Map<UUID, List<Integer>> missing = new HashMap<>();
+        for (UUID id : online) {
+            List<SRERole> hand = candidates.get(id);
+            if (hand == null || submitted.contains(id)) continue;
+            List<Integer> indices = new ArrayList<>(hand.size());
+            for (int i = 0; i < hand.size(); i++) indices.add(i);
+            Collections.shuffle(indices, random);
+            missing.put(id, indices);
+        }
+        return missing;
+    }
+
     public void runAssignment() {
         // 初始化容量
         Map<String, Integer> capacity = new HashMap<>();
@@ -292,6 +318,7 @@ public class VolunteerDraftState {
         List<UUID> autoPlayers = new ArrayList<>(submittedPlayers);
         autoPlayers.removeAll(manuallySubmitted);
         matchPhase(autoPlayers, capacity);
+        LunaYoruAssignments.finishDraft(world, finalAssignment);
 
         phase = Phase.RESULT;
         phaseStartTime = world.getGameTime();

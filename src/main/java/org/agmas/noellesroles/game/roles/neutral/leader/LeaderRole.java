@@ -177,8 +177,7 @@ public class LeaderRole extends CustomWinnerRole implements EggRoleInterface {
                 if (roundEnd.CustomWinnerPlayers.contains(follower.getUUID())) {
                     return true;
                 }
-                if (roundEnd.CustomWinnerID != null
-                        && roundEnd.CustomWinnerID.equals(fr.identifier().getPath())) {
+                if (roundEnd.customWinner().matches(fr.identifier().getPath(), follower.getUUID())) {
                     return true;
                 }
                 return roundEnd.CustomWinnerExtraRoleIds != null

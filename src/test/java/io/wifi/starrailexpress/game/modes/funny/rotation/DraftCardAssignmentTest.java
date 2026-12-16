@@ -28,6 +28,76 @@ class DraftCardAssignmentTest {
                 SRERole.MoodType.REAL, 200, false);
     }
 
+    private static SRERole killer() {
+        return new NormalRole(ResourceLocation.fromNamespaceAndPath("test", "unique_killer"), 0xffffff, false, true,
+                SRERole.MoodType.FAKE, 200, true);
+    }
+
+    @Test
+    void factionCardCanUseTheSeventhSlotOutsideTheSixDrawnOffersOnlyOnce() {
+        var drawn = new ArrayList<RoleInstance>();
+        for (int i = 0; i < 6; i++) drawn.add(new RoleInstance(UUID.randomUUID(), role("civilian_" + i)));
+        var onlyKiller = new RoleInstance(UUID.randomUUID(), killer());
+        var undrawn = new ArrayList<>(List.of(onlyKiller));
+
+        assertSame(onlyKiller, LightningDraftState.takeFactionCandidate(drawn, undrawn, 4));
+        assertTrue(undrawn.isEmpty());
+        assertEquals(6, drawn.size());
+        assertNull(LightningDraftState.takeTargetCandidate(drawn, undrawn, onlyKiller.role()));
+        assertNull(LightningDraftState.takeFactionCandidate(drawn, undrawn, 4));
+    }
+
+    @Test
+    void waitingDisconnectCannotConsumeTheCurrentPlayersOffer() {
+        var state = new SingleSelectDraftState();
+        state.totalPlayers = 2;
+        state.isSelecting = true;
+        state.playerOrder.put(first, 1);
+        state.playerOrder.put(second, 2);
+        var onlyKiller = killer();
+        state.rolePool.add(onlyKiller);
+        state.getCurrentCandidates().add(onlyKiller);
+
+        assertFalse(state.advanceOfflineTurn(null, second::equals));
+        assertEquals(List.of(onlyKiller), state.rolePool);
+        assertEquals(List.of(onlyKiller), state.getCurrentCandidates());
+        assertTrue(state.selectedRoles.isEmpty());
+        assertEquals(1, state.currentRotationIndex);
+    }
+
+    @Test
+    void offlineCurrentPlayerUsesOneSlotAndCannotRollAgainOnTimeout() {
+        var state = new SingleSelectDraftState() {
+            @Override public void adjustRemainingRoles(ServerLevel world) {}
+        };
+        state.totalPlayers = 1;
+        state.isSelecting = true;
+        state.playerOrder.put(first, 1);
+        var onlyKiller = killer();
+        state.rolePool.add(onlyKiller);
+        assertTrue(state.advanceOfflineTurn(null, first::equals));
+        assertFalse(state.isSelecting);
+        assertFalse(state.advanceOfflineTurn(null, first::equals));
+        state.timeoutUnfinishedPlayers(null);
+        assertEquals(Map.of(first, onlyKiller), state.selectedRoles);
+        assertEquals(Set.of(first), state.randomChoosers);
+        assertTrue(state.rolePool.isEmpty());
+    }
+
+    @Test
+    void singleSelectRejectsAStaleCandidateWithoutAdvancing() {
+        var state = new SingleSelectDraftState();
+        state.isSelecting = true;
+        state.playerOrder.put(first, 1);
+        var taken = killer();
+        state.selectedRoles.put(second, taken);
+        state.getCurrentCandidates().add(taken);
+        assertFalse(state.processSelection(null, first, 0));
+        assertEquals(Map.of(second, taken), state.selectedRoles);
+        assertEquals(1, state.currentRotationIndex);
+        assertTrue(state.randomChoosers.isEmpty());
+    }
+
     @Test
     void eachCustomCardOfferTakesADistinctInstanceFromTheDrawOrReserve() {
         SRERole target = role("target");

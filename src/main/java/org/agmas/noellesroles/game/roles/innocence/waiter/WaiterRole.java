@@ -6,6 +6,7 @@ import io.wifi.starrailexpress.api.replay.GameReplayUtils;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import io.wifi.starrailexpress.content.block_entity.PlateTrayBlockEntity;
 import io.wifi.starrailexpress.content.item.CocktailItem;
+import io.wifi.starrailexpress.event.ItemGameplayEvents;
 import io.wifi.starrailexpress.index.SREDataComponentTypes;
 import io.wifi.starrailexpress.index.TMMItems;
 import io.wifi.starrailexpress.util.ShopEntry;
@@ -241,6 +242,7 @@ public class WaiterRole extends NormalRole {
             tray.setVirtualArmorer(null);
         }
         randomItem.set(SREDataComponentTypes.TRAY_ITEM, true);
+        ItemGameplayEvents.TRAY_SERVING.invoker().prepare(level, pos, randomItem);
         player.playNotifySound(SoundEvents.ITEM_PICKUP, SoundSource.BLOCKS, 1f, 1f);
         player.setItemInHand(InteractionHand.MAIN_HAND, randomItem);
         return true;

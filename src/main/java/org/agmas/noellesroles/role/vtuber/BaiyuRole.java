@@ -20,6 +20,7 @@ import net.minecraft.world.phys.EntityHitResult;
 import org.agmas.noellesroles.role.ModRoles;
 import org.agmas.noellesroles.role_data.vtuber.VtuberRoleData;
 import org.agmas.noellesroles.utils.RoleUtils;
+import org.jetbrains.annotations.Nullable;
 
 public class BaiyuRole extends NormalRole {
     public BaiyuRole(ResourceLocation id, int color, boolean innocent, boolean killer,
@@ -54,10 +55,17 @@ public class BaiyuRole extends NormalRole {
         body.addEffect(new net.minecraft.world.effect.MobEffectInstance(MobEffects.GLOWING, -1, 0, false, false, false));
         var corpse = body.getComponent();
         Component roleText = corpse.isFoxHidden() ? FoxCorpsePrivacy.hiddenText()
-                : org.agmas.noellesroles.utils.RoleUtils.getRoleName(corpse.playerRole);
-        player.displayClientMessage(Component.translatable("message.noellesroles.baiyu.corpse_result",
-                corpse.getOwnerName(), roleText, examinedDeathReason(body)), false);
+                : RoleUtils.getRoleName(corpse.playerRole);
+        player.displayClientMessage(corpseResult(corpse.getOwnerName(), roleText, examinedDeathReason(body)), false);
         return true;
+    }
+
+    static Component corpseResult(@Nullable String owner, @Nullable Component role, Component reason) {
+        Component unknown = Component.translatable("sre.general.unknown");
+        Component name = owner == null || owner.isBlank() ? unknown
+                : owner.startsWith("trl:") ? Component.translatable(owner.substring(4)) : Component.literal(owner);
+        return Component.translatable("message.noellesroles.baiyu.corpse_result",
+                name, role == null ? unknown : role, reason);
     }
 
     public static void displayBaiyuDeathReason(ServerPlayer player, PlayerBodyEntity body) {

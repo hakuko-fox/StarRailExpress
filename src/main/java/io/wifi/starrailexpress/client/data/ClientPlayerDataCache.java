@@ -22,6 +22,7 @@ import io.wifi.starrailexpress.backpack.BackpackState;
 import io.wifi.starrailexpress.backpack.PendingCardState;
 import io.wifi.starrailexpress.progression.ProgressionState;
 
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -42,7 +43,8 @@ public final class ClientPlayerDataCache {
                     if (previous != null && previous.updatedAt > updatedAt) {
                         return previous;
                     }
-                    return new PartRecord(json, updatedAt, "economy".equals(part) ? decodeEconomy(json) : null);
+                    return new PartRecord(json, updatedAt, "economy".equals(part) ? decodeEconomy(json) : null,
+                            BackpackManager.CARD_PART.equals(part) ? decodePool(json) : null);
                 });
     }
 
@@ -106,6 +108,22 @@ public final class ClientPlayerDataCache {
         return state == null ? PendingCardState.none(0L) : state;
     }
 
+    /** Null means the server has not sent a pool yet. An empty pool is authoritative. */
+    public static List<String> dailyCardPool(UUID playerUuid) {
+        if (playerUuid == null) return null;
+        PartRecord record = PARTS.getOrDefault(playerUuid, Map.of()).get(BackpackManager.CARD_PART);
+        return record == null ? null : record.pool;
+    }
+
+    private static List<String> decodePool(String json) {
+        try {
+            PendingCardState state = GSON.fromJson(json, PendingCardState.class);
+            return state == null || state.dailyPool == null ? null : List.copyOf(state.dailyPool);
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
     public static void clear() {
         PARTS.clear();
     }
@@ -126,7 +144,7 @@ public final class ClientPlayerDataCache {
         }
     }
 
-    private record PartRecord(String json, long updatedAt, EconomyState economy) {
+    private record PartRecord(String json, long updatedAt, EconomyState economy, List<String> pool) {
     }
 
     public static final class EconomyState {

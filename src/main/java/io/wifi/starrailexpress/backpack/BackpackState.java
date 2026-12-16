@@ -194,6 +194,9 @@ public final class BackpackState {
     }
 
     public void consumeFactionCard() {
+        if (pendingFactionCardPreviousUsedAt > lastUsedAt(pendingFactionCard)) {
+            markUsed(pendingFactionCard, pendingFactionCardPreviousUsedAt);
+        }
         pendingFactionCard = FactionCardType.NONE;
         pendingCustomRoleId = "";
         pendingFactionCardPreviousUsedAt = 0L;

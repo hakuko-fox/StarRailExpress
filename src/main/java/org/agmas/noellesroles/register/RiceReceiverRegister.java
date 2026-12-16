@@ -15,6 +15,7 @@
 
 package org.agmas.noellesroles.register;
 
+import org.agmas.noellesroles.game.modifier.RiftActionReceiver;
 import io.wifi.starrailexpress.SRE;
 import io.wifi.starrailexpress.api.RoleSkill;
 import io.wifi.starrailexpress.api.data.RoleData;
@@ -94,7 +95,7 @@ public class RiceReceiverRegister {
         org.agmas.noellesroles.role_data.killer.DreamRoleData.initGenericBoatTicking();
         // 非银翼玩家使用「机械小鸟」时的临时会话 tick
         org.agmas.noellesroles.role_data.neutral.SilverWingRoleData.initGenericBirdTicking();
-        ServerPlayNetworking.registerGlobalReceiver(org.agmas.noellesroles.packet.SpeakerC2SPacket.ID,
+        RiftActionReceiver.registerGlobalReceiver(org.agmas.noellesroles.packet.SpeakerC2SPacket.ID,
                 (payload, context) -> {
                     context.server().execute(() -> org.agmas.noellesroles.content.speaker.SpeakerPlayback
                             .apply(context.player(), payload.trackId(), payload.playing(), payload.volume()));
@@ -260,7 +261,7 @@ public class RiceReceiverRegister {
         });
 
         // 处理阴谋家猜测包
-        ServerPlayNetworking.registerGlobalReceiver(CONSPIRATOR_PACKET, (payload, context) -> {
+        RiftActionReceiver.registerGlobalReceiver(CONSPIRATOR_PACKET, (payload, context) -> {
             // 阴谋书页不再限制职业：阴谋家走自身数据，其它职业走通用猜测（猜中奖励仅杀手阵营）
             if (!GameUtils.isPlayerAliveAndSurvival(context.player()))
                 return;
@@ -303,7 +304,7 @@ public class RiceReceiverRegister {
         });
 
         // 处理电报员消息包
-        ServerPlayNetworking.registerGlobalReceiver(TELEGRAPHER_PACKET, (payload, context) -> {
+        RiftActionReceiver.registerGlobalReceiver(TELEGRAPHER_PACKET, (payload, context) -> {
             SREGameWorldComponent gameWorld = SREGameWorldComponent.KEY.get(context.player().level());
 
             // 验证玩家存活
@@ -331,7 +332,7 @@ public class RiceReceiverRegister {
         });
 
         // 处理射命丸文传递包
-        ServerPlayNetworking.registerGlobalReceiver(POSTMAN_PACKET, (payload, context) -> {
+        RiftActionReceiver.registerGlobalReceiver(POSTMAN_PACKET, (payload, context) -> {
             if (!GameUtils.isPlayerAliveAndSurvival(context.player()))
                 return;
 
@@ -458,7 +459,7 @@ public class RiceReceiverRegister {
         });
 
         // 处理探员审查包
-        ServerPlayNetworking.registerGlobalReceiver(DETECTIVE_PACKET, (payload, context) -> {
+        RiftActionReceiver.registerGlobalReceiver(DETECTIVE_PACKET, (payload, context) -> {
             SREGameWorldComponent gameWorld = SREGameWorldComponent.KEY.get(context.player().level());
 
             // 验证玩家是探员
@@ -545,7 +546,7 @@ public class RiceReceiverRegister {
         });
 
         // 处理大侦探「目标情况」包：方位快照或生死，每名凶手只能查明一项
-        ServerPlayNetworking.registerGlobalReceiver(GreatDetectiveRevealC2SPacket.ID, (payload, context) -> {
+        RiftActionReceiver.registerGlobalReceiver(GreatDetectiveRevealC2SPacket.ID, (payload, context) -> {
             ServerPlayer player = context.player();
             SREGameWorldComponent gameWorld = SREGameWorldComponent.KEY.get(player.level());
 
@@ -595,7 +596,7 @@ public class RiceReceiverRegister {
         });
 
         // 处理斗士技能包
-        ServerPlayNetworking.registerGlobalReceiver(BOXER_ABILITY_PACKET, (payload, context) -> {
+        RiftActionReceiver.registerGlobalReceiver(BOXER_ABILITY_PACKET, (payload, context) -> {
             if (RoleSkill.blockForSpectator(context.player()))
                 return;
             SREGameWorldComponent gameWorld = SREGameWorldComponent.KEY.get(context.player().level());
@@ -618,7 +619,7 @@ public class RiceReceiverRegister {
         });
 
         // 处理跟踪者窥视包
-        ServerPlayNetworking.registerGlobalReceiver(STALKER_GAZE_PACKET, (payload, context) -> {
+        RiftActionReceiver.registerGlobalReceiver(STALKER_GAZE_PACKET, (payload, context) -> {
             if (RoleSkill.blockForSpectator(context.player()))
                 return;
             // 获取跟踪者组件
@@ -647,7 +648,7 @@ public class RiceReceiverRegister {
         });
 
         // 处理跟踪者突进包
-        ServerPlayNetworking.registerGlobalReceiver(STALKER_DASH_PACKET, (payload, context) -> {
+        RiftActionReceiver.registerGlobalReceiver(STALKER_DASH_PACKET, (payload, context) -> {
             if (RoleSkill.blockForSpectator(context.player()))
                 return;
             // 获取跟踪者组件
@@ -676,7 +677,7 @@ public class RiceReceiverRegister {
         });
 
         // 处理运动员技能包
-        ServerPlayNetworking.registerGlobalReceiver(ATHLETE_ABILITY_PACKET, (payload, context) -> {
+        RiftActionReceiver.registerGlobalReceiver(ATHLETE_ABILITY_PACKET, (payload, context) -> {
             if (RoleSkill.blockForSpectator(context.player()))
                 return;
             SREGameWorldComponent gameWorld = SREGameWorldComponent.KEY.get(context.player().level());
@@ -699,7 +700,7 @@ public class RiceReceiverRegister {
         });
 
         // 处理慕恋者窥视包
-        ServerPlayNetworking.registerGlobalReceiver(ADMIRER_GAZE_PACKET, (payload, context) -> {
+        RiftActionReceiver.registerGlobalReceiver(ADMIRER_GAZE_PACKET, (payload, context) -> {
             if (RoleSkill.blockForSpectator(context.player()))
                 return;
             // 获取慕恋者组件
@@ -723,7 +724,7 @@ public class RiceReceiverRegister {
         });
 
         // 处理设陷者技能包
-        ServerPlayNetworking.registerGlobalReceiver(TRAPPER_PACKET, (payload, context) -> {
+        RiftActionReceiver.registerGlobalReceiver(TRAPPER_PACKET, (payload, context) -> {
             if (RoleSkill.blockForSpectator(context.player()))
                 return;
             SREGameWorldComponent gameWorld = SREGameWorldComponent.KEY.get(context.player().level());
@@ -744,7 +745,7 @@ public class RiceReceiverRegister {
         });
 
         // 处理设陷者切换陷阱类型包
-        ServerPlayNetworking.registerGlobalReceiver(TRAPPER_SWITCH_PACKET, (payload, context) -> {
+        RiftActionReceiver.registerGlobalReceiver(TRAPPER_SWITCH_PACKET, (payload, context) -> {
             if (RoleSkill.blockForSpectator(context.player()))
                 return;
             SREGameWorldComponent gameWorld = SREGameWorldComponent.KEY.get(context.player().level());
@@ -765,7 +766,7 @@ public class RiceReceiverRegister {
         });
 
         // 处理明星技能包
-        ServerPlayNetworking.registerGlobalReceiver(STAR_ABILITY_PACKET, (payload, context) -> {
+        RiftActionReceiver.registerGlobalReceiver(STAR_ABILITY_PACKET, (payload, context) -> {
             if (RoleSkill.blockForSpectator(context.player()))
                 return;
             SREGameWorldComponent gameWorld = SREGameWorldComponent.KEY.get(context.player().level());
@@ -786,7 +787,7 @@ public class RiceReceiverRegister {
         });
 
         // 处理歌手技能包
-        ServerPlayNetworking.registerGlobalReceiver(SINGER_ABILITY_PACKET, (payload, context) -> {
+        RiftActionReceiver.registerGlobalReceiver(SINGER_ABILITY_PACKET, (payload, context) -> {
             if (RoleSkill.blockForSpectator(context.player()))
                 return;
             SREGameWorldComponent gameWorld = SREGameWorldComponent.KEY.get(context.player().level());
@@ -805,12 +806,12 @@ public class RiceReceiverRegister {
         });
 
         // 处理退伍军人持刀冲刺包
-        ServerPlayNetworking.registerGlobalReceiver(VETERAN_DASH_PACKET, (payload, context) -> {
+        RiftActionReceiver.registerGlobalReceiver(VETERAN_DASH_PACKET, (payload, context) -> {
             handleVeteranDash(context.player());
         });
 
         // 处理心理学家治疗包
-        ServerPlayNetworking.registerGlobalReceiver(PSYCHOLOGIST_PACKET, (payload, context) -> {
+        RiftActionReceiver.registerGlobalReceiver(PSYCHOLOGIST_PACKET, (payload, context) -> {
             SREGameWorldComponent gameWorld = SREGameWorldComponent.KEY.get(context.player().level());
 
             // 验证玩家是心理学家
@@ -838,7 +839,7 @@ public class RiceReceiverRegister {
         });
 
         // 处理傀儡师技能包
-        ServerPlayNetworking.registerGlobalReceiver(PUPPETEER_PACKET, (payload, context) -> {
+        RiftActionReceiver.registerGlobalReceiver(PUPPETEER_PACKET, (payload, context) -> {
             SREGameWorldComponent gameWorld = SREGameWorldComponent.KEY.get(context.player().level());
 
             // 获取傀儡师组件

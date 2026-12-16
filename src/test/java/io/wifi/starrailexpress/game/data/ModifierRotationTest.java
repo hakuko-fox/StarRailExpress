@@ -49,16 +49,16 @@ class ModifierRotationTest {
     void modeEntryPointsKeepForcedAssignmentsAheadOfTheSpawnRoll() throws Exception {
         var modes = Path.of("src/main/java/io/wifi/starrailexpress/game/modes");
         String flagged = Files.readString(modes.resolve("funny/SREFlaggedRoleGameMode.java"));
-        int assignment = flagged.indexOf("assignModifiers(modifierCount, serverWorld");
-        assertTrue(assignment > 0 && assignment < flagged.indexOf("FORCED_MODDED_MODIFIER.clear()"));
+        assertTrue(flagged.contains("assignModifiers(modifierCount, serverWorld"));
+        assertFalse(flagged.contains("FORCED_MODDED_MODIFIER.clear()"));
         String classChange = Files.readString(modes.resolve("funny/SREClassChangeGameMode.java"));
         assertTrue(classChange.contains("gameWorldComponent, transformablePlayers, false)"));
         String murder = Files.readString(modes.resolve("SREMurderGameMode.java"));
         String loop = murder.substring(murder.indexOf("for (var mod : allModifiers)"));
         int disabled = loop.indexOf("SREDisableManager.isModifierDisabled(mod, serverWorld)");
-        int forced = loop.indexOf("FORCED_MODDED_MODIFIER_FLIP.containsKey(mod)");
+        int forced = loop.indexOf("forcedPlayers.containsKey(mod)");
         assertTrue(disabled >= 0 && disabled < forced);
-        assertTrue(forced < loop.indexOf("if (m_max == -1 || m_max == 0)"));
+        assertTrue(forced < loop.indexOf("ModifierAssignments.drawLimit("));
         assertFalse(loop.substring(0, forced).contains("isModifierRotationEligible"));
     }
 }

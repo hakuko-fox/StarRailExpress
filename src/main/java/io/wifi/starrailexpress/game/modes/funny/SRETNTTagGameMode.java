@@ -99,16 +99,22 @@ public class SRETNTTagGameMode extends SREMurderGameMode {
         Harpymodloader.setRoleMaximum(ModRoles.GUARD, 0);
 
         super.initializeGame(serverWorld, gameWorldComponent, players);
-        var wmc = WorldModifierComponent.KEY.get(serverWorld);
         for (ServerPlayer p : serverWorld.players()) {
             MCItemsUtils.insertStackInFreeSlot(p, TMMItems.CROWBAR.getDefaultInstance());
+        }
+    }
+
+    @Override
+    protected void adjustRoundModifiers(ServerLevel serverWorld, List<ServerPlayer> players) {
+        var gameWorldComponent = SREGameWorldComponent.KEY.get(serverWorld);
+        var wmc = WorldModifierComponent.KEY.get(serverWorld);
+        for (ServerPlayer p : players) {
             int roleType = gameWorldComponent.getRoleType(p);
-            if (roleType == 1 || roleType == 5) {
+            if ((roleType == 1 || roleType == 5) && !wmc.isModifier(p, NRModifiers.EXPEDITION)) {
                 wmc.addModifier(p.getUUID(), NRModifiers.EXPEDITION, false);
                 ModifierAssigned.EVENT.invoker().assignModifier(p, NRModifiers.EXPEDITION);
             }
         }
-        wmc.sync();
     }
 
     /**

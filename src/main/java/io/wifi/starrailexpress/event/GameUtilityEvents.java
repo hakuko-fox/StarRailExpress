@@ -50,6 +50,17 @@ public final class GameUtilityEvents {
         boolean allow(ServerPlayer player, @Nullable net.minecraft.world.phys.Vec3 destination);
     }
 
+    /** 成功复活并恢复冒险模式后触发。被否决的复活不会触发。 */
+    public static final Event<AfterRevive> AFTER_REVIVE = EventFactory.createArrayBacked(AfterRevive.class,
+            listeners -> player -> {
+                for (AfterRevive listener : listeners) listener.afterRevive(player);
+            });
+
+    @FunctionalInterface
+    public interface AfterRevive {
+        void afterRevive(ServerPlayer player);
+    }
+
     /** 完整 resetPlayer 的末尾；不挪用位于基础重置中段的 ResetPlayerEvent。 */
     public static final Event<AfterReset> AFTER_RESET = EventFactory.createArrayBacked(AfterReset.class,
             listeners -> player -> {

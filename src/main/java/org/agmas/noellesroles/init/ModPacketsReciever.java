@@ -15,6 +15,7 @@
 
 package org.agmas.noellesroles.init;
 
+import org.agmas.noellesroles.game.modifier.RiftActionReceiver;
 import io.wifi.starrailexpress.SRE;
 import io.wifi.starrailexpress.api.RoleSkill;
 import io.wifi.starrailexpress.api.data.RoleData;
@@ -117,31 +118,31 @@ import java.util.function.Predicate;
 
 public class ModPacketsReciever {
   public static void registerPackets() {
-    ServerPlayNetworking.registerGlobalReceiver(org.agmas.noellesroles.packet.IdentityScannerRequestC2SPacket.ID,
+    RiftActionReceiver.registerGlobalReceiver(org.agmas.noellesroles.packet.IdentityScannerRequestC2SPacket.ID,
         (payload, context) -> context.server().execute(() ->
             org.agmas.noellesroles.game.scanner.IdentityScannerService.handleRequest(
                 context.player(), payload.pos(), payload.scan())));
-    ServerPlayNetworking.registerGlobalReceiver(org.agmas.noellesroles.packet.StockActionC2SPacket.ID,
+    RiftActionReceiver.registerGlobalReceiver(org.agmas.noellesroles.packet.StockActionC2SPacket.ID,
         (payload, context) -> context.server().execute(() ->
             org.agmas.noellesroles.game.roles.neutral.investor.InvestorRole.handleStockAction(
                 context.player(), payload.action(), payload.market())));
-    ServerPlayNetworking.registerGlobalReceiver(org.agmas.noellesroles.packet.CloneDoctorActionC2SPacket.ID,
+    RiftActionReceiver.registerGlobalReceiver(org.agmas.noellesroles.packet.CloneDoctorActionC2SPacket.ID,
         (payload, context) -> context.server().execute(() ->
             org.agmas.noellesroles.game.roles.killer.clone_doctor.CloneDoctorRole.handleAction(
                 context.player(), payload.target(), payload.returnToSelf())));
     ServerPlayNetworking.registerGlobalReceiver(PurpleMonsterEventC2SPacket.ID, (payload, context) ->
         context.server().execute(() -> org.agmas.noellesroles.role.bouns.roles.PurpleMonsterRole
             .handleAction(context.player(), payload)));
-    ServerPlayNetworking.registerGlobalReceiver(LoanContractSubmitC2SPacket.ID, (payload, context) ->
+    RiftActionReceiver.registerGlobalReceiver(LoanContractSubmitC2SPacket.ID, (payload, context) ->
         context.server().execute(() ->
             org.agmas.noellesroles.game.roles.neutral.lender.LenderRoleHandler.submit(
                     context.player(), payload.lender(), payload.amount())));
-    ServerPlayNetworking.registerGlobalReceiver(InsuranceSubmitC2SPacket.ID, (payload, context) ->
+    RiftActionReceiver.registerGlobalReceiver(InsuranceSubmitC2SPacket.ID, (payload, context) ->
         context.server().execute(() ->
             org.agmas.noellesroles.game.roles.innocence.insurance.InsuranceRoleHandler.submit(
                     context.player(), payload.hand(), payload.reason())));
 
-    ServerPlayNetworking.registerGlobalReceiver(VtuberRoleMenuC2SPacket.ID, (payload, context) ->
+    RiftActionReceiver.registerGlobalReceiver(VtuberRoleMenuC2SPacket.ID, (payload, context) ->
         context.server().execute(() ->
             org.agmas.noellesroles.game.roles.vtuber.VtuberRoleRuntime.handleMenuSelection(
                 context.player(), payload.first(), payload.second())));
@@ -174,7 +175,7 @@ public class ModPacketsReciever {
       });
     });
 
-    ServerPlayNetworking.registerGlobalReceiver(VendingMachinesBuyC2SPacket.TYPE, (payload, context) -> {
+    RiftActionReceiver.registerGlobalReceiver(VendingMachinesBuyC2SPacket.TYPE, (payload, context) -> {
       context.server().execute(() -> {
         try {
           ServerPlayer player = context.player();
@@ -274,7 +275,7 @@ public class ModPacketsReciever {
       });
     });
     // 抽奖机：处理抽奖请求
-    ServerPlayNetworking.registerGlobalReceiver(LotteryMachineDrawC2SPacket.TYPE, (payload, context) -> {
+    RiftActionReceiver.registerGlobalReceiver(LotteryMachineDrawC2SPacket.TYPE, (payload, context) -> {
       ServerPlayer player = context.player();
       BlockPos pos = payload.blockPos();
       BlockEntity be = player.level().getBlockEntity(pos);
@@ -419,7 +420,7 @@ public class ModPacketsReciever {
         // player.displayClientMessage(Component.literal("Failed"), true);
       }
     });
-    ServerPlayNetworking.registerGlobalReceiver(ChefCookC2SPacket.ID, (payload, context) -> {
+    RiftActionReceiver.registerGlobalReceiver(ChefCookC2SPacket.ID, (payload, context) -> {
       final var player = context.player();
       if (SREItemUtils.countItem(player, ModPacketsReciever::isChefCookableFood) < 1
           || SREItemUtils.countItem(player, ModItems.FOOD_STUFF) < 2) {
@@ -443,7 +444,7 @@ public class ModPacketsReciever {
     });
     ServerPlayNetworking.registerGlobalReceiver(MushroomCultivationC2SPacket.ID, (payload, context) ->
             context.server().execute(() -> MushroomScholarRole.handleCultivationResult(context.player(), payload.pours())));
-    ServerPlayNetworking.registerGlobalReceiver(MushroomScholarSkillC2SPacket.ID, (payload, context) ->
+    RiftActionReceiver.registerGlobalReceiver(MushroomScholarSkillC2SPacket.ID, (payload, context) ->
             context.server().execute(() -> {
               ServerPlayer player = context.player();
               SREGameWorldComponent gameWorld = SREGameWorldComponent.KEY.get(player.level());
@@ -455,7 +456,7 @@ public class ModPacketsReciever {
               if (payload.toggle()) data.toggleSkill();
               else data.useSelectedSkill(player);
             }));
-    ServerPlayNetworking.registerGlobalReceiver(ModPackets.MORPH_PACKET, (payload, context) -> {
+    RiftActionReceiver.registerGlobalReceiver(ModPackets.MORPH_PACKET, (payload, context) -> {
       if (context.player().hasEffect(ModEffects.SAFE_TIME))// 安全时间
         return;
       SREGameWorldComponent gameWorldComponent = (SREGameWorldComponent) SREGameWorldComponent.KEY
@@ -501,7 +502,7 @@ public class ModPacketsReciever {
       }
     });
     // newspaperHandler
-    ServerPlayNetworking.registerGlobalReceiver(EditNewspaperPacket.ID, (payload, context) -> {
+    RiftActionReceiver.registerGlobalReceiver(EditNewspaperPacket.ID, (payload, context) -> {
       var player = context.player();
       var mainHandItem = player.getMainHandItem();
       if (mainHandItem.is(ModItems.NEWSPAPER)) {
@@ -543,7 +544,7 @@ public class ModPacketsReciever {
       }
     });
     // 静语者技能数据包处理
-    ServerPlayNetworking.registerGlobalReceiver(SilencerC2SPacket.ID, (payload, context) -> {
+    RiftActionReceiver.registerGlobalReceiver(SilencerC2SPacket.ID, (payload, context) -> {
       if (context.player().hasEffect(ModEffects.SAFE_TIME))
         return;
       SREGameWorldComponent gameWorldComponent = (SREGameWorldComponent) SREGameWorldComponent.KEY
@@ -559,7 +560,7 @@ public class ModPacketsReciever {
     });
 
     // 静语者帮助数据包处理（其他玩家右键静语者目标）
-    ServerPlayNetworking.registerGlobalReceiver(SilencerHelpC2SPacket.ID, (payload, context) -> {
+    RiftActionReceiver.registerGlobalReceiver(SilencerHelpC2SPacket.ID, (payload, context) -> {
       ServerPlayer helper = context.player();
       ServerPlayer targetPlayer = context.player().level().getServer().getPlayerList()
           .getPlayer(payload.targetPlayer());
@@ -588,7 +589,7 @@ public class ModPacketsReciever {
       });
     });
 
-    ServerPlayNetworking.registerGlobalReceiver(NinjaAbilityC2SPacket.ID, (payload, context) -> {
+    RiftActionReceiver.registerGlobalReceiver(NinjaAbilityC2SPacket.ID, (payload, context) -> {
       if (RoleSkill.blockForSpectator(context.player()))
         return;
       if (RoleData.getOptional(NinjaRoleData.class, context.player())
@@ -597,7 +598,7 @@ public class ModPacketsReciever {
       }
     });
     // 巫师“盔甲护身”：在背包选择玩家后赋予护盾
-    ServerPlayNetworking.registerGlobalReceiver(org.agmas.noellesroles.packet.WizardShieldC2SPacket.ID,
+    RiftActionReceiver.registerGlobalReceiver(org.agmas.noellesroles.packet.WizardShieldC2SPacket.ID,
         (payload, context) -> {
           if (context.player().hasEffect(ModEffects.SAFE_TIME))
             return;
@@ -616,7 +617,7 @@ public class ModPacketsReciever {
         });
 
     // Wizard数据包处理
-    ServerPlayNetworking.registerGlobalReceiver(WizardSwitchSpellC2SPacket.ID, (payload, context) -> {
+    RiftActionReceiver.registerGlobalReceiver(WizardSwitchSpellC2SPacket.ID, (payload, context) -> {
       ServerPlayer player = context.player();
       if (player.hasEffect(ModEffects.SAFE_TIME))
         return;
@@ -630,7 +631,7 @@ public class ModPacketsReciever {
       RoleData.getOptional(WizardRoleData.class, player).ifPresent(WizardRoleData::cycleSpell);
     });
 
-    ServerPlayNetworking.registerGlobalReceiver(ModPackets.MANIPULATOR_PACKET, (payload, context) -> {
+    RiftActionReceiver.registerGlobalReceiver(ModPackets.MANIPULATOR_PACKET, (payload, context) -> {
       if (context.player().hasEffect(ModEffects.SAFE_TIME))// 安全时间
         return;
       SREGameWorldComponent gameWorldComponent = (SREGameWorldComponent) SREGameWorldComponent.KEY
@@ -657,7 +658,7 @@ public class ModPacketsReciever {
 
     // 咒术师·领域展开：背包点选一名已被诅咒且存活的目标，对其展开领域（校验/冷却由组件内部处理）
     // 展开领域会批量 setBlock / teleportTo / 改动静态领域表，必须切回服务端主线程执行。
-    ServerPlayNetworking.registerGlobalReceiver(
+    RiftActionReceiver.registerGlobalReceiver(
         org.agmas.noellesroles.packet.WarlockDomainC2SPacket.ID, (payload, context) -> {
           context.server().execute(() -> {
             if (context.player().hasEffect(ModEffects.SAFE_TIME))
@@ -674,7 +675,7 @@ public class ModPacketsReciever {
         });
 
     // 船长舱门调度：选择目标房间门或取消
-    ServerPlayNetworking.registerGlobalReceiver(ConductorSelectDoorC2SPacket.ID, (payload, context) -> {
+    RiftActionReceiver.registerGlobalReceiver(ConductorSelectDoorC2SPacket.ID, (payload, context) -> {
       context.server().execute(() -> {
         SREGameWorldComponent gameWorldComponent = SREGameWorldComponent.KEY.get(context.player().level());
         if (!gameWorldComponent.isRole(context.player(), ModRoles.CONDUCTOR)) {
@@ -710,7 +711,7 @@ public class ModPacketsReciever {
         });
 
     // 阿蒙背包点选玩家包：附身到点选的成熟宿主身上（进入附身）。校验由 setPossessTarget 内部处理。
-    ServerPlayNetworking.registerGlobalReceiver(ModPackets.AMON_SELECT_TARGET_PACKET, (payload, context) -> {
+    RiftActionReceiver.registerGlobalReceiver(ModPackets.AMON_SELECT_TARGET_PACKET, (payload, context) -> {
       if (context.player().hasEffect(ModEffects.SAFE_TIME))// 安全时间
         return;
       if (payload.player() == null)
@@ -726,7 +727,7 @@ public class ModPacketsReciever {
     });
 
     // 远程附身/共用身体移动输入包：驱动被操控目标移动，或请求结束操控
-    ServerPlayNetworking.registerGlobalReceiver(
+    RiftActionReceiver.registerGlobalReceiver(
         org.agmas.noellesroles.packet.ManipulatorControlInputC2SPacket.ID, (payload, context) -> {
           ServerPlayer sender = context.player();
           if (payload.stop()) {
@@ -751,7 +752,7 @@ public class ModPacketsReciever {
         });
 
     // 远程操控离散即时动作包：点击/按键边沿即刻转发给宿主体执行
-    ServerPlayNetworking.registerGlobalReceiver(
+    RiftActionReceiver.registerGlobalReceiver(
         org.agmas.noellesroles.packet.RemoteControlActionC2SPacket.ID, (payload, context) -> {
           ServerPlayer sender = context.player();
           ServerPlayer targetPlayer = org.agmas.noellesroles.game.roles.killer.manipulator.InControlCCA
@@ -773,13 +774,13 @@ public class ModPacketsReciever {
                 .onInput(context.player(), payload.movementBits(), payload.yaw())));
 
     // 童子军攀爬请求：薄转发到职业类做二次校验与状态维护
-    ServerPlayNetworking.registerGlobalReceiver(
+    RiftActionReceiver.registerGlobalReceiver(
         org.agmas.noellesroles.packet.ScoutClimbC2SPacket.ID, (payload, context) -> context.server()
             .execute(() -> org.agmas.noellesroles.role.bouns.roles.ScoutRole.handleClimbPacket(
                 context.player(), payload.start(), payload.normal())));
 
     // 操纵师附身期间：以目标身份释放目标自身技能（冷却记在目标身上）
-    ServerPlayNetworking.registerGlobalReceiver(
+    RiftActionReceiver.registerGlobalReceiver(
         org.agmas.noellesroles.packet.ManipulatorAbilityC2SPacket.ID, (payload, context) -> {
           ManipulatorRoleData manipulatorPlayerComponent = RoleData
               .getNullable(ManipulatorRoleData.class, context.player());
@@ -795,7 +796,7 @@ public class ModPacketsReciever {
           RoleSkill.beginUseIgnoreSkillBannedEffects(targetServerPlayer);
         });
 
-    ServerPlayNetworking.registerGlobalReceiver(TryThrowItemPacket.ID, (payload, context) -> {
+    RiftActionReceiver.registerGlobalReceiver(TryThrowItemPacket.ID, (payload, context) -> {
       final var player = context.player();
       if (player.isSpectator())
         return;
@@ -859,7 +860,7 @@ public class ModPacketsReciever {
         }
       }
     });
-    ServerPlayNetworking.registerGlobalReceiver(ModPackets.VULTURE_PACKET, (payload, context) -> {
+    RiftActionReceiver.registerGlobalReceiver(ModPackets.VULTURE_PACKET, (payload, context) -> {
       final var player = context.player();
       SREGameWorldComponent gameWorldComponent = (SREGameWorldComponent) SREGameWorldComponent.KEY
           .get(player.level());
@@ -940,7 +941,7 @@ public class ModPacketsReciever {
 
       }
     });
-    ServerPlayNetworking.registerGlobalReceiver(ModPackets.SWAP_PACKET, (payload, context) -> {
+    RiftActionReceiver.registerGlobalReceiver(ModPackets.SWAP_PACKET, (payload, context) -> {
       SREGameWorldComponent gameWorldComponent = (SREGameWorldComponent) SREGameWorldComponent.KEY
           .get(context.player().level());
       if (context.player().hasEffect(ModEffects.SAFE_TIME))// 安全时间
@@ -964,7 +965,7 @@ public class ModPacketsReciever {
       }
     });
 
-    ServerPlayNetworking.registerGlobalReceiver(ModPackets.EXECUTIONER_SELECT_TARGET_PACKET,
+    RiftActionReceiver.registerGlobalReceiver(ModPackets.EXECUTIONER_SELECT_TARGET_PACKET,
         (payload, context) -> {
           // 检查是否启用了手动选择目标功能
           if (!NoellesRolesConfig.HANDLER.instance().executionerCanSelectTarget) {
@@ -998,18 +999,18 @@ public class ModPacketsReciever {
         new GamblerSelectRoleC2SPacket.Receiver());
 
     // 程序员：终端界面提交的指令。这里只做薄转发，校验/解析/执行全在 ProgrammerRole 里
-    ServerPlayNetworking.registerGlobalReceiver(TerminalCommandC2SPacket.ID,
+    RiftActionReceiver.registerGlobalReceiver(TerminalCommandC2SPacket.ID,
         (payload, context) ->
           context.server().execute(() ->
             ProgrammerRole.executeTerminalCommand(context.player(), payload.command())));
 
-    ServerPlayNetworking.registerGlobalReceiver(PriestChantC2SPacket.ID,
+    RiftActionReceiver.registerGlobalReceiver(PriestChantC2SPacket.ID,
         (payload, context) ->
           context.server().execute(() ->
             org.agmas.noellesroles.game.roles.neutral.priest.PriestRole.submitLyric(
                 context.player(), payload.text())));
 
-    ServerPlayNetworking.registerGlobalReceiver(org.agmas.noellesroles.packet.BroadcasterC2SPacket.ID,
+    RiftActionReceiver.registerGlobalReceiver(org.agmas.noellesroles.packet.BroadcasterC2SPacket.ID,
         (payload, context) -> {
           if (context.player().hasEffect(ModEffects.SKILL_BANED)
               || context.player().hasEffect(ModEffects.SKILL_FREEZED)) {
@@ -1082,13 +1083,13 @@ public class ModPacketsReciever {
           }
         });
 
-    ServerPlayNetworking.registerGlobalReceiver(ModPackets.ABILITY_PACKET, (payload, context) -> {
+    RiftActionReceiver.registerGlobalReceiver(ModPackets.ABILITY_PACKET, (payload, context) -> {
       if (org.agmas.noellesroles.game.fake_steve.FakeSteveDirector.handleAbilityInput(context.player())) return;
       if (context.player().hasEffect(ModEffects.SAFE_TIME))// 安全时间
         return;
       RoleSkill.beginUseShifted(context.player());
     });
-    ServerPlayNetworking.registerGlobalReceiver(UnifiedSkillInputC2SPacket.ID, (payload, context) -> {
+    RiftActionReceiver.registerGlobalReceiver(UnifiedSkillInputC2SPacket.ID, (payload, context) -> {
       if (org.agmas.noellesroles.game.fake_steve.FakeSteveDirector.isReplaced(context.player())) {
         if (payload.phase() == RoleSkill.Phase.PRESS) {
           org.agmas.noellesroles.game.fake_steve.FakeSteveDirector.handleAbilityInput(context.player());
@@ -1100,13 +1101,13 @@ public class ModPacketsReciever {
       }
       RoleSkill.beginUse(context.player(), payload.target(), payload.slot(), payload.phase(), payload.forceShifted());
     });
-    ServerPlayNetworking.registerGlobalReceiver(UnifiedSkillSelectC2SPacket.ID, (payload, context) -> {
+    RiftActionReceiver.registerGlobalReceiver(UnifiedSkillSelectC2SPacket.ID, (payload, context) -> {
       if (!org.agmas.noellesroles.game.fake_steve.FakeSteveDirector.isReplaced(context.player())) {
         RoleSkill.selectSkill(context.player(), payload.slot());
       }
     });
     // 中控员：监控页面按技能键发射激光（薄转发到职业类）
-    ServerPlayNetworking.registerGlobalReceiver(
+    RiftActionReceiver.registerGlobalReceiver(
         org.agmas.noellesroles.packet.CentralControlLaserC2SPacket.ID,
         (payload, context) -> context.server().execute(() ->
             org.agmas.noellesroles.game.roles.innocence.central_control.CentralControlRole
@@ -1117,11 +1118,11 @@ public class ModPacketsReciever {
         (payload, context) -> context.server().execute(() ->
             org.agmas.noellesroles.game.roles.innocence.central_control.CentralControlRole
                 .updateViewerLook(context.player(), payload.cameraPos(), payload.lookYaw(), payload.lookPitch())));
-    ServerPlayNetworking.registerGlobalReceiver(AbilityWithTargetC2SPacket.ID, (payload, context) -> {
+    RiftActionReceiver.registerGlobalReceiver(AbilityWithTargetC2SPacket.ID, (payload, context) -> {
       if (org.agmas.noellesroles.game.fake_steve.FakeSteveDirector.handleAbilityInput(context.player())) return;
       RoleSkill.beginUseShiftedWithTarget(context.player(), payload.target());
     });
-    ServerPlayNetworking.registerGlobalReceiver(ModPackets.INSANE_KILLER_ABILITY_PACKET, (payload, context) -> {
+    RiftActionReceiver.registerGlobalReceiver(ModPackets.INSANE_KILLER_ABILITY_PACKET, (payload, context) -> {
       if (context.player().hasEffect(ModEffects.SAFE_TIME))// 安全时间
         return;
       if (RoleSkill.blockForSpectator(context.player()))
@@ -1146,12 +1147,12 @@ public class ModPacketsReciever {
       }
       RoleSkill.afterUse(player, ModRoles.INSANE_KILLER);
     });
-    ServerPlayNetworking.registerGlobalReceiver(RecorderC2SPacket.TYPE, RecorderC2SPacket::handle);
-    ServerPlayNetworking.registerGlobalReceiver(MercenaryContractSignC2SPacket.TYPE,
+    RiftActionReceiver.registerGlobalReceiver(RecorderC2SPacket.TYPE, RecorderC2SPacket::handle);
+    RiftActionReceiver.registerGlobalReceiver(MercenaryContractSignC2SPacket.TYPE,
         MercenaryContractSignC2SPacket::handle);
 
     // 消防斧攻击包处理
-    ServerPlayNetworking.registerGlobalReceiver(FireAxeStabPayload.ID, (payload, context) -> {
+    RiftActionReceiver.registerGlobalReceiver(FireAxeStabPayload.ID, (payload, context) -> {
       ServerPlayer player = context.player();
       if (context.player().hasEffect(ModEffects.SAFE_TIME))// 安全时间
         return;
@@ -1224,7 +1225,7 @@ public class ModPacketsReciever {
       }
     });
 
-    ServerPlayNetworking.registerGlobalReceiver(ModPackets.MONITOR_MARK_PACKET, (payload, context) -> {
+    RiftActionReceiver.registerGlobalReceiver(ModPackets.MONITOR_MARK_PACKET, (payload, context) -> {
       if (context.player().hasEffect(ModEffects.SAFE_TIME))// 安全时间
         return;
       if (context.player().hasEffect(ModEffects.SKILL_BANED) || context.player().hasEffect(ModEffects.SKILL_FREEZED)) {
@@ -1264,7 +1265,7 @@ public class ModPacketsReciever {
         }
       }
     });
-    ServerPlayNetworking.registerGlobalReceiver(ModPackets.WATER_GHOST_SKILL_PACKET,
+    RiftActionReceiver.registerGlobalReceiver(ModPackets.WATER_GHOST_SKILL_PACKET,
         (payload, context) -> {
           if (context.player().hasEffect(ModEffects.SAFE_TIME))// 安全时间
             return;
@@ -1276,7 +1277,7 @@ public class ModPacketsReciever {
         });
 
     // 苦力怕技能包处理
-    ServerPlayNetworking.registerGlobalReceiver(org.agmas.noellesroles.RicesRoleRhapsody.CREEPER_ABILITY_PACKET,
+    RiftActionReceiver.registerGlobalReceiver(org.agmas.noellesroles.RicesRoleRhapsody.CREEPER_ABILITY_PACKET,
         (payload, context) -> {
           if (context.player().hasEffect(ModEffects.SAFE_TIME))// 安全时间
             return;
@@ -1301,7 +1302,7 @@ public class ModPacketsReciever {
         });
 
     // 交换者 G 键瞬移交换技能：与正前方目标交换位置
-    ServerPlayNetworking.registerGlobalReceiver(org.agmas.noellesroles.packet.SwapperFrontSwapC2SPacket.ID,
+    RiftActionReceiver.registerGlobalReceiver(org.agmas.noellesroles.packet.SwapperFrontSwapC2SPacket.ID,
         (payload, context) -> {
           if (context.player().hasEffect(ModEffects.SAFE_TIME))
             return;
@@ -1321,7 +1322,7 @@ public class ModPacketsReciever {
         });
 
     // 影隼技能包处理
-    ServerPlayNetworking.registerGlobalReceiver(org.agmas.noellesroles.RicesRoleRhapsody.SHADOW_FALCON_ABILITY_PACKET,
+    RiftActionReceiver.registerGlobalReceiver(org.agmas.noellesroles.RicesRoleRhapsody.SHADOW_FALCON_ABILITY_PACKET,
         (payload, context) -> {
           if (context.player().hasEffect(ModEffects.SAFE_TIME))
             return;
@@ -1366,7 +1367,7 @@ public class ModPacketsReciever {
         });
 
     // 派对狂技能包处理
-    ServerPlayNetworking.registerGlobalReceiver(PartyKillerC2SPacket.TYPE,
+    RiftActionReceiver.registerGlobalReceiver(PartyKillerC2SPacket.TYPE,
         (payload, context) -> {
           if (context.player().hasEffect(ModEffects.SAFE_TIME))
             return;
@@ -1438,7 +1439,7 @@ public class ModPacketsReciever {
         });
 
     // ==================== 鹈鹕技能网络包处理 ====================
-    ServerPlayNetworking.registerGlobalReceiver(PelicanEatC2SPacket.ID,
+    RiftActionReceiver.registerGlobalReceiver(PelicanEatC2SPacket.ID,
         (payload, context) -> {
           ServerPlayer player = context.player();
           if (player.isSpectator())
@@ -1487,7 +1488,7 @@ public class ModPacketsReciever {
     // ==================== 愚者网络包处理 ====================
 
     // V键祷告/加入会议
-    ServerPlayNetworking.registerGlobalReceiver(
+    RiftActionReceiver.registerGlobalReceiver(
         org.agmas.noellesroles.game.roles.innocence.fool.FoolPrayerC2SPacket.ID,
         (payload, context) -> {
           if (context.player().hasEffect(ModEffects.SAFE_TIME))// 安全时间
@@ -1523,7 +1524,7 @@ public class ModPacketsReciever {
         });
 
     // 短管霰弹枪装备音效包处理
-    ServerPlayNetworking.registerGlobalReceiver(ShortShotgunEquipPayload.ID, (payload, context) -> {
+    RiftActionReceiver.registerGlobalReceiver(ShortShotgunEquipPayload.ID, (payload, context) -> {
       ServerPlayer player = context.player();
       if (player.level().isClientSide)
         return;
@@ -1535,7 +1536,7 @@ public class ModPacketsReciever {
     ServerPlayNetworking.registerGlobalReceiver(ZeroOneFiveShootPayload.ID, new ZeroOneFiveShootPayload.Receiver());
 
     // 建筑师技能包处理
-    ServerPlayNetworking.registerGlobalReceiver(org.agmas.noellesroles.RicesRoleRhapsody.BUILDER_ABILITY_PACKET,
+    RiftActionReceiver.registerGlobalReceiver(org.agmas.noellesroles.RicesRoleRhapsody.BUILDER_ABILITY_PACKET,
         (payload, context) -> {
           if (context.player().hasEffect(ModEffects.SAFE_TIME))
             return;
@@ -1575,7 +1576,7 @@ public class ModPacketsReciever {
         });
 
     // 葬仪模式切换包处理
-    ServerPlayNetworking.registerGlobalReceiver(ModPackets.MORTICIAN_TOGGLE_MODE_PACKET, (payload, context) -> {
+    RiftActionReceiver.registerGlobalReceiver(ModPackets.MORTICIAN_TOGGLE_MODE_PACKET, (payload, context) -> {
       if (context.player().hasEffect(ModEffects.SAFE_TIME))
         return;
       ServerPlayer player = context.player();
@@ -1594,7 +1595,7 @@ public class ModPacketsReciever {
     });
 
     // 模仿者切换槽位包处理
-    ServerPlayNetworking.registerGlobalReceiver(ModPackets.IMITATOR_SWITCH_SLOT_PACKET, (payload, context) -> {
+    RiftActionReceiver.registerGlobalReceiver(ModPackets.IMITATOR_SWITCH_SLOT_PACKET, (payload, context) -> {
       if (context.player().hasEffect(ModEffects.SAFE_TIME))
         return;
       ServerPlayer player = context.player();
@@ -1613,7 +1614,7 @@ public class ModPacketsReciever {
     });
 
     // 葬仪造尸包处理
-    ServerPlayNetworking.registerGlobalReceiver(ModPackets.MORTICIAN_CREATE_BODY_PACKET, (payload, context) -> {
+    RiftActionReceiver.registerGlobalReceiver(ModPackets.MORTICIAN_CREATE_BODY_PACKET, (payload, context) -> {
       ServerPlayer player = context.player();
 
       if (context.player().hasEffect(ModEffects.SKILL_BANED) || context.player().hasEffect(ModEffects.SKILL_FREEZED)) {
@@ -1664,7 +1665,7 @@ public class ModPacketsReciever {
     });
 
     // ==================== 嬉命人网络包 ====================
-    ServerPlayNetworking.registerGlobalReceiver(org.agmas.noellesroles.packet.EmbalmerC2SPacket.ID,
+    RiftActionReceiver.registerGlobalReceiver(org.agmas.noellesroles.packet.EmbalmerC2SPacket.ID,
         (payload, context) -> {
           ServerPlayer player = context.player();
           SREGameWorldComponent gameWorld = SREGameWorldComponent.KEY.get(player.level());
@@ -1688,7 +1689,7 @@ public class ModPacketsReciever {
         });
 
     // 嬉命人·语音互换：背包 Screen 中选中两名玩家后交换两人的语音发声位置
-    ServerPlayNetworking.registerGlobalReceiver(org.agmas.noellesroles.packet.EmbalmerVoiceSwapC2SPacket.ID,
+    RiftActionReceiver.registerGlobalReceiver(org.agmas.noellesroles.packet.EmbalmerVoiceSwapC2SPacket.ID,
         (payload, context) -> {
           ServerPlayer player = context.player();
           SREGameWorldComponent gameWorld = SREGameWorldComponent.KEY.get(player.level());
@@ -1741,7 +1742,7 @@ public class ModPacketsReciever {
         });
 
     // ==================== 窃皮者网络包 ====================
-    ServerPlayNetworking.registerGlobalReceiver(org.agmas.noellesroles.packet.SkincrawlerC2SPacket.ID,
+    RiftActionReceiver.registerGlobalReceiver(org.agmas.noellesroles.packet.SkincrawlerC2SPacket.ID,
         (payload, context) -> {
           ServerPlayer player = context.player();
           SREGameWorldComponent gameWorld = SREGameWorldComponent.KEY.get(player.level());

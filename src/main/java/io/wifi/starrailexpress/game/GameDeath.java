@@ -181,6 +181,7 @@ final class GameDeath {
         }
         player.updateFluidOnEyes();
         player.updateInWaterStateAndDoFluidPushing();
+        if (isPlayerAliveAndSurvival(player)) GameUtilityEvents.AFTER_REVIVE.invoker().afterRevive(player);
     }
 
     static void revivePlayer(ServerPlayer player, double x, double y, double z) {
@@ -203,6 +204,7 @@ final class GameDeath {
         player.updateFluidOnEyes();
         player.updateInWaterStateAndDoFluidPushing();
         ProgressionDataManager.onRevived(player);
+        if (isPlayerAliveAndSurvival(player)) GameUtilityEvents.AFTER_REVIVE.invoker().afterRevive(player);
     }
 
     private static void restoreMapGravity(ServerPlayer player) {

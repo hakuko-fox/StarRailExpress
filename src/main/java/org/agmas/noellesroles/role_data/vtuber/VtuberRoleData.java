@@ -5,9 +5,14 @@ import io.wifi.starrailexpress.api.data.RoleDataContext;
 import io.wifi.starrailexpress.api.impl.SimpleRoleData;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import io.wifi.starrailexpress.game.GameUtils;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.Consumer;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.effect.MobEffectInstance;
 import org.agmas.noellesroles.init.ModEffects;
 
 /** Synced visual state shared by VTuber roles with animal forms. */
@@ -20,6 +25,8 @@ public class VtuberRoleData extends SimpleRoleData {
     private long menuCooldownUntil;
     private String markedTargetName = "";
     private java.util.UUID knifeGrant;
+    public boolean ayersEvil;
+    private boolean hoshizoraBlocked;
 
     // Server-only state belongs to the current role and is never broadcast.
     public long weaponBlockedUntil;
@@ -28,10 +35,7 @@ public class VtuberRoleData extends SimpleRoleData {
     public long nextMoveReverse;
     public long nextMouseReverse;
     public long sleepDeadline;
-    public boolean ziyuanRolled;
-    public boolean ziyuanWillDie;
-    public long ziyuanDeathAt;
-    public boolean ayersEvil;
+    public OldAge ziyuanOldAge;
     public long yuzuSleepDeadline;
     public boolean yuzuSleepWeaponBlocked;
     public int passerbyTicks;
@@ -39,11 +43,77 @@ public class VtuberRoleData extends SimpleRoleData {
     public long ayersNextSwitch;
     public Boolean ayersFastMode;
     public long bloodFoxLastConsume;
-    public long hoshizoraWeaponBlockedUntil;
+    private long hoshizoraWeaponBlockedUntil;
     public boolean kanaParty;
     public int kanaInitialPlayers;
-    public final java.util.Set<java.util.UUID> kanaAffected = new java.util.HashSet<>();
+    public final Map<UUID, KanaVoice> kanaAffected = new HashMap<>();
     public java.util.UUID baiyuMarkedTarget;
+
+    public void restoreAyersVision() {
+        if (ayersEvil) grantBlindVision();
+    }
+
+    void grantBlindVision() {
+        player.addEffect(new MobEffectInstance(ModEffects.BLIND_VISION, -1, 0, false, false, true));
+    }
+
+    /** 只有佳奈亲自添加的实例才归她清理。原版会把同类变声合并到这个实例中。 */
+    public static final class KanaVoice {
+        private final MobEffectInstance effect;
+        private long temporaryUntil;
+
+        public KanaVoice(MobEffectInstance effect) {
+            this.effect = effect;
+        }
+
+        public static void beforeTemporaryVoice(ServerPlayer target, MobEffectInstance voice) {
+            if (voice.getAmplifier() != 0) return;
+            var current = target.getEffect(voice.getEffect());
+            if (current == null) return;
+            for (ServerPlayer owner : target.serverLevel().players()) {
+                var data = RoleData.getNullable(VtuberRoleData.class, owner);
+                var kana = data == null ? null : data.kanaAffected.get(target.getUUID());
+                if (kana != null) kana.noteTemporaryVoice(current, target.tickCount, voice.getDuration());
+            }
+        }
+
+        void noteTemporaryVoice(MobEffectInstance current, int tick, int duration) {
+            if (effect == current) temporaryUntil = Math.max(temporaryUntil, (long) tick + duration);
+        }
+
+        private void release(ServerPlayer target) {
+            var voice = effect.getEffect();
+            release(target.getEffect(voice), target.tickCount, () -> target.removeEffect(voice), target::addEffect);
+        }
+
+        void release(MobEffectInstance current, int tick, Runnable remove, Consumer<MobEffectInstance> restore) {
+            if (current != effect) return;
+            // 高等级变声覆盖时，原版会把佳奈的永久效果藏在下层。只还原仍生效的外来层。
+            MobEffectInstance stronger = current.getAmplifier() > 0 ? new MobEffectInstance(current) : null;
+            remove.run();
+            // 同级限时效果会被永久效果吞掉，按原到期时间补回剩余时长。
+            if (temporaryUntil > tick) {
+                restore.accept(new MobEffectInstance(effect.getEffect(), (int) (temporaryUntil - tick),
+                        0, false, false, true));
+            }
+            if (stronger != null) restore.accept(stronger);
+        }
+    }
+
+    /** Keep the completed roll through revival. Only a fresh role state can roll again. */
+    public static final class OldAge {
+        private long deathAt;
+
+        public OldAge(long now, float roll) {
+            if (roll < 0.8F) deathAt = now + 180 * 20L;
+        }
+
+        public boolean consume(long now) {
+            if (deathAt == 0 || now < deathAt) return false;
+            deathAt = 0;
+            return true;
+        }
+    }
 
     public long getMenuCooldownUntil() { return menuCooldownUntil; }
 
@@ -76,7 +146,7 @@ public class VtuberRoleData extends SimpleRoleData {
 
     public VtuberRoleData(RoleDataContext context) {
         super(context);
-        resetServerState();
+        // 服务端由组件挂载后调用 init()。客户端只读取同步状态。
     }
 
     @Override
@@ -93,8 +163,32 @@ public class VtuberRoleData extends SimpleRoleData {
     }
 
     public void setDisguise(int disguise) {
-        this.disguise = disguise;
-        sync();
+        if (applyDisguise(disguise)) sync();
+    }
+
+    private boolean applyDisguise(int next) {
+        if (disguise == next) return false;
+        disguise = next;
+        refreshDimensions();
+        return true;
+    }
+
+    void refreshDimensions() {
+        player.refreshDimensions();
+    }
+
+    public boolean isHoshizoraBlocked() {
+        return hoshizoraBlocked;
+    }
+
+    /** 仅同步禁用和解禁两个状态变化，持续靠近时由服务端延长计时。 */
+    public void updateHoshizoraProximity(long now, boolean nearby) {
+        if (nearby) hoshizoraWeaponBlockedUntil = now + 20L;
+        boolean blocked = now < hoshizoraWeaponBlockedUntil;
+        if (hoshizoraBlocked != blocked) {
+            hoshizoraBlocked = blocked;
+            sync();
+        }
     }
 
     @Override
@@ -102,25 +196,23 @@ public class VtuberRoleData extends SimpleRoleData {
         menuCooldownUntil = 0L;
         markedTargetName = "";
         knifeGrant = null;
-        disguise = NONE;
+        applyDisguise(NONE);
         resetServerState();
     }
 
     @Override
     public void clear() {
         if (player instanceof ServerPlayer serverPlayer) {
-            for (java.util.UUID uuid : kanaAffected) {
+            kanaAffected.forEach((uuid, voice) -> {
                 ServerPlayer target = serverPlayer.getServer().getPlayerList().getPlayer(uuid);
-                boolean otherOwner = serverPlayer.getServer().getPlayerList().getPlayers().stream()
-                        .map(p -> RoleData.getNullable(VtuberRoleData.class, p))
-                        .anyMatch(d -> d != null && d != this && d.kanaAffected.contains(uuid));
-                if (target != null && !otherOwner) {
-                    for (var voice : org.agmas.noellesroles.role.vtuber.KanaRole.VOICES) target.removeEffect(voice);
-                }
-            }
+                if (target != null) voice.release(target);
+            });
             if (disguise != NONE) player.removeEffect(net.minecraft.world.effect.MobEffects.MOVEMENT_SPEED);
         }
-        disguise = NONE;
+        applyDisguise(NONE);
+        hoshizoraBlocked = false;
+        hoshizoraWeaponBlockedUntil = 0;
+        ayersEvil = false;
         kanaAffected.clear();
         knifeGrant = null;
         markedTargetName = "";
@@ -134,9 +226,7 @@ public class VtuberRoleData extends SimpleRoleData {
         nextTremble = now + 15 * 20L;
         nextMoveReverse = now + 50 * 20L;
         nextMouseReverse = now + 60 * 20L;
-        ziyuanRolled = false;
-        ziyuanWillDie = false;
-        ziyuanDeathAt = 0;
+        ziyuanOldAge = null;
         sleepDeadline = now + 60 * 20L;
         ayersEvil = false;
         yuzuSleepDeadline = now + org.agmas.noellesroles.role.vtuber.YuzuFenglingRole.SLEEP_DEADLINE_TICKS;
@@ -147,6 +237,7 @@ public class VtuberRoleData extends SimpleRoleData {
         yuzuSleepWeaponBlocked = false;
         passerbyTicks = 0;
         yozoraDeathNotices = 0;
+        hoshizoraBlocked = false;
         hoshizoraWeaponBlockedUntil = 0;
         kanaParty = false;
         kanaInitialPlayers = SREGameWorldComponent.KEY.get(player.level()).getPlayerCount();
@@ -156,6 +247,7 @@ public class VtuberRoleData extends SimpleRoleData {
     @Override
     public void writeToSyncNbt(CompoundTag tag, HolderLookup.Provider provider) {
         tag.putBoolean("AyersEvil", ayersEvil);
+        tag.putBoolean("HoshizoraBlocked", hoshizoraBlocked);
         tag.putInt("Disguise", disguise);
         tag.putLong("MenuCooldownUntil", menuCooldownUntil);
         tag.putString("MarkedTargetName", markedTargetName);
@@ -167,7 +259,8 @@ public class VtuberRoleData extends SimpleRoleData {
     @Override
     public void readFromSyncNbt(CompoundTag tag, HolderLookup.Provider provider) {
         ayersEvil = tag.getBoolean("AyersEvil");
-        disguise = tag.getInt("Disguise");
+        hoshizoraBlocked = tag.getBoolean("HoshizoraBlocked");
+        applyDisguise(tag.getInt("Disguise"));
         menuCooldownUntil = tag.getLong("MenuCooldownUntil");
         markedTargetName = tag.getString("MarkedTargetName");
         knifeGrant = tag.hasUUID("KnifeGrant") ? tag.getUUID("KnifeGrant") : null;

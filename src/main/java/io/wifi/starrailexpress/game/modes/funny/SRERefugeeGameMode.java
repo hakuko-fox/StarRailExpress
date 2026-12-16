@@ -16,7 +16,6 @@
 package io.wifi.starrailexpress.game.modes.funny;
 
 import io.wifi.starrailexpress.SREConfig;
-import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import io.wifi.starrailexpress.game.modes.SREMurderGameMode;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -40,9 +39,7 @@ public class SRERefugeeGameMode extends SREMurderGameMode {
     }
 
     @Override
-    public void initializeGame(ServerLevel serverWorld, SREGameWorldComponent gameWorldComponent,
-            List<ServerPlayer> players) {
-        super.initializeGame(serverWorld, gameWorldComponent, players);
+    protected void adjustRoundModifiers(ServerLevel serverWorld, List<ServerPlayer> players) {
         int refugeeCount = Math.round((float) players.size() * SREConfig.instance().refugeeModeRefugeePercent);
         int t = 0;
         List<ServerPlayer> unassignedPlayers = new ArrayList<>(players);
@@ -61,6 +58,5 @@ public class SRERefugeeGameMode extends SREMurderGameMode {
             ModifierAssigned.EVENT.invoker().assignModifier(p, SEModifiers.REFUGEE);
             t++;
         }
-        wmcca.sync();
     }
 }

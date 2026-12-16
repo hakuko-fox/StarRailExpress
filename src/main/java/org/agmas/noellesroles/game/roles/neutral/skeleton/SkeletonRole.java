@@ -344,8 +344,7 @@ public class SkeletonRole extends ExtraEffectRole implements CustomWinnerRoleInt
                         && roundEnd.CustomWinnerPlayers.contains(summoner.getUUID())) {
                     return true;
                 }
-                if (roundEnd.CustomWinnerID != null
-                        && roundEnd.CustomWinnerID.equals(summonerRole.identifier().getPath())) {
+                if (roundEnd.customWinner().matches(summonerRole.identifier().getPath(), summoner.getUUID())) {
                     return true;
                 }
                 return roundEnd.CustomWinnerExtraRoleIds != null

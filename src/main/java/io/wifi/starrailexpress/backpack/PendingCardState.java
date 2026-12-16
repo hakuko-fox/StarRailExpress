@@ -38,8 +38,7 @@ public final class PendingCardState {
      * 今日个人职业池（职业 ID），按日与玩家 UUID 决定，一天一刷新。
      *
      * <p>
-     * 与 {@code card}/{@code target} 一起下发：选择界面虽然有同样的算法，但客户端拿不到
-     * 服务端的「职业是否启用 / 被轮换关掉」状态，以服务端这份为准。
+     * 与 {@code card}/{@code target} 一起下发，包含职业启用及轮换限制。空列表表示无可选职业。
      */
     public java.util.List<String> dailyPool = java.util.List.of();
 

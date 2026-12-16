@@ -1,6 +1,5 @@
 package org.agmas.noellesroles.role.vtuber;
 
-import io.wifi.starrailexpress.api.CustomWinnerRole;
 import io.wifi.starrailexpress.api.SRERole.MoodType;
 import io.wifi.starrailexpress.api.data.RoleData;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
@@ -21,7 +20,7 @@ import org.agmas.noellesroles.init.ModEffects;
 import org.agmas.noellesroles.role.ModRoles;
 import org.agmas.noellesroles.role_data.vtuber.SeptemberOneRoleData;
 
-public class SeptemberOneRole extends CustomWinnerRole {
+public class SeptemberOneRole extends VtuberSoloWinnerRole {
     public SeptemberOneRole(ResourceLocation id, int color, boolean innocent, boolean killer,
             MoodType mood, int sprint, boolean seeTime) {
         super(id, color, innocent, killer, mood, sprint, seeTime);

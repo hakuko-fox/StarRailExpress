@@ -16,6 +16,7 @@
 package io.wifi.starrailexpress.game.modes.funny.rotation;
 
 import java.util.*;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 import org.agmas.harpymodloader.Harpymodloader;
@@ -24,6 +25,7 @@ import org.agmas.harpymodloader.config.HarpyModLoaderConfig;
 import org.agmas.harpymodloader.modded_murder.ForceTeamInfo;
 import org.agmas.harpymodloader.modded_murder.ForceTeamInfo.ForceTeamType;
 import org.agmas.harpymodloader.modded_murder.PlayerRoleWeightManager;
+import org.agmas.harpymodloader.modded_murder.LunaYoruAssignments;
 import org.agmas.harpymodloader.modded_murder.RoleAssignmentPool;
 import org.agmas.noellesroles.role.ModRoles;
 import org.agmas.noellesroles.role.touhou.THRedHouseRoles;
@@ -441,20 +443,22 @@ public class SingleSelectDraftState {
         if (!isSelecting) return false;
 
         UUID expectedPlayer = findPlayerByRotationIndex(currentRotationIndex);
-        if (expectedPlayer == null || !expectedPlayer.equals(playerUuid)) return false;
-
-        SRERole selectedRole = null;
-        if (choiceIndex >= 0 && choiceIndex < currentCandidates.size()) {
-            selectedRole = currentCandidates.get(choiceIndex);
-        } else if (choiceIndex == 3) {
-            selectedRole = selectRandomRole();
-            randomChoosers.add(playerUuid);
+        if (expectedPlayer == null || !expectedPlayer.equals(playerUuid) || selectedRoles.containsKey(playerUuid)) {
+            return false;
         }
 
-        if (selectedRole == null) return false;
+        SRERole selectedRole;
+        if (choiceIndex >= 0 && choiceIndex < currentCandidates.size()) {
+            selectedRole = currentCandidates.get(choiceIndex);
+            if (selectedRole == null || !rolePool.remove(selectedRole)) return false;
+        } else if (choiceIndex == 3) {
+            selectedRole = takeRandomRole();
+            randomChoosers.add(playerUuid);
+        } else {
+            return false;
+        }
 
         selectedRoles.put(playerUuid, selectedRole);
-        rolePool.remove(selectedRole);
 
         ServerPlayer player = world.getServer().getPlayerList().getPlayer(playerUuid);
         if (player != null) {
@@ -472,7 +476,7 @@ public class SingleSelectDraftState {
         return true;
     }
 
-    private SRERole selectRandomRole() {
+    private SRERole takeRandomRole() {
         if (rolePool.isEmpty()) return TMMRoles.CIVILIAN;
 
         int remainingPlayers = totalPlayers - selectedRoles.size();
@@ -490,11 +494,13 @@ public class SingleSelectDraftState {
                 }
             }
             if (!priorityPool.isEmpty()) {
-                return priorityPool.get(random.nextInt(priorityPool.size()));
+                SRERole role = priorityPool.get(random.nextInt(priorityPool.size()));
+                rolePool.remove(role);
+                return role;
             }
         }
 
-        return rolePool.get(random.nextInt(rolePool.size()));
+        return rolePool.remove(random.nextInt(rolePool.size()));
     }
 
     // ---------- 超时处理 ----------
@@ -509,11 +515,8 @@ public class SingleSelectDraftState {
         UUID currentPlayerUuid = findPlayerByRotationIndex(currentRotationIndex);
         if (currentPlayerUuid == null) return;
 
-        SRERole randomRole = selectRandomRole();
-        if (randomRole == null) randomRole = TMMRoles.CIVILIAN;
-
+        SRERole randomRole = takeRandomRole();
         selectedRoles.put(currentPlayerUuid, randomRole);
-        rolePool.remove(randomRole);
 
         ServerPlayer player = world.getServer().getPlayerList().getPlayer(currentPlayerUuid);
         if (player != null) {
@@ -533,25 +536,21 @@ public class SingleSelectDraftState {
 
     // ---------- 离线处理 ----------
     public boolean handleOfflinePlayers(ServerLevel world) {
-        List<UUID> offlineUnselected = new ArrayList<>();
-        for (Map.Entry<UUID, Integer> entry : playerOrder.entrySet()) {
-            UUID uuid = entry.getKey();
-            if (!selectedRoles.containsKey(uuid)) {
-                ServerPlayer player = world.getServer().getPlayerList().getPlayer(uuid);
-                if (player == null || player.isRemoved()) {
-                    offlineUnselected.add(uuid);
-                }
-            }
-        }
-        if (offlineUnselected.isEmpty()) return false;
+        return advanceOfflineTurn(world, id -> {
+            ServerPlayer player = world.getServer().getPlayerList().getPlayer(id);
+            return player == null || player.isRemoved();
+        });
+    }
 
-        for (UUID uuid : offlineUnselected) {
-            SRERole randomRole = selectRandomRole();
-            selectedRoles.put(uuid, randomRole);
-            rolePool.remove(randomRole);
-            randomChoosers.add(uuid);
-        }
-
+    // Wait for the player's turn so a disconnect cannot consume somebody else's live offer.
+    boolean advanceOfflineTurn(ServerLevel world, Predicate<UUID> offline) {
+        if (!isSelecting) return false;
+        UUID id = findPlayerByRotationIndex(currentRotationIndex);
+        if (id == null || selectedRoles.containsKey(id) || !offline.test(id)) return false;
+        selectedRoles.put(id, takeRandomRole());
+        randomChoosers.add(id);
+        currentRotationIndex++;
+        advanceToNextPlayer(world);
         return true;
     }
 
@@ -565,6 +564,8 @@ public class SingleSelectDraftState {
         ArrayList<SRERole> remainingSpecialCivilians = new ArrayList<>();
 
         for (SRERole role : remainingPool) {
+            // Single-seat adjustments cannot assign one half over another player's valid pick.
+            if (LunaYoruAssignments.isMember(role)) continue;
             int roleType = PlayerRoleWeightManager.getRoleType(role);
             if (roleType == 4) remainingKillers.add(role);
             else if (roleType == 5) remainingVigilantes.add(role);

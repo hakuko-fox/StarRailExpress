@@ -346,21 +346,22 @@ public class InitModRolesMax {
 
             // 自定义指定角色卡目标：让通过池子限制且地图兼容的指定角色进入本局候选池（ROLE_MAX >= 1），
             // 配合 RoleAssignmentPool 的 20x 权重抬升生效；禁用与地图不兼容仍严格拦截。
-            ensureCustomCardTargetRolesAvailable(currentMap, areasSettings);
+            ensureCustomCardTargetRolesAvailable(currentMap, areasSettings, players.size());
 
             // 地图强制职业/修饰符：放在最后应用，覆盖上面全部概率判定结果
             applyMapForcedSettings(areasSettings);
         });
     }
 
-    private static void ensureCustomCardTargetRolesAvailable(String currentMap, AreasSettings areasSettings) {
+    private static void ensureCustomCardTargetRolesAvailable(String currentMap, AreasSettings areasSettings,
+            int playerCount) {
         var boosts = PlayerRoleWeightManager.cardRoleBoosts();
         if (boosts.isEmpty()) {
             return;
         }
         for (ResourceLocation roleId : boosts.keySet()) {
             SRERole role = TMMRoles.getRole(roleId);
-            if (role == null || !BackpackManager.isSelectableForCustomCard(role)) {
+            if (!BackpackManager.isSelectableForCustomCard(role, playerCount)) {
                 continue;
             }
             if (!role.canSpawnInMap(currentMap, areasSettings)) {

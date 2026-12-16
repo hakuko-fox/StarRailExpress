@@ -46,6 +46,7 @@ import net.minecraft.world.effect.MobEffects;
 import org.agmas.harpymodloader.Harpymodloader;
 import org.agmas.harpymodloader.config.HarpyModLoaderConfig;
 import org.agmas.harpymodloader.events.ModdedRoleAssigned;
+import org.agmas.harpymodloader.modded_murder.LunaYoruAssignments;
 import org.agmas.harpymodloader.modded_murder.PlayerRoleWeightManager;
 import org.agmas.harpymodloader.modded_murder.ForceTeamInfo.ForceTeamType;
 import org.agmas.noellesroles.init.ModEffects;
@@ -351,6 +352,7 @@ public class SREVolunteerOpenSelectGameMode extends SREMurderGameMode {
 
     private void finishDraftPhase(ServerLevel world, SREGameWorldComponent gameComp) {
         Map<UUID, SRERole> finalRoles = draftState.getFinalRoles();
+        LunaYoruAssignments.finishDraft(world, finalRoles);
         draftState.phase = VolunteerOpenDraftState.Phase.END;
         draftState.confirmCountdown = -1;
         broadcastEnd(world);
@@ -371,7 +373,6 @@ public class SREVolunteerOpenSelectGameMode extends SREMurderGameMode {
         OnGameTrueStarted.EVENT.invoker().onGameTrueStarted(world);
         SREGameTimeComponent.KEY.get(world).setTimeFrozen(false);
         Harpymodloader.FORCED_MODDED_ROLE.clear();
-        Harpymodloader.FORCED_MODDED_MODIFIER.clear();
         PlayerRoleWeightManager.ForcePlayerTeam.clear();
     }
 

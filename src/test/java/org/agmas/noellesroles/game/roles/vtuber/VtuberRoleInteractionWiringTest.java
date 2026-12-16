@@ -41,7 +41,7 @@ class VtuberRoleInteractionWiringTest {
         int finish = role.indexOf("boolean notifyTarget)");
         int cleanup = role.indexOf("clearMaolunChallengeEffects(target);", finish);
         assertTrue(finish >= 0 && cleanup > finish && cleanup < role.indexOf("if (notifyTarget)", finish));
-        assertTrue(role.indexOf("MAOLUN_FAILURES.merge(target.getUUID()", cleanup) > cleanup);
+        assertTrue(role.indexOf("MaolunMathSession.settle(MAOLUN_FAILURES, target.getUUID(), canContinueExam(target)", cleanup) > cleanup);
     }
 
     @Test

@@ -28,8 +28,10 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import org.agmas.noellesroles.game.roles.vtuber.VtuberRoleRuntime;
 import org.agmas.noellesroles.init.ModItems;
 import org.agmas.noellesroles.role.ModRoles;
+import org.agmas.noellesroles.role_data.vtuber.HakukoFoxRoleData;
 import org.agmas.noellesroles.role_data.vtuber.VtuberRoleData;
 import org.agmas.noellesroles.utils.MoneyUtils;
 
@@ -59,6 +61,10 @@ public final class VtuberRoleSupport {
         return stack.getItem() instanceof KnifeItem ? !role.onUseKnife(player) : !role.onUseGun(player);
     }
 
+    public static boolean blocksAnimalAttack(Player player) {
+        return HakukoFoxRoleData.isDisguised(player) || VtuberRoleRuntime.isAnimalDisguised(player);
+    }
+
     public static void registerWeaponRules() {
         var phase = SRE.id("vtuber_weapon_permissions");
         UseItemCallback.EVENT.addPhaseOrdering(phase, Event.DEFAULT_PHASE);
@@ -67,8 +73,10 @@ public final class VtuberRoleSupport {
             var stack = player.getItemInHand(hand);
             return blocksWeaponUse(player, stack) ? InteractionResultHolder.fail(stack) : InteractionResultHolder.pass(stack);
         });
+        // Default-phase handlers can apply knockback even before Player.attack runs.
         AttackEntityCallback.EVENT.register(phase, (player, level, hand, target, hit) ->
-                blocksWeaponUse(player, player.getItemInHand(hand)) ? InteractionResult.FAIL : InteractionResult.PASS);
+                blocksAnimalAttack(player) || blocksWeaponUse(player, player.getItemInHand(hand))
+                        ? InteractionResult.FAIL : InteractionResult.PASS);
         ItemGameplayEvents.ALLOW_GUN_FIRE.register((player, target) -> {
             var stack = player.getMainHandItem();
             return (target < 0 || !stack.is(ModItems.FAKE_REVOLVER)) && !blocksWeaponUse(player, stack);

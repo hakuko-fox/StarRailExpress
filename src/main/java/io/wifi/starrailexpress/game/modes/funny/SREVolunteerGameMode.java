@@ -43,6 +43,7 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import org.agmas.harpymodloader.config.HarpyModLoaderConfig;
 import org.agmas.harpymodloader.events.ModdedRoleAssigned;
+import org.agmas.harpymodloader.modded_murder.LunaYoruAssignments;
 import org.agmas.harpymodloader.modded_murder.PlayerRoleWeightManager;
 import org.agmas.harpymodloader.modded_murder.ForceTeamInfo.ForceTeamType;
 import org.agmas.noellesroles.init.ModEffects;
@@ -182,14 +183,7 @@ public class SREVolunteerGameMode extends SREMurderGameMode {
         if (draftState.getPhase() == VolunteerDraftState.Phase.COMMIT) {
             long elapsed = world.getGameTime() - draftState.getPhaseStartTime();
             if (elapsed >= draftState.getCommitTimeLimit()) {
-                for (ServerPlayer p : world.players()) {
-                    if (!draftState.submittedPlayers.contains(p.getUUID())) {
-                        autoSubmitRandom(p);
-                    }
-                }
-                // 手动切换阶段并广播
-                draftState.setPhase(VolunteerDraftState.Phase.ADJUST); // 需要添加 setter
-                draftState.setPhaseStartTime(world.getGameTime());
+                draftState.finishCommit(world.players(), world.getGameTime());
                 broadcastSync(world);
             }
         }
@@ -213,30 +207,13 @@ public class SREVolunteerGameMode extends SREMurderGameMode {
         }
     }
 
-    // 为提交超时自动生成随机志愿的工具方法
-    private void autoSubmitRandom(ServerPlayer player) {
-        int count = draftState.getVolunteerCount();
-        List<Integer> indices = new ArrayList<>();
-        for (int i = 0; i < count; i++)
-            indices.add(i);
-        Collections.shuffle(indices);
-        // 不加入随机志愿，直接提交具体顺序
-        draftState.submittedPreferences.put(player.getUUID(), indices);
-        draftState.submittedPlayers.add(player.getUUID());
-    }
-
     private void forceFinishDraft(ServerLevel world, SREGameWorldComponent gameComp) {
-        for (ServerPlayer p : world.players()) {
-            if (!draftState.submittedPlayers.contains(p.getUUID())) {
-                int count = draftState.getVolunteerCount();
-                List<Integer> indices = new ArrayList<>();
-                for (int i = 0; i < count; i++)
-                    indices.add(i);
-                Collections.shuffle(indices);
-                draftState.submitPreference(p.getUUID(), indices);
-            }
+        if (draftState.getPhase() != VolunteerDraftState.Phase.RESULT) {
+            draftState.finishCommit(world.players(), world.getGameTime());
+            draftState.runAssignment();
         }
         completeDraft(world, gameComp);
+        completeResult(world, gameComp);
     }
 
     private void completeResult(ServerLevel world, SREGameWorldComponent gameComp) {
@@ -252,6 +229,7 @@ public class SREVolunteerGameMode extends SREMurderGameMode {
         isInDraftPhase = false;
 
         Map<UUID, SRERole> finalRoles = new HashMap<>(draftState.getFinalAssignment());
+        LunaYoruAssignments.finishDraft(world, finalRoles);
 
         SRERoleWorldComponent roleComp = SRERoleWorldComponent.KEY.get(world);
         for (ServerPlayer p : world.players()) {

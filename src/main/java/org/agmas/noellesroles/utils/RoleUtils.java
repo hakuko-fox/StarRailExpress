@@ -26,6 +26,7 @@ import io.wifi.starrailexpress.api.SREAbstractInfoClass;
 import io.wifi.starrailexpress.api.SRERole;
 import io.wifi.starrailexpress.api.TMMRoles;
 import io.wifi.starrailexpress.cca.SREGameRoundEndComponent;
+import io.wifi.starrailexpress.cca.SREGameRoundEndComponent.CustomWinner;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import io.wifi.starrailexpress.cca.SRERoleDataPlayerComponent;
 import io.wifi.starrailexpress.cca.SRERoleWorldComponent;
@@ -97,24 +98,28 @@ public class RoleUtils extends MCItemsUtils {
         customWinnerWin(serverWorld, WinStatus.CUSTOM, winnerId, OptionalInt.of(winnerColor));
     }
 
-    public static void customWinnerWin(ServerLevel serverWorld, GameUtils.WinStatus WinStatus,
+    public static void customWinnerWin(ServerLevel serverWorld, GameUtils.WinStatus status,
             @Nullable String winnerId, @Nullable OptionalInt winnerColor) {
+        finishCustomWin(serverWorld, status, new CustomWinner(winnerId, null), winnerColor);
+    }
+
+    public static void individualWinnerWin(ServerLevel serverWorld, CustomWinner winner, int winnerColor) {
+        // A second completion during the end-of-round transition must not replace the first winner.
+        if (SREGameWorldComponent.KEY.get(serverWorld).getGameStatus() != SREGameWorldComponent.GameStatus.ACTIVE) return;
+        finishCustomWin(serverWorld, WinStatus.CUSTOM, winner, OptionalInt.of(winnerColor));
+    }
+
+    private static void finishCustomWin(ServerLevel serverWorld, WinStatus status,
+            CustomWinner winner, @Nullable OptionalInt winnerColor) {
         if (io.wifi.starrailexpress.training.TrainingRules.isTrainingWorld(serverWorld)) return;
         var roundComponent = SREGameRoundEndComponent.KEY.get(serverWorld);
-        if (winnerId != null) {
-            if (roundComponent != null) {
-                roundComponent.CustomWinnerID = winnerId;
-            }
+        if (winner.roleId() != null) {
+            roundComponent.setCustomWinner(winner);
         }
-        if (winnerColor != null) {
-            if (!winnerColor.isEmpty()) {
-                if (roundComponent != null) {
-                    roundComponent.CustomWinnerColor = winnerColor.getAsInt();
-                }
-            }
+        if (winnerColor != null && winnerColor.isPresent()) {
+            roundComponent.CustomWinnerColor = winnerColor.getAsInt();
         }
-        SREGameRoundEndComponent.KEY.get(serverWorld).setRoundEndData(serverWorld.players(),
-                WinStatus);
+        roundComponent.setRoundEndData(serverWorld.players(), status);
         GameUtils.stopGame(serverWorld);
     }
 

@@ -54,6 +54,7 @@ import org.agmas.noellesroles.content.entity.UndeadEntity;
 import org.agmas.noellesroles.content.item.SheriffRevolverItem;
 import org.agmas.noellesroles.init.ModEffects;
 import org.agmas.noellesroles.init.ModItems;
+import org.agmas.noellesroles.role.vtuber.VtuberWeaponCooldowns;
 import org.jetbrains.annotations.NotNull;
 
 public record GunShootPayload(int target) implements CustomPacketPayload {
@@ -148,6 +149,7 @@ public record GunShootPayload(int target) implements CustomPacketPayload {
                 return;
             }
             boolean hitHalicDecoy = PuppeteerBodyEntity.isActiveHalicDecoy(hitEntity);
+            ServerPlayer eventTarget;
             if (mainHandStack.is(TMMItemTags.GUNS)
                     && hitEntity instanceof ServerPlayer target
                     && target.distanceToSqr(player) < 30 * 30) {
@@ -223,13 +225,13 @@ public record GunShootPayload(int target) implements CustomPacketPayload {
                     // 德林加不在这里补充
                     GameUtils.killPlayer(target, true, player, deathReason);
                 }
-                OnRevolverUsed.EVENT.invoker().onPlayerShoot(player, target);
+                eventTarget = target;
 
             } else if (hitHalicDecoy && hitEntity instanceof PuppeteerBodyEntity decoy) {
                 if (!mainHandStack.is(TMMItemTags.GUNS) || mainHandStack.is(ModItems.FAKE_REVOLVER)
                         || decoy.distanceTo(player) > 65.0) return;
-                decoy.playerHurt(player);
-                OnRevolverUsed.EVENT.invoker().onPlayerShoot(player, null);
+                if (!decoy.playerHurt(player)) return;
+                eventTarget = null;
             } else if (hitEntity instanceof PuppeteerBodyEntity bodyEntity) {
                 // 检查目标是否是傀儡本体实体
                 if (bodyEntity.distanceTo(player) > 65.0)
@@ -309,13 +311,23 @@ public record GunShootPayload(int target) implements CustomPacketPayload {
                     // 对傀儡本体造成致命伤害
                 bodyEntity.playerHurt(player);
                 }
-                OnRevolverUsed.EVENT.invoker().onPlayerShoot(player, target);
+                eventTarget = target;
             } else {
-                OnRevolverUsed.EVENT.invoker().onPlayerShoot(player, null);
-                // 通用马匹伤害处理
-                HorseDamageUtil.tryDamageHorse(hitEntity, player, 8.0F, 30.0);
+                eventTarget = null;
             }
 
+            // 共享冷却在 OnRevolverUsed 中就会写入，必须和收尾逻辑使用同一次命中判定。
+            Entity otherTarget = hitEntity;
+            VtuberWeaponCooldowns.afterHit(player.getUUID(), hitHalicDecoy, () -> {
+                OnRevolverUsed.EVENT.invoker().onPlayerShoot(player, eventTarget);
+                if (eventTarget == null && !hitHalicDecoy) {
+                    HorseDamageUtil.tryDamageHorse(otherTarget, player, 8.0F, 30.0);
+                }
+                finishShot(player, mainHandStack, killedUndead);
+            });
+        }
+
+        private static void finishShot(ServerPlayer player, ItemStack mainHandStack, boolean killedUndead) {
             player.level().playSound(null, player.getX(), player.getEyeY(), player.getZ(),
                     TMMSounds.ITEM_REVOLVER_SHOOT, SoundSource.PLAYERS, 3f,
                     0.7f + player.getRandom().nextFloat() * .1f - .05f);
@@ -323,11 +335,6 @@ public record GunShootPayload(int target) implements CustomPacketPayload {
             for (ServerPlayer tracking : PlayerLookup.tracking(player))
                 PacketTracker.sendToClient(tracking, new ShootMuzzleS2CPayload(player.getId()));
             PacketTracker.sendToClient(player, new ShootMuzzleS2CPayload(player.getId()));
-            org.agmas.noellesroles.role.vtuber.VtuberWeaponCooldowns.afterHit(player.getUUID(), hitHalicDecoy,
-                    () -> finishShot(player, mainHandStack, killedUndead));
-        }
-
-        private static void finishShot(ServerPlayer player, ItemStack mainHandStack, boolean killedUndead) {
             if (!killedUndead && !player.isCreative() && mainHandStack.is(TMMItemTags.COOLDOWN_GUNS)) {
                 // 冷却被外部接管（例如对立双刃的切枪规则）时，这里不再写入原版长冷却。
                 if (!isItemOnCooldown(player, mainHandStack.getItem())) {

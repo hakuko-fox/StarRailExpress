@@ -33,6 +33,14 @@ public final class VtuberV21Rules {
         if (decoyHit || (role.equals("ayers") && evil)) return 0;
         return role.equals("yuzu_fengling") ? Math.round(ticks * 0.7F) : ticks;
     }
+    /** 只延后直接命中。误杀惩罚和反噬须立即结算，即使已有待结算的伤害。 */
+    public static long fatalDeadline(long current, long now, String reason) {
+        return switch (reason) {
+            case "revolver_shot", "derringer_shot", "gun_shot", "sniper_rifle", "short_shotgun",
+                    "zero_one_five_shot", "execute", "halloween_fright_gun" -> fatalDeadline(current, now, true);
+            default -> isKnifeDeath(reason) ? fatalDeadline(current, now, false) : 0L;
+        };
+    }
     public static long fatalDeadline(long current, long now, boolean gun) {
         long candidate = now + fatalDelayTicks(gun);
         return current == 0 ? candidate : Math.min(current, candidate);

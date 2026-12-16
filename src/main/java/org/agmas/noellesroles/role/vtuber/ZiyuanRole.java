@@ -22,12 +22,12 @@ public class ZiyuanRole extends NormalRole {
         var data = RoleData.getNullable(VtuberRoleData.class, player);
         if (data == null) return;
         long now = player.level().getGameTime();
-        if (!data.ziyuanRolled) {
-            data.ziyuanRolled = true;
-            data.ziyuanWillDie = player.getRandom().nextFloat() < 0.8F;
-            data.ziyuanDeathAt = now + 180 * 20L;
+        if (data.ziyuanOldAge == null) {
+            data.ziyuanOldAge = new VtuberRoleData.OldAge(now, player.getRandom().nextFloat());
         }
-        if (data.ziyuanWillDie && now >= data.ziyuanDeathAt) GameUtils.forceKillPlayer(player, true, null, Noellesroles.id("ziyuan_old_age"));
+        if (data.ziyuanOldAge.consume(now)) {
+            GameUtils.forceKillPlayer(player, true, null, Noellesroles.id("ziyuan_old_age"));
+        }
     }
     @Override public void onFinishQuest(Player player, String quest) {
         super.onFinishQuest(player, quest);

@@ -89,6 +89,10 @@ public abstract class DoorBlockEntity extends SyncingBlockEntity {
         if (this.level == null || this.level.getGameTime() == this.lastUpdate || this.isBlasted()) {
             return;
         }
+        applyToggle(silent, ticks);
+    }
+
+    private void applyToggle(boolean silent, int ticks) {
         if (ticks != -2) {
             this.toggleOpen(ticks);
         } else {
@@ -212,12 +216,20 @@ public abstract class DoorBlockEntity extends SyncingBlockEntity {
     }
 
     public void blast() {
-        this.setJammed(0);
+        tryBlast();
+    }
+
+    public boolean tryBlast() {
+        if (this.isBlasted()) return false;
         if (!this.open) {
-            this.toggle(false);
+            // A forced opening must win even when a normal toggle just closed the door this tick.
+            applyToggle(false, -2);
+            if (!this.open) return false;
         }
+        this.setJammed(0);
         this.setBlasted(true);
         recordTamper((byte) 1);
+        return true;
     }
 
     public boolean isJammed() {

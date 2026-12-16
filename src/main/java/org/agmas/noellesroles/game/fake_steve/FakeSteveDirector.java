@@ -64,6 +64,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 
 /**
  * Server authority for the Fake Steve faction. The modifier is the durable
@@ -203,11 +204,8 @@ public final class FakeSteveDirector {
             SRE.LOGGER.info(forced
                     ? "[Fake Steve] Event is enabled by next-round command!"
                     : "[Fake Steve] Event is enabled!");
-            session.active = true;
+            session.activate(forced ? ActivationSource.COMMAND_NEXT : ActivationSource.NATURAL_ROLL);
             session.pendingEvents = 1;
-            session.activationSource = forced
-                    ? ActivationSource.COMMAND_NEXT
-                    : ActivationSource.NATURAL_ROLL;
             // 仅提示「伪人出现」；时刻（全体狂暴、2 分钟倒计时）留到最终狩猎再开启。
             announceNaturalEvent(level);
         }
@@ -226,7 +224,7 @@ public final class FakeSteveDirector {
         // 与统一时刻系统对齐：出栈并刷新音乐裁决（MomentManager 在 OnGameEnd 还会整体清一次）。
         // 只在「本局确实已经开启」时才收尾，杜绝没有开始却先出现结束的时序。
         Session current = session(level);
-        if (current != null && current.momentStarted && MomentManager.isActive(level, MomentType.FAKE_STEVE)) {
+        if (current != null && current.huntPhase && MomentManager.isActive(level, MomentType.FAKE_STEVE)) {
             MomentManager.end(level, MomentType.FAKE_STEVE);
         }
         resetSession(level);
@@ -283,7 +281,7 @@ public final class FakeSteveDirector {
     }
 
     /**
-     * 把「伪人时刻」登记进统一时刻系统。
+     * 在「伪人时刻」成功登记后，将控制权交还给玩家。
      *
      * <p>伪人时刻指伪人数量占据多数、<b>全体伪人进入永久疯魔（最终狩猎）</b>的那段状态，
      * 因此只由 {@link #startHunt} 在真正进入狩猎时调用，掷骰命中或管理员命令只是让伪人
@@ -293,23 +291,13 @@ public final class FakeSteveDirector {
      * 伪人事件是全局随机事件，没有具体触发者，所以回放文案不带玩家名。开场标题、音效与
      * 全场公告仍由 {@link #startHunt} 自己负责，不在这里重复播放。</p>
      */
-    private static void startMoment(ServerLevel level) {
-        if (!MomentManager.trigger(level, MomentType.FAKE_STEVE)) {
-            return;
-        }
+    private static void startMomentControl(ServerLevel level, Session session) {
         ReplayEventLog.record("replay.event.moment.fake_steve");
-        Session session = session(level);
-        if (session == null) {
-            return;
-        }
-        // 先打本局开启标记，再由统一时刻系统入栈；结束路径只认同一标记。
-        session.momentStarted = true;
-        session.momentEndTick = level.getGameTime() + FakeSteveRules.MOMENT_DURATION_TICKS;
         for (UUID id : Set.copyOf(session.agents.keySet())) {
             ServerPlayer player = level.getServer().getPlayerList().getPlayer(id);
             FakeSteveAgentState state = session.agents.get(id);
             if (player != null && player.serverLevel() == level
-                    && GameUtils.isPlayerAliveAndSurvival(player)) {
+                    && GameUtils.isPlayerAliveAndSurvival(player) && isReplaced(player)) {
                 clearMomentAiState(player, state, level.getGameTime());
                 applyManualControl(player);
             } else if (state != null) {
@@ -324,13 +312,8 @@ public final class FakeSteveDirector {
             return false;
         }
         Session session = session(level);
-        if (session == null || session.momentTimedOut) {
-            return false;
-        }
-        session.active = true;
-        session.activationSource = source;
         // 命令只让伪人开始在局内出现，不开「伪人时刻」；时刻只由最终狩猎开启。
-        return true;
+        return session != null && session.activate(source);
     }
 
     /** Marks the next murder round on this world to start the Fake Steve event. */
@@ -362,14 +345,10 @@ public final class FakeSteveDirector {
         }
         ServerLevel level = target.serverLevel();
         Session session = session(level);
-        if (session == null) {
-            return false;
-        }
-        if (!session.active) {
-            session.active = true;
-            session.activationSource = ActivationSource.VIRUS_SANITY_COLLAPSE;
-            announceNaturalEvent(level);
-        }
+        if (session == null) return false;
+        boolean wasActive = session.active;
+        if (!session.activate(ActivationSource.VIRUS_SANITY_COLLAPSE)) return false;
+        if (!wasActive) announceNaturalEvent(level);
         if (!FakeSteveApparitions.spawnFor(target, false)) {
             session.pendingEvents++;
         }
@@ -566,17 +545,15 @@ public final class FakeSteveDirector {
         ServerLevel level = player.serverLevel();
         Session session = session(level);
         if (session == null || !canGenerate(level) || !isRoundAcceptingCommands(level)
-                || !hasVirus(player) || isReplaced(player)
-                || !session.virusTriggered.add(player.getUUID())) {
+                || !hasVirus(player) || isReplaced(player)) {
             return;
         }
 
-        session.virusRevivals.put(player.getUUID(), new VirusRevival(
-                player.position(), GameUtils.getTicksFromGameStart(level) + VIRUS_REVIVAL_DELAY_TICKS));
-        if (!session.active) {
-            session.active = true;
-            session.pendingEvents = 1;
-            session.activationSource = ActivationSource.VIRUS_DEATH;
+        boolean wasActive = session.active;
+        if (!session.queueVirusRevival(player.getUUID(), player.position(), GameUtils.getTicksFromGameStart(level))) {
+            return;
+        }
+        if (!wasActive) {
             SRE.LOGGER.info("[Fake Steve] Virus death forced the event open for {}", player.getGameProfile().getName());
             announceNaturalEvent(level);
         }
@@ -686,21 +663,13 @@ public final class FakeSteveDirector {
     private static boolean tickMomentTimeout(ServerLevel level, Session session) {
         // 统一时刻系统里没有本局的伪人时刻时，截止 tick 必为上一局残留，
         // 不得据此结束并向全场广播「伪人时刻结束」。
-        if (!session.momentStarted || !MomentManager.isActive(level, MomentType.FAKE_STEVE)) {
+        if (!session.huntPhase || !MomentManager.isActive(level, MomentType.FAKE_STEVE)
+                || !session.expireHunt(level.getGameTime())) {
             return false;
         }
-        if (session.momentTimedOut || session.momentEndTick < 0L
-                || level.getGameTime() < session.momentEndTick) {
-            return false;
-        }
-        session.momentTimedOut = true;
-        session.momentEndTick = -1L;
-        session.active = false;
-        session.pendingEvents = 0;
-        session.pendingInfections.clear();
-        session.pendingDeathRevives.clear();
         FakeSteveApparitions.cancelAll(level);
         MomentManager.end(level, MomentType.FAKE_STEVE);
+        sendHuntScene(level, false);
         Component timeout = Component.translatable("message.noellesroles.fake_steve.moment.timeout")
                 .withStyle(ChatFormatting.DARK_RED);
         for (ServerPlayer player : level.players()) {
@@ -712,12 +681,21 @@ public final class FakeSteveDirector {
             if (player == null || player.serverLevel() != level) continue;
             FakeSteveMotionController.clear(player, state);
             removeControl(player);
+            player.removeEffect(MobEffects.MOVEMENT_SPEED);
             if (GameUtils.isPlayerAliveAndSurvival(player) && isReplaced(player)) {
                 GameUtils.forceKillPlayer(player, true, null,
                         GameConstants.DeathReasons.INSANE_KILLER_DEATH);
             }
         }
-        clearSessionControls(level, session);
+        // 其它职业仍可能复活这些玩家，不能留下已经没有 AI 接管的输入锁。
+        if (session(level) == session) {
+            WorldModifierComponent modifiers = WorldModifierComponent.KEY.get(level);
+            for (UUID id : session.agents.keySet()) {
+                modifiers.removeModifier(id, NRModifiers.FAKE_STEVE_REPLACED, false);
+            }
+            modifiers.sync();
+            session.agents.clear();
+        }
         return true;
     }
 
@@ -753,8 +731,7 @@ public final class FakeSteveDirector {
         if (generating) {
             FakeSteveApparitions.tick(level, session.pendingEvents > 0);
         }
-        if (session.huntPhase && FakeSteveRules.shouldRecallHuntPlayers(level.getGameTime(),
-                session.nextHuntRecallTick)) {
+        if (session.shouldRecall(level.getGameTime())) {
             recallHuntPlayers(level, session, true);
             session.nextHuntRecallTick = level.getGameTime() + FakeSteveRules.HUNT_ROOM_RECALL_INTERVAL_TICKS;
         }
@@ -766,6 +743,14 @@ public final class FakeSteveDirector {
                     if (player != null) finishManualControl(player, session, true);
                     else control.finish(level.getGameTime());
                 }
+                continue;
+            }
+            // 其它入口移除了夺舍标记时，立即归还控制权，不能再按旧 AI 名单接管人类。
+            if (!isReplaced(player)) {
+                FakeSteveMotionController.clear(player, session.agents.remove(id));
+                session.manualControls.remove(id);
+                removeControl(player);
+                if (session.huntPhase) player.removeEffect(MobEffects.MOVEMENT_SPEED);
                 continue;
             }
             if (control != null && control.hasControl()
@@ -883,14 +868,15 @@ public final class FakeSteveDirector {
             return;
         }
         session.active = false;
-        session.momentStarted = false;
+        clearSessionControls(level, session);
+        session.huntPhase = false;
         session.momentEndTick = -1L;
         session.momentTimedOut = false;
         session.pendingEvents = 0;
         session.pendingInfections.clear();
         session.pendingDeathRevives.clear();
+        session.virusRevivals.clear();
         FakeSteveApparitions.cancelAll(level);
-        clearSessionControls(level, session);
     }
 
     private static void clearSessionControls(ServerLevel level, Session session) {
@@ -966,7 +952,7 @@ public final class FakeSteveDirector {
     private static void tickVirusRevivals(ServerLevel level, Session session) {
         long now = GameUtils.getTicksFromGameStart(level);
         for (UUID id : Set.copyOf(session.virusRevivals.keySet())) {
-            VirusRevival revival = session.virusRevivals.get(id);
+            VirusRevival revival = session.pendingVirusRevival(id);
             ServerPlayer player = level.getServer().getPlayerList().getPlayer(id);
             if (revival == null || player == null || player.serverLevel() != level || !isReallyDead(player)) {
                 session.virusRevivals.remove(id);
@@ -1058,13 +1044,11 @@ public final class FakeSteveDirector {
 
     /** Teleports the living cast home, then turns every possessed body into a permanent hunter. */
     private static void startHunt(ServerLevel level, Session session) {
-        if (session.huntPhase) {
+        if (!session.startHunt(level.getGameTime(), () -> MomentManager.trigger(level, MomentType.FAKE_STEVE))) {
             return;
         }
-        session.huntPhase = true;
         // 全体伪人开始永久疯魔的这一刻才是「伪人时刻」：登记时刻、写回放并开始 2 分钟倒计时。
-        startMoment(level);
-        session.nextHuntRecallTick = level.getGameTime() + FakeSteveRules.HUNT_ROOM_RECALL_INTERVAL_TICKS;
+        startMomentControl(level, session);
         Component title = Component.translatable("message.noellesroles.fake_steve.hunt.title")
                 .withStyle(ChatFormatting.DARK_RED, ChatFormatting.BOLD);
         Component subtitle = Component.translatable("message.noellesroles.fake_steve.hunt.subtitle")
@@ -1156,7 +1140,7 @@ public final class FakeSteveDirector {
 
     private record PendingInfection(ServerPlayer player, Vec3 position, long dueTick) {
     }
-    private static final class Session {
+    static final class Session {
         private final int startingPlayers;
         private final ServerLevel level;
         private final Map<UUID, FakeSteveManualControl> manualControls = new HashMap<>();
@@ -1171,8 +1155,6 @@ public final class FakeSteveDirector {
         private boolean active;
         private boolean huntPhase;
         private boolean victoryDeclared;
-        /** 本局是否已真正开启伪人时刻；只有同一 Session 的结束路径才能收尾。 */
-        private boolean momentStarted;
         /** 伪人时刻的截止 tick；-1 表示尚未开启或已结算。 */
         private long momentEndTick = -1L;
         private boolean momentTimedOut;
@@ -1180,12 +1162,66 @@ public final class FakeSteveDirector {
         private int pendingEvents;
         private ActivationSource activationSource;
 
-        private Session(ServerLevel level, int startingPlayers) {
+        Session(ServerLevel level, int startingPlayers) {
             this.level = level;
             this.startingPlayers = Math.max(0, startingPlayers);
         }
+
+        boolean activate(ActivationSource source) {
+            if (momentTimedOut || victoryDeclared) return false;
+            if (!active) {
+                active = true;
+                activationSource = source;
+            }
+            return true;
+        }
+
+        boolean queueVirusRevival(UUID id, Vec3 position, long now) {
+            boolean wasActive = active;
+            if (virusTriggered.contains(id) || !activate(ActivationSource.VIRUS_DEATH)) return false;
+            virusTriggered.add(id);
+            virusRevivals.put(id, new VirusRevival(position, now + VIRUS_REVIVAL_DELAY_TICKS));
+            if (!wasActive) pendingEvents = 1;
+            return true;
+        }
+
+        VirusRevival pendingVirusRevival(UUID id) {
+            return virusRevivals.get(id);
+        }
+
+        boolean startHunt(long now, BooleanSupplier registerMoment) {
+            // 时刻每局只能登记一次；登记失败时绝不能传送或进入没有倒计时的狩猎。
+            if (!active || huntPhase || momentTimedOut || victoryDeclared || !registerMoment.getAsBoolean()) {
+                return false;
+            }
+            huntPhase = true;
+            momentEndTick = now + FakeSteveRules.MOMENT_DURATION_TICKS;
+            nextHuntRecallTick = now + FakeSteveRules.HUNT_ROOM_RECALL_INTERVAL_TICKS;
+            return true;
+        }
+
+        boolean shouldRecall(long now) {
+            return active && huntPhase && now < momentEndTick
+                    && FakeSteveRules.shouldRecallHuntPlayers(now, nextHuntRecallTick);
+        }
+
+        boolean expireHunt(long now) {
+            if (!huntPhase || now < momentEndTick) return false;
+            // 先封闭本局的所有入口，再执行死亡回调，避免病毒持有人死亡时重开。
+            momentTimedOut = true;
+            active = false;
+            huntPhase = false;
+            momentEndTick = -1L;
+            nextHuntRecallTick = -1L;
+            pendingEvents = 0;
+            pendingInfections.clear();
+            pendingDeathRevives.clear();
+            virusRevivals.clear();
+            manualControls.clear();
+            return true;
+        }
     }
 
-    private record VirusRevival(Vec3 deathPosition, long reviveAtTick) {
+    record VirusRevival(Vec3 deathPosition, long reviveAtTick) {
     }
 }

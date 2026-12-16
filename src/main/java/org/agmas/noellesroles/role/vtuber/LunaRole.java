@@ -21,6 +21,7 @@ public class LunaRole extends NormalRole {
             MoodType mood, int sprint, boolean seeTime) {
         super(id, color, innocent, killer, mood, sprint, seeTime);
         setRoleData(LunaYoruPairData::new);
+        setCanBeRandomedByOtherRoles(false);
     }
 
     public static SRERole yoruCompanion(SRERole role) {

@@ -88,6 +88,8 @@ public final class BackpackManager {
     private static final long FLUSH_TIMEOUT_MS = 4_000L;
     private static final long EXTERNAL_REFRESH_INTERVAL_MS = 15_000L;
     private static long nextSyncAt;
+    private static final CustomCardRolePool.DailyRefresh DAILY_REFRESH =
+            new CustomCardRolePool.DailyRefresh(System.currentTimeMillis());
     private static boolean pendingRestored;
     private static final long CATALOG_SYNC_INTERVAL_MS = 60_000L;
     private static volatile long nextCatalogSyncAt = 0L;
@@ -456,6 +458,7 @@ public final class BackpackManager {
         }
         SRERole role = roleId == null ? null : TMMRoles.getRole(roleId);
         if (role == null || !dailyRolePool(player).contains(role.identifier().toString())) {
+            resendDailyPool(player);
             return ActivateResult.ROLE_NOT_IN_DAILY_POOL;
         }
         if (entry.state.pendingFactionCard != FactionCardType.NONE
@@ -537,6 +540,18 @@ public final class BackpackManager {
     /** 单个职业能不能被自定义卡选中：非模式专属、非原版特殊职业、且当前没被禁用 / 关掉。 */
     public static boolean isSelectableForCustomCard(SRERole role) {
         return isStructurallySelectable(role) && !SREDisableManager.isRoleDisabled(role);
+    }
+
+    /** A card can bypass a failed chance roll, but cannot bypass the round's player limits. */
+    public static boolean isSelectableForCustomCard(SRERole role, int playerCount) {
+        return withinCustomCardPlayerLimits(role, playerCount) && isSelectableForCustomCard(role);
+    }
+
+    static boolean withinCustomCardPlayerLimits(SRERole role, int playerCount) {
+        if (role == null) return false;
+        var spawn = role.spawnInfo;
+        return spawn == null || (playerCount >= spawn.minEnabledPlayer
+                && (spawn.maxEnabledPlayer < 0 || playerCount <= spawn.maxEnabledPlayer));
     }
 
     /** 与运行期启用状态无关的那部分过滤（可缓存）。 */
@@ -721,7 +736,9 @@ public final class BackpackManager {
                     || PlayerRoleWeightManager.ForcePlayerTeam.containsKey(id)) continue;
             ResourceLocation roleId = ResourceLocation.tryParse(reservation.customRole());
             SRERole role = roleId == null ? null : TMMRoles.getRole(roleId);
-            if (isSelectableForCustomCard(role)) FactionCardForcing.registerRole(id, reservation.card(), role);
+            if (isSelectableForCustomCard(role, players.size())) {
+                FactionCardForcing.registerRole(id, reservation.card(), role);
+            }
         }
     }
 
@@ -982,6 +999,7 @@ public final class BackpackManager {
     /** 命令开屏前可调用以保证客户端数据新鲜。 */
     public static void resend(ServerPlayer player) {
         send(player, getEntry(player.getUUID()));
+        resendDailyPool(player);
     }
 
     public static boolean isLoaded(UUID playerUuid) {
@@ -1140,6 +1158,9 @@ public final class BackpackManager {
 
     private static void tick(MinecraftServer server) {
         long now = System.currentTimeMillis();
+        if (DAILY_REFRESH.due(now)) {
+            server.getPlayerList().getPlayers().forEach(BackpackManager::resendDailyPool);
+        }
         if (now < nextSyncAt) return;
         nextSyncAt = now + 1_000L;
         if (!SREConfig.instance().mysqlPlayerSyncEnabled) {

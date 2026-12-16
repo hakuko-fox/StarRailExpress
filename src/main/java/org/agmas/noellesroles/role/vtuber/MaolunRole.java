@@ -1,11 +1,11 @@
 package org.agmas.noellesroles.role.vtuber;
 
-import io.wifi.starrailexpress.api.CustomWinnerRole;
 import io.wifi.starrailexpress.api.SRERole.MoodType;
 import io.wifi.starrailexpress.api.data.RoleData;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import io.wifi.starrailexpress.event.OnGameEnd;
 import io.wifi.starrailexpress.event.OnGameTrueStarted;
+import io.wifi.starrailexpress.event.OnPlayerDeath;
 import io.wifi.starrailexpress.game.GameUtils;
 import io.wifi.starrailexpress.game.GameUtils.WinStatus;
 import io.wifi.starrailexpress.util.TrueFalseResult;
@@ -14,10 +14,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.minecraft.core.Holder;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.player.Player;
@@ -30,7 +32,7 @@ import org.agmas.noellesroles.packet.MaolunQuestionS2CPacket;
 import org.agmas.noellesroles.role.ModRoles;
 import org.agmas.noellesroles.role_data.vtuber.VtuberRoleData;
 
-public class MaolunRole extends CustomWinnerRole {
+public class MaolunRole extends VtuberSoloWinnerRole {
     public MaolunRole(ResourceLocation id, int color, boolean innocent, boolean killer,
             MoodType mood, int sprint, boolean seeTime) {
         super(id, color, innocent, killer, mood, sprint, seeTime);
@@ -43,8 +45,7 @@ public class MaolunRole extends CustomWinnerRole {
         if (!GameUtils.isPlayerAliveAndSurvival(player)) {
             return WinStatus.NOT_MODIFY;
         }
-        boolean isOnlySurvivor = player.serverLevel().players().stream()
-                .noneMatch(other -> other != player && GameUtils.isPlayerAliveAndSurvival(other));
+        boolean isOnlySurvivor = !hasOtherSurvivor(player, other -> true);
         return isOnlySurvivor
                 ? WinStatus.CUSTOM
                 : WinStatus.NOT_MODIFY;
@@ -74,10 +75,7 @@ public class MaolunRole extends CustomWinnerRole {
         int duration = 60 * 20;
         MaolunMathSession session = new MaolunMathSession(target.level().getGameTime() + duration);
         MAOLUN_CHALLENGES.put(target.getUUID(), new MaolunChallenge(caster.getUUID(), session));
-        MAOLUN_FAILURES.putIfAbsent(target.getUUID(), 0);
-        target.addEffect(new MobEffectInstance(ModEffects.MOVE_BANED, duration, 0, false, false, true));
-        target.addEffect(new MobEffectInstance(ModEffects.USED_BANED, duration, 0, false, false, true));
-        target.addEffect(new MobEffectInstance(ModEffects.INVENTORY_BANED, duration, 0, false, false, true));
+        ensureChallengeRestrictions(target, duration);
         sendQuestion(target, session, 0);
         caster.displayClientMessage(Component.translatable("message.noellesroles.meowlen.challenge_started",
                 target.getName()), true);
@@ -109,7 +107,7 @@ public class MaolunRole extends CustomWinnerRole {
     public static void handleAnswer(ServerPlayer target, MaolunAnswerC2SPacket answer) {
         MaolunChallenge challenge = MAOLUN_CHALLENGES.get(target.getUUID());
         if (challenge == null) return;
-        if (!GameUtils.isPlayerAliveAndSurvival(target)) {
+        if (!canContinueExam(target)) {
             finishMaolunChallenge(target, false);
             return;
         }
@@ -141,21 +139,22 @@ public class MaolunRole extends CustomWinnerRole {
             return false;
         }
         clearMaolunChallengeEffects(target);
+        var result = MaolunMathSession.settle(MAOLUN_FAILURES, target.getUUID(), canContinueExam(target), success);
         if (notifyTarget) {
-            sendQuestion(target, challenge.session(), success ? 1 : 2);
+            sendQuestion(target, challenge.session(), result == MaolunMathSession.Settlement.PASSED ? 1 : 2);
         }
-        if (success) {
+        if (result == MaolunMathSession.Settlement.CANCELLED) return true;
+        if (result == MaolunMathSession.Settlement.PASSED) {
             target.displayClientMessage(Component.translatable(
                     "message.noellesroles.meowlen.challenge_succeeded"), true);
             return true;
         }
-        int failures = MAOLUN_FAILURES.merge(target.getUUID(), 1, Integer::sum);
+        boolean lethal = result == MaolunMathSession.Settlement.LETHAL;
         if (notifyTarget) {
             target.displayClientMessage(Component.translatable("message.noellesroles.meowlen.challenge_failed",
-                    Component.literal(Integer.toString(Math.max(0, 2 - failures)))), true);
+                    Component.literal(lethal ? "0" : "1")), true);
         }
-        if (failures >= 2) {
-            MAOLUN_FAILURES.remove(target.getUUID());
+        if (lethal) {
             GameUtils.killPlayer(target, true, null, Noellesroles.id("meowlen_math_failure"));
         }
         return true;
@@ -171,35 +170,61 @@ public class MaolunRole extends CustomWinnerRole {
                 continue;
             }
             ServerPlayer target = server.getPlayerList().getPlayer(targetUuid);
-            if (target != null && (!GameUtils.isPlayerAliveAndSurvival(target)
-                    || target.level().getGameTime() >= challenge.session().deadline())) {
+            if (target == null) continue;
+            long remaining = challenge.session().deadline() - target.level().getGameTime();
+            if (!canContinueExam(target) || remaining <= 0) {
                 finishMaolunChallenge(target, false);
+            } else {
+                ensureChallengeRestrictions(target, (int) remaining);
             }
         }
     }
 
+    private static boolean canContinueExam(ServerPlayer target) {
+        return !GameUtils.isPlayerEliminated(target) && GameUtils.isPlayerAliveAndSurvival(target);
+    }
+
+    private static List<Holder<MobEffect>> restrictions() {
+        return List.of(ModEffects.MOVE_BANED, ModEffects.USED_BANED, ModEffects.INVENTORY_BANED);
+    }
+
+    private static void ensureChallengeRestrictions(ServerPlayer target, int duration) {
+        for (var type : restrictions()) {
+            if (!target.hasEffect(type)) target.addEffect(new MaolunChallengeLock(type, duration));
+        }
+    }
+
     private static void clearMaolunChallengeEffects(ServerPlayer target) {
-        target.removeEffect(ModEffects.MOVE_BANED);
-        target.removeEffect(ModEffects.USED_BANED);
-        target.removeEffect(ModEffects.INVENTORY_BANED);
+        for (var type : restrictions()) {
+            MobEffectInstance active = target.getEffect(type);
+            MobEffectInstance remaining = MaolunChallengeLock.afterExam(active);
+            if (active != remaining) {
+                target.removeEffect(type);
+                if (remaining != null) target.addEffect(remaining);
+            }
+        }
     }
 
     public static void registerEvents() {
         // Settle the abandoned exam while its player is still available for effect cleanup.
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->
                 finishMaolunChallenge(handler.getPlayer(), false, false));
+        OnPlayerDeath.EVENT.register((player, reason) -> {
+            if (player instanceof ServerPlayer target) cancelChallenge(target);
+        });
         OnGameTrueStarted.EVENT.register(MaolunRole::resetChallenges);
         OnGameEnd.EVENT.register((level, game) -> resetChallenges(level));
     }
 
+    private static void cancelChallenge(ServerPlayer player) {
+        MaolunChallenge challenge = MAOLUN_CHALLENGES.remove(player.getUUID());
+        if (challenge == null) return;
+        clearMaolunChallengeEffects(player);
+        sendQuestion(player, challenge.session(), 2);
+    }
+
     private static void resetChallenges(net.minecraft.server.level.ServerLevel level) {
-        for (ServerPlayer player : level.players()) {
-            MaolunChallenge challenge = MAOLUN_CHALLENGES.get(player.getUUID());
-            if (challenge != null) {
-                clearMaolunChallengeEffects(player);
-                sendQuestion(player, challenge.session(), 2);
-            }
-        }
+        level.players().forEach(MaolunRole::cancelChallenge);
         MAOLUN_CHALLENGES.clear();
         MAOLUN_FAILURES.clear();
     }

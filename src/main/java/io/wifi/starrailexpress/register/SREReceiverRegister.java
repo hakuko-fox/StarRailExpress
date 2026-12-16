@@ -15,6 +15,7 @@
 
 package io.wifi.starrailexpress.register;
 
+import org.agmas.noellesroles.game.modifier.RiftActionReceiver;
 import io.wifi.starrailexpress.SRE;
 import io.wifi.starrailexpress.SREConfig;
 import io.wifi.starrailexpress.compat.TrainVoicePlugin;
@@ -64,11 +65,11 @@ public class SREReceiverRegister {
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents.END_SERVER_TICK.register(
                 server -> io.wifi.starrailexpress.content.vote.VoteManager.onServerTick());
         io.wifi.starrailexpress.content.vote.VoteManager.registerEvents();
-        ServerPlayNetworking.registerGlobalReceiver(net.exmo.sre.meeting.network.MeetingSpeakC2SPayload.ID,
+        RiftActionReceiver.registerGlobalReceiver(net.exmo.sre.meeting.network.MeetingSpeakC2SPayload.ID,
                 (payload, context) -> context.server().execute(
                         () -> net.exmo.sre.meeting.MeetingManager.setManualSpeaking(context.player(),
                                 payload.speaking())));
-        ServerPlayNetworking.registerGlobalReceiver(net.exmo.sre.meeting.network.MeetingSkipC2SPayload.ID,
+        RiftActionReceiver.registerGlobalReceiver(net.exmo.sre.meeting.network.MeetingSkipC2SPayload.ID,
                 (payload, context) -> context.server().execute(
                         () -> net.exmo.sre.meeting.MeetingManager.setSkipVote(context.player(),
                                 payload.skip())));
@@ -123,14 +124,14 @@ public class SREReceiverRegister {
                 (payload, context) -> net.exmo.sre.record.MatchRecordService.openReplayFor(context.player(),
                         payload.matchId()));
         ServerPlayNetworking.registerGlobalReceiver(GunShootPayload.ID, new GunShootPayload.Receiver());
-        ServerPlayNetworking.registerGlobalReceiver(SniperShootPayload.TYPE, new SniperShootPayload.Receiver());
+        RiftActionReceiver.registerGlobalReceiver(SniperShootPayload.TYPE, new SniperShootPayload.Receiver());
         ServerPlayNetworking.registerGlobalReceiver(TrainDummySpawnC2SPayload.ID,
                 new TrainDummySpawnC2SPayload.Receiver());
         // 自定义枪械「左键发射」请求
-        ServerPlayNetworking.registerGlobalReceiver(
+        RiftActionReceiver.registerGlobalReceiver(
                 io.wifi.starrailexpress.network.original.CustomItemFirePayload.TYPE,
                 new io.wifi.starrailexpress.network.original.CustomItemFirePayload.Receiver());
-        ServerPlayNetworking.registerGlobalReceiver(StoreBuyPayload.ID, new StoreBuyPayload.Receiver());
+        RiftActionReceiver.registerGlobalReceiver(StoreBuyPayload.ID, new StoreBuyPayload.Receiver());
         // 商店价格同步：客户端缓存未命中时请求完整价格表 / Shop price sync: full-table request on cache miss
         ServerPlayNetworking.registerGlobalReceiver(
                 io.wifi.starrailexpress.shop.network.ShopPriceRequestC2SPayload.TYPE,
@@ -141,7 +142,7 @@ public class SREReceiverRegister {
                 io.wifi.starrailexpress.synccontent.ContentRequestC2SPayload.TYPE,
                 (payload, context) -> context.server().execute(() -> io.wifi.starrailexpress.synccontent.ContentSyncServer
                         .serve(context.player(), payload.channel(), payload.hash())));
-        ServerPlayNetworking.registerGlobalReceiver(NoteEditPayload.ID, new NoteEditPayload.Receiver());
+        RiftActionReceiver.registerGlobalReceiver(NoteEditPayload.ID, new NoteEditPayload.Receiver());
         ServerPlayNetworking.registerGlobalReceiver(RequestOpenClueArchivePayload.ID,
                 new RequestOpenClueArchivePayload.Receiver());
         ServerPlayNetworking.registerGlobalReceiver(io.wifi.starrailexpress.network.VoteForMapPayload.ID,
@@ -164,7 +165,7 @@ public class SREReceiverRegister {
             joinVoice(payload, context);
 
         });
-        ServerPlayNetworking.registerGlobalReceiver(NunchuckHitPayload.ID, new NunchuckHitPayload.Receiver());
+        RiftActionReceiver.registerGlobalReceiver(NunchuckHitPayload.ID, new NunchuckHitPayload.Receiver());
         ServerPlayNetworking.registerGlobalReceiver(CardPlayPayload.ID, new CardPlayPayload.Receiver());
         ServerPlayNetworking.registerGlobalReceiver(BuyFourthRoomItemPayload.ID,
                 new BuyFourthRoomItemPayload.Receiver());

@@ -18,12 +18,10 @@ public class LafinaRole extends NormalRole {
     }
     @Override public boolean afterShieldAllowDeath(Player victim, Player killer, ResourceLocation reason, boolean spawnBody) {
         var data = RoleData.getNullable(LafinaRoleData.class, victim);
-        if (data == null || GameUtils.isForcedDeathInProgress()) return true;
-        String path = reason.getPath();
-        boolean gun = path.contains("shot") || path.contains("bullet") || path.contains("gun") || path.contains("revolver") || path.contains("sniper");
-        boolean knife = VtuberV21Rules.isKnifeDeath(path);
-        if (!gun && !knife) return true;
-        long deadline = VtuberV21Rules.fatalDeadline(data.deathAt, GameUtils.getTicksFromGameStart(victim.level()), gun);
+        if (data == null || reason == null || GameUtils.isForcedDeathInProgress()) return true;
+        long deadline = VtuberV21Rules.fatalDeadline(data.deathAt,
+                GameUtils.getTicksFromGameStart(victim.level()), reason.getPath());
+        if (deadline == 0) return true;
         if (data.deathAt == 0 || deadline < data.deathAt) {
             data.deathAt = deadline;
             data.killer = killer == null ? null : killer.getUUID();

@@ -57,6 +57,7 @@ import org.agmas.harpymodloader.commands.RoleCountManager;
 import org.agmas.harpymodloader.config.HarpyModLoaderConfig;
 import org.agmas.harpymodloader.events.ModdedRoleAssigned;
 import org.agmas.harpymodloader.events.OnGamePlayerRolesConfirm;
+import org.agmas.harpymodloader.modded_murder.LunaYoruAssignments;
 import org.agmas.harpymodloader.modded_murder.PlayerRoleWeightManager;
 import org.agmas.harpymodloader.modded_murder.RoleAssignmentPool;
 import org.agmas.harpymodloader.modded_murder.ForceTeamInfo.ForceTeamType;
@@ -175,6 +176,7 @@ public class SREHideAndSeekGameMode extends SREMurderGameMode {
             List<ServerPlayer> players) {
         Map<Player, SRERole> roleAssignments = assignRolesToPlayers(serverWorld, players);
         OnGamePlayerRolesConfirm.EVENT.invoker().beforeAssignRole(serverWorld, roleAssignments);
+        LunaYoruAssignments.finishDraw(roleAssignments);
         // 计算有特殊角色的玩家数量（用于AnnounceWelcomePayload）
         long killCount = roleAssignments.values().stream()
                 .filter(role -> role != null && role != TMMRoles.CIVILIAN && role.canUseKiller())

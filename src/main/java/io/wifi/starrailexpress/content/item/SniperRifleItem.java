@@ -40,10 +40,12 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
 import org.agmas.noellesroles.content.entity.RainbowHorseEntity;
 import org.agmas.noellesroles.content.entity.CanyuesaHorseEntity;
 import org.agmas.noellesroles.content.entity.SuperPigHorseEntity;
 import org.agmas.noellesroles.content.entity.UndeadEntity;
+import org.agmas.noellesroles.role.vtuber.HoshizoraRole;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.List;
@@ -70,18 +72,15 @@ public class SniperRifleItem extends Item implements HeldLikeRevolver {
         if (user.getCooldowns().isOnCooldown(stack.getItem())) return;
 
         final var gameComponent = SREClient.gameComponent;
-        if (gameComponent != null) {
-            final var role = gameComponent.getRole(user);
-            if (role != null && !role.onUseGun(user)) return;
-        }
+        final var role = gameComponent == null ? null : gameComponent.getRole(user);
+        if (role != null && !role.onUseGun(user)) return;
 
         int currentAmmo = getAmmoCount(stack);
         if (currentAmmo <= 0) {
             ScopeOverlayRenderer.setInScopeView(false);
             return;
         }
-        shoot(user.level(), user, stack);
-        ScopeOverlayRenderer.setInScopeView(false);
+        shoot(user.level(), user, stack, role instanceof HoshizoraRole);
     }
 
     /**
@@ -134,27 +133,32 @@ public class SniperRifleItem extends Item implements HeldLikeRevolver {
         user.getCooldowns().addCooldown(TMMItems.SNIPER_RIFLE, 100);
     }
 
-    private static void shoot(Level world, Player user, ItemStack stack) {
+    private static void shoot(Level world, Player user, ItemStack stack, boolean waitForConfirmation) {
         if (world.isClientSide) {
             HitResult collision = getGunTarget(user);
             if (collision instanceof EntityHitResult entityHitResult) {
                 Entity target = entityHitResult.getEntity();
                 ClientPlayNetworking.send(new SniperShootPayload(SniperShootPayload.Action.SHOOT, target.getId()));
-                CrosshairaddonsCompat.arrowHit();
-                spawnSmokeTrail(world, user, collision.getLocation());
             } else if (collision instanceof BlockHitResult blockHit) {
                 ClientPlayNetworking.send(new SniperShootPayload(SniperShootPayload.Action.SHOOT, -1, blockHit.getBlockPos()));
-                spawnSmokeTrail(world, user, collision.getLocation());
             } else {
                 ClientPlayNetworking.send(new SniperShootPayload(SniperShootPayload.Action.SHOOT, -1));
-                spawnSmokeTrail(world, user, collision.getLocation());
             }
-            user.setXRot(user.getXRot() - 4);
-            spawnHandParticle();
+            // 近距离禁用通知可能仍在途中。等服务端确认后再显示效果，冷却由服务端下发。
+            if (waitForConfirmation) return;
+            showShot(user, user.getEyePosition(), collision.getLocation(), collision instanceof EntityHitResult);
             if (!user.isCreative()) {
                 user.getCooldowns().addCooldown(stack.getItem(), 80);
             }
         }
+    }
+
+    public static void showShot(Player user, Vec3 from, Vec3 to, boolean hitEntity) {
+        if (hitEntity) CrosshairaddonsCompat.arrowHit();
+        spawnSmokeTrail(user.level(), from, to);
+        user.setXRot(user.getXRot() - 4);
+        spawnHandParticle();
+        ScopeOverlayRenderer.setInScopeView(false);
     }
 
     public static void spawnHandParticle() {

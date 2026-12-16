@@ -17,6 +17,7 @@ public class YoruRole extends NormalRole {
             MoodType mood, int sprint, boolean seeTime) {
         super(id, color, innocent, killer, mood, sprint, seeTime);
         setRoleData(LunaYoruPairData::new);
+        setCanBeRandomedByOtherRoles(false);
     }
 
     @Override

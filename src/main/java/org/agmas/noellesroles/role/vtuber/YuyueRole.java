@@ -81,8 +81,7 @@ public class YuyueRole extends NormalRole {
         note.setDirection(Direction.EAST);
         note.setLines(component.text);
         if (!level.addFreshEntity(note)) return InteractionResult.FAIL;
-        player.displayClientMessage(Component.translatable("message.note.put_back", target.getName())
-                .withColor(Mth.hsvToRgb(0.0F, 1.0F, 0.6F)), true);
+        player.displayClientMessage(noteAttachedMessage(target.getName()), true);
         if (!player.isCreative()) {
             if (SRE.REPLAY_MANAGER != null) {
                 SRE.REPLAY_MANAGER.recordItemUse(player.getUUID(), BuiltInRegistries.ITEM.getKey(stack.getItem()));
@@ -90,5 +89,10 @@ public class YuyueRole extends NormalRole {
             stack.shrink(1);
         }
         return InteractionResult.SUCCESS;
+    }
+
+    static Component noteAttachedMessage(Component targetName) {
+        return Component.translatable("message.noellesroles.yuyue.note_attached", targetName)
+                .withColor(Mth.hsvToRgb(0.0F, 1.0F, 0.6F));
     }
 }

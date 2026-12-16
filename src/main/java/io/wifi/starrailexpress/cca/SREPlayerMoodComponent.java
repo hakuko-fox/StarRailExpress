@@ -55,6 +55,7 @@ public class SREPlayerMoodComponent implements RoleComponent, ServerTickingCompo
             SREPlayerMoodComponent.class);
     private final Player player;
     private float mood = 1f;
+    private final MoodSyncSchedule moodSync = new MoodSyncSchedule();
     /** 默认心情值上限。 */
     public static final float DEFAULT_MOOD_MAX = 1f;
     /**
@@ -79,6 +80,7 @@ public class SREPlayerMoodComponent implements RoleComponent, ServerTickingCompo
 
     public void sync() {
         KEY.sync(this.player);
+        moodSync.sent(player.tickCount);
     }
 
     @Override
@@ -248,7 +250,7 @@ public class SREPlayerMoodComponent implements RoleComponent, ServerTickingCompo
             this.mood = 1f;
         }
 
-        if (shouldSync)
+        if (shouldSync || moodSync.due(player.tickCount))
             this.sync();
 
     }
@@ -359,14 +361,9 @@ public class SREPlayerMoodComponent implements RoleComponent, ServerTickingCompo
             this.mood = 0f;
 
         if (role != null && role.getMoodType() == SRERole.MoodType.REAL) {
-            float clampedMood = Math.clamp(mood, 0f, maxMood);
-            // 只有当情绪变化超过0.05时才同步（减少网络占用）
-            if (Math.abs(this.mood - clampedMood) > 0.01f) {
-                this.mood = clampedMood;
-                this.sync();
-            } else {
-                this.mood = clampedMood;
-            }
+            float previous = this.mood;
+            this.mood = Math.clamp(mood, 0f, maxMood);
+            if (moodSync.changed(previous, this.mood, player.tickCount)) this.sync();
         } else {
             if (this.mood != 1f) {
                 this.mood = 1f;

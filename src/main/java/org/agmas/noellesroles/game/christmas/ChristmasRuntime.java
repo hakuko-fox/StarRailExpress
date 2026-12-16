@@ -25,6 +25,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import org.agmas.harpymodloader.events.OnGamePlayerRolesConfirm;
+import org.agmas.harpymodloader.modded_murder.LunaYoruAssignments;
 import org.agmas.noellesroles.game.christmas.gift.*;
 import org.agmas.noellesroles.game.christmas.online.ChristmasOnlineSync;
 import org.agmas.noellesroles.game.christmas.role.*;
@@ -176,6 +177,7 @@ public final class ChristmasRuntime {
         if (replacement == null) return false;
         if (roles.containsValue(replacement)) return true;
         List<Player> candidates = roles.entrySet().stream()
+                .filter(e -> !LunaYoruAssignments.isMember(e.getValue()))
                 .filter(e -> e.getValue() != null && candidate.test(e.getValue()))
                 .map(Map.Entry::getKey).toList();
         if (candidates.isEmpty()) return false;

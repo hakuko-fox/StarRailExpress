@@ -31,6 +31,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.phys.Vec3;
 import org.agmas.noellesroles.content.entity.TomatoProjectileEntity;
+import org.agmas.noellesroles.game.modifier.UnstablePersonModifier;
 import org.agmas.noellesroles.game.roles.innocence.decree.DecreeService;
 import org.agmas.noellesroles.init.ModEffects;
 import org.agmas.noellesroles.init.ModEntities;
@@ -60,7 +61,7 @@ public class TomatoItem extends ChargeableThrowableItem {
     @Override
     protected boolean canStartCharging(net.minecraft.world.level.Level level, Player player, ItemStack stack,
             InteractionHand hand) {
-        return !player.isSpectator() && GameUtils.isPlayerAliveAndSurvival(player)
+        return !player.isSpectator() && !UnstablePersonModifier.isShifted(player) && GameUtils.isPlayerAliveAndSurvival(player)
                 && !player.hasEffect(ModEffects.SAFE_TIME) && !player.hasEffect(ModEffects.USED_BANED)
                 && !DecreeService.blocksUse(player, stack) && !player.getCooldowns().isOnCooldown(ModItems.TOMATO);
     }
@@ -87,7 +88,7 @@ public class TomatoItem extends ChargeableThrowableItem {
 
     /** Q 键满力速掷入口；右键蓄力投掷走基类释放流程。 */
     public static boolean tryThrow(ServerPlayer player) {
-        if (player.isSpectator() || !GameUtils.isPlayerAliveAndSurvival(player)) {
+        if (player.isSpectator() || UnstablePersonModifier.isShifted(player) || !GameUtils.isPlayerAliveAndSurvival(player)) {
             return false;
         }
         if (player.hasEffect(ModEffects.SAFE_TIME) || player.hasEffect(ModEffects.USED_BANED)) {
@@ -141,7 +142,8 @@ public class TomatoItem extends ChargeableThrowableItem {
         if (item.isRemoved() || !item.getItem().is(ModItems.TOMATO)) {
             return false;
         }
-        if (!GameUtils.isPlayerAliveAndSurvival(walker) || TomatoHeadRoleData.isTomatoForm(walker)) {
+        if (UnstablePersonModifier.isShifted(walker)
+                || !GameUtils.isPlayerAliveAndSurvival(walker) || TomatoHeadRoleData.isTomatoForm(walker)) {
             return false;
         }
         if (item.getAge() < LAND_GRACE_TICKS) {

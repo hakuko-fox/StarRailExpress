@@ -1,5 +1,6 @@
 package org.agmas.noellesroles.game.roles.vtuber;
 
+import java.util.Map;
 import java.util.UUID;
 import org.agmas.noellesroles.utils.MathProblemsManager;
 import org.agmas.noellesroles.utils.MathProblemsManager.MathProblem;
@@ -7,6 +8,16 @@ import org.agmas.noellesroles.utils.MathProblemsManager.MathProblem;
 /** Server-owned questions; clients submit a choice, never a success flag. */
 public final class MaolunMathSession {
     public enum Result { IGNORED, NEXT_QUESTION, SUCCESS, FAILURE }
+    public enum Settlement { CANCELLED, PASSED, FAILED, LETHAL }
+
+    /** Only a live player's failed or abandoned exam counts towards a second failure. */
+    public static Settlement settle(Map<UUID, Integer> failures, UUID target, boolean alive, boolean passed) {
+        if (!alive) return Settlement.CANCELLED;
+        if (passed) return Settlement.PASSED;
+        if (failures.merge(target, 1, Integer::sum) < 2) return Settlement.FAILED;
+        failures.remove(target);
+        return Settlement.LETHAL;
+    }
 
     private final UUID id = UUID.randomUUID();
     private final long deadline;

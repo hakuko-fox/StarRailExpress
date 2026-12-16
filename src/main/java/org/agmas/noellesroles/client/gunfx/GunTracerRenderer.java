@@ -18,6 +18,7 @@ package org.agmas.noellesroles.client.gunfx;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import io.wifi.starrailexpress.content.item.SniperRifleItem;
+import io.wifi.starrailexpress.index.TMMItems;
 import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderContext;
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.Mth;
@@ -49,6 +50,15 @@ public final class GunTracerRenderer {
         }
         Vec3 from = new Vec3(packet.fromX(), packet.fromY(), packet.fromZ());
         Vec3 to = new Vec3(packet.toX(), packet.toY(), packet.toZ());
+        if (packet.style() == GunTracerS2CPacket.STYLE_SNIPER_CONFIRMED
+                || packet.style() == GunTracerS2CPacket.STYLE_SNIPER_CONFIRMED_HIT) {
+            if (client.player != null && client.player.getId() == packet.shooterId()
+                    && !client.player.isSpectator() && client.player.getMainHandItem().is(TMMItems.SNIPER_RIFLE)) {
+                SniperRifleItem.showShot(client.player, from, to,
+                        packet.style() == GunTracerS2CPacket.STYLE_SNIPER_CONFIRMED_HIT);
+            }
+            return;
+        }
         if (client.player != null && client.player.getId() == packet.shooterId()
                 && client.options.getCameraType().isFirstPerson()) {
             Vec3 eye = client.player.getEyePosition(1.0F);

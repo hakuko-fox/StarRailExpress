@@ -17,6 +17,7 @@ package io.wifi.starrailexpress.game.modes.funny.rotation;
 
 import java.util.*;
 import java.util.Map.Entry;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 import org.agmas.harpymodloader.Harpymodloader;
@@ -276,10 +277,6 @@ public class LightningDraftState {
         }
     }
 
-    private boolean roleMatchesFaction(SRERole role, int forcedType) {
-        return io.wifi.starrailexpress.game.modes.funny.FactionCardUtils.roleMatchesCard(role, forcedType);
-    }
-
     // ---------- 玩家顺序 ----------
     public void assignRotationOrder() {
         List<ServerPlayer> sorted = new ArrayList<>(allPlayers);
@@ -423,12 +420,9 @@ public class LightningDraftState {
             if (candidateMap.get(playerId).size() >= PLAYER_SELECT_COUNT)
                 continue;
 
-            Optional<RoleInstance> match = remainingDrawn.stream()
-                    .filter(ri -> roleMatchesFaction(ri.role(), forcedType)).findFirst();
-            if (match.isPresent()) {
-                RoleInstance ri = match.get();
-                candidateMap.get(playerId).add(ri);
-                remainingDrawn.remove(ri);
+            RoleInstance match = takeFactionCandidate(remainingDrawn, undrawn, forcedType);
+            if (match != null) {
+                candidateMap.get(playerId).add(match);
             } else {
                 // 无法提供匹配职业，移除强制要求，退还确切断落型别的卡片
                 PlayerRoleWeightManager.ForcePlayerTeam.remove(playerId);
@@ -481,11 +475,21 @@ public class LightningDraftState {
 
     // ---------- 处理玩家选择 ----------
     static RoleInstance takeTargetCandidate(List<RoleInstance> drawn, List<RoleInstance> undrawn, SRERole target) {
+        return takeCandidate(drawn, undrawn, role -> target.identifier().equals(role.identifier()));
+    }
+
+    static RoleInstance takeFactionCandidate(List<RoleInstance> drawn, List<RoleInstance> undrawn, int forcedType) {
+        return takeCandidate(drawn, undrawn, role ->
+                io.wifi.starrailexpress.game.modes.funny.FactionCardUtils.roleMatchesCard(role, forcedType));
+    }
+
+    private static RoleInstance takeCandidate(List<RoleInstance> drawn, List<RoleInstance> undrawn,
+            Predicate<SRERole> matches) {
         for (List<RoleInstance> available : List.of(drawn, undrawn)) {
             Iterator<RoleInstance> slots = available.iterator();
             while (slots.hasNext()) {
                 RoleInstance slot = slots.next();
-                if (target.identifier().equals(slot.role().identifier())) {
+                if (matches.test(slot.role())) {
                     slots.remove();
                     return slot;
                 }

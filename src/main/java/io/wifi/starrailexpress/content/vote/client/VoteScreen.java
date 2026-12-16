@@ -31,6 +31,7 @@ import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.Mth;
+import org.agmas.noellesroles.game.modifier.UnstablePersonModifier;
 
 import java.util.*;
 
@@ -684,7 +685,12 @@ public class VoteScreen extends Screen {
         return super.mouseClicked(mouseX, mouseY, button);
     }
 
+    private boolean blockMeetingVote() {
+        return "meeting".equals(ClientVoteCache.getTypeId()) && UnstablePersonModifier.blockAction(minecraft.player);
+    }
+
     private void handleOptionClick(int optionIndex) {
+        if (blockMeetingVote()) return;
         playClickSound();
         if (multiSelectMode) {
             if (hasVoted && !ClientVoteCache.isAllowReVote()) {
@@ -735,6 +741,7 @@ public class VoteScreen extends Screen {
     }
 
     private void castMultiVote() {
+        if (blockMeetingVote()) return;
         if (hasVoted && !ClientVoteCache.isAllowReVote()) {
             return;
         }
