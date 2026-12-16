@@ -16,7 +16,8 @@ public final class EchoResultAdapter {
 
     public static void apply(ServerLevel level, EchoResultSnapshot snapshot) {
         SREGameRoundEndComponent round = SREGameRoundEndComponent.KEY.get(level);
-        round.setRoundEndData(List.of(), GameUtils.WinStatus.CUSTOM_COMPONENT);
+        round.setRoundEndData(List.of(), GameUtils.WinStatus.CUSTOM_COMPONENT,
+                snapshot.outcome() == EchoResultSnapshot.Outcome.VOID);
         round.CustomWinnerPlayers.clear();
         round.CustomWinnerExtraRoleIds.clear();
         round.CustomWinnerID = "echo_freight";

@@ -47,7 +47,7 @@ final class BackpackReplica {
                 || snapshot.factionCardDebts == null || snapshot.pendingFactionCard == null
                 || snapshot.pendingRoleId == null || snapshot.lastVtuberCoinRoundId == null
                 || snapshot.vtuberCoins < 0 || snapshot.roleChoiceCards < 0
-                || snapshot.vtuberCoinDebt < 0 || snapshot.roleChoiceCardDebt < 0) return false;
+                || snapshot.vtuberCoinDebt < 0 || snapshot.vtuberCoinReserve < 0 || snapshot.roleChoiceCardDebt < 0) return false;
         for (FactionCardType type : FactionCardType.values()) {
             if (type != FactionCardType.NONE && snapshot.cards.get(type) == null) return false;
         }
@@ -76,6 +76,7 @@ final class BackpackReplica {
 
     boolean hasChanges(BackpackState current) {
         return baseline.vtuberCoins != current.vtuberCoins || baseline.vtuberCoinDebt != current.vtuberCoinDebt
+                || baseline.vtuberCoinReserve != current.vtuberCoinReserve
                 || baseline.roleChoiceCards != current.roleChoiceCards || baseline.roleChoiceCardDebt != current.roleChoiceCardDebt
                 || !baseline.cards.equals(current.cards) || !baseline.factionCardDebts.equals(current.factionCardDebts)
                 || !baseline.purchasedSkins.equals(current.purchasedSkins)
@@ -101,10 +102,20 @@ final class BackpackReplica {
             merged.pendingFactionCardTargetRoleType = local.pendingFactionCardTargetRoleType;
             merged.pendingFactionCardPreviousUsedAt = local.pendingFactionCardPreviousUsedAt;
         }
-        long coins = mergeCount(remote.vtuberCoins - remote.vtuberCoinDebt,
-                local.vtuberCoins - local.vtuberCoinDebt, before.vtuberCoins - before.vtuberCoinDebt, 0);
-        merged.vtuberCoins = (int) Math.max(0L, coins);
-        merged.vtuberCoinDebt = Math.max(0L, -coins);
+        BigInteger coins = BigInteger.valueOf(remote.coinBalance()).add(BigInteger.valueOf(local.coinBalance()))
+                .subtract(BigInteger.valueOf(before.coinBalance()));
+        // 已提交的本服购买包含在 before 中。只有两服独立新增同一权益时才撤销本服扣费。
+        for (String skin : local.purchasedSkins) {
+            if (before.purchasedSkins.contains(skin)) continue;
+            Integer paid = local.skinPurchasePrices.get(skin);
+            if (paid == null) continue;
+            if (remote.purchasedSkins.contains(skin)) {
+                coins = coins.add(BigInteger.valueOf(paid));
+            } else {
+                merged.skinPurchasePrices.put(skin, paid);
+            }
+        }
+        merged.setCoinBalance(coins.max(MIN_COUNT).min(BigInteger.valueOf(Long.MAX_VALUE)).longValue());
 
         // 总张数包含预留的那一张。两个服务器同时取消或替换预留也只退还对应的一张。
         long choices = mergeCount(totalChoices(remote), totalChoices(local), totalChoices(before),
@@ -134,6 +145,7 @@ final class BackpackReplica {
             else merged.markUsed(type, used);
         }
         mergeSet(merged.purchasedSkins, local.purchasedSkins, before.purchasedSkins);
+        merged.skinPurchasePrices.keySet().retainAll(merged.purchasedSkins);
         mergeSet(merged.appliedQueuedVtuberRewards, local.appliedQueuedVtuberRewards, before.appliedQueuedVtuberRewards);
         merged.migrated |= local.migrated;
         if (!sameRound(local, before) && (sameRound(remote, before) || local.version >= remote.version)) {

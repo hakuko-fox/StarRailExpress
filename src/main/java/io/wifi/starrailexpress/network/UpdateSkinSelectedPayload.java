@@ -18,7 +18,6 @@ package io.wifi.starrailexpress.network;
 import io.wifi.starrailexpress.SRE;
 import io.wifi.starrailexpress.cca.SREPlayerSkinsComponent;
 import io.wifi.starrailexpress.data.PlayerSkinEconomyManager;
-import io.wifi.starrailexpress.vtuberstore.VtuberStoreManager;
 import io.wifi.starrailexpress.util.ItemSkinManager;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.network.FriendlyByteBuf;
@@ -54,9 +53,7 @@ public record UpdateSkinSelectedPayload(String id, String name) implements Custo
             context.server().execute(() -> {
                 SREPlayerSkinsComponent skincca = SREPlayerSkinsComponent.KEY.get(context.player());
                 boolean random = ItemSkinManager.isRandomSkin(payload.name);
-                if (!random && !skincca.isSkinUnlockedForItemType(payload.id, payload.name) && !PlayerSkinEconomyManager
-                        .isSkinUnlockedForItemType(context.player(), payload.id, payload.name)
-                        && !VtuberStoreManager.ownsSkin(context.player(), payload.id, payload.name)) {
+                if (!random && !ItemSkinManager.isSkinUnlockedForItemType(context.player(), payload.id, payload.name)) {
                     return;
                 }
                 PlayerSkinEconomyManager.setEquippedSkinForItemType(context.player(), payload.id, payload.name);

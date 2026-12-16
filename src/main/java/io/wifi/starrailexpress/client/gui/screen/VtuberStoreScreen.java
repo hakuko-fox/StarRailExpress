@@ -8,15 +8,17 @@ package io.wifi.starrailexpress.client.gui.screen;
 
 import io.wifi.starrailexpress.backpack.BackpackManager;
 import io.wifi.starrailexpress.backpack.BackpackState;
-import io.wifi.starrailexpress.cca.SREPlayerSkinsComponent;
+import io.wifi.starrailexpress.backpack.BackpackState.CardPurchase;
 import io.wifi.starrailexpress.client.data.ClientPlayerDataCache;
 import io.wifi.starrailexpress.client.data.ClientVtuberStoreCache;
-import io.wifi.starrailexpress.data.PlayerSkinEconomyManager;
+import io.wifi.starrailexpress.client.data.ClientVtuberStoreCache.PendingPurchase;
+import io.wifi.starrailexpress.client.model.GeneralModelLoadingPlugin;
 import io.wifi.starrailexpress.index.SREDataComponentTypes;
 import io.wifi.starrailexpress.index.TMMItems;
 import io.wifi.starrailexpress.network.VtuberStorePurchasePayload;
 import io.wifi.starrailexpress.network.VtuberStorePurchaseResultPayload;
 import io.wifi.starrailexpress.progression.ProgressionState.FactionCardType;
+import io.wifi.starrailexpress.util.ItemSkinManager;
 import io.wifi.starrailexpress.vtuberstore.VtuberStoreManager;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.gui.GuiGraphics;
@@ -32,6 +34,9 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
 import java.util.List;
+import java.util.Objects;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 public final class VtuberStoreScreen extends Screen {
@@ -44,6 +49,8 @@ public final class VtuberStoreScreen extends Screen {
 
     private final Screen parent;
     private final Supplier<BackpackState> backpackSnapshot;
+    private final Predicate<VtuberStoreManager.CatalogEntry> skinAvailable;
+    private final Consumer<PendingPurchase> sendPurchase;
     private Category category = Category.KNIFE;
     private int scrollRow;
     private String selectedProductId;
@@ -53,7 +60,9 @@ public final class VtuberStoreScreen extends Screen {
     private Button dialogConfirmButton;
     private Button dialogCancelButton;
     private DialogState dialogState = DialogState.NONE;
-    private String dialogProductId;
+    private VtuberStoreManager.CatalogEntry dialogProduct;
+    private CardPurchase dialogCard;
+    private PendingPurchase waitingFor;
     private String dialogMessageKey = "";
     private int dialogCardCount = -1;
 
@@ -66,9 +75,19 @@ public final class VtuberStoreScreen extends Screen {
     }
 
     VtuberStoreScreen(Screen parent, Supplier<BackpackState> backpackSnapshot) {
+        this(parent, backpackSnapshot,
+                product -> GeneralModelLoadingPlugin.hasSkinModel(product.subtype(), product.value()),
+                request -> ClientPlayNetworking.send(new VtuberStorePurchasePayload(request.product().id(),
+                        request.requestId(), request.product().price(), request.repaysDebt())));
+    }
+
+    VtuberStoreScreen(Screen parent, Supplier<BackpackState> backpackSnapshot,
+            Predicate<VtuberStoreManager.CatalogEntry> skinAvailable, Consumer<PendingPurchase> sendPurchase) {
         super(Component.translatable("screen.sre.vtuber_store.title"));
         this.parent = parent;
         this.backpackSnapshot = backpackSnapshot;
+        this.skinAvailable = skinAvailable;
+        this.sendPurchase = sendPurchase;
     }
 
     @Override
@@ -98,6 +117,14 @@ public final class VtuberStoreScreen extends Screen {
                 button -> closeDialog()).bounds(width / 2 + 4, dialogY, 100, 20).build());
         dialogConfirmButton.visible = false;
         dialogCancelButton.visible = false;
+        waitingFor = ClientVtuberStoreCache.pendingPurchase();
+        if (waitingFor != null) {
+            dialogProduct = waitingFor.product();
+            dialogState = DialogState.WAITING;
+        } else if (dialogState == DialogState.WAITING) {
+            dialogState = DialogState.NONE;
+            dialogProduct = null;
+        }
         ensureSelection();
         refreshButtons();
     }
@@ -112,7 +139,7 @@ public final class VtuberStoreScreen extends Screen {
 
         BackpackState backpack = backpackSnapshot.get();
         Component balance = backpack == null ? Component.translatable("message.sre.vtuber_store.not_loaded")
-                : Component.translatable("screen.sre.vtuber_store.balance", backpack.vtuberCoins);
+                : Component.translatable("screen.sre.vtuber_store.balance", backpack.coinBalance());
         graphics.drawString(font, balance, l.leftX, l.panelY + 30, TEXT_SECONDARY, true);
 
         List<VtuberStoreManager.CatalogEntry> products = filteredProducts();
@@ -177,22 +204,30 @@ public final class VtuberStoreScreen extends Screen {
             graphics.drawCenteredString(font, heading, width / 2, y + 14,
                     dialogState == DialogState.FAILURE ? 0xFFFF8C82 : TEXT_SECONDARY);
 
-            VtuberStoreManager.CatalogEntry product = dialogProduct();
+            VtuberStoreManager.CatalogEntry product = dialogProduct;
             if (product != null) {
                 graphics.drawCenteredString(font, Component.translatable(product.translationKey()),
                         width / 2, y + 38, TEXT_PRIMARY);
                 if (dialogState == DialogState.CONFIRM) {
                     graphics.drawCenteredString(font,
                             Component.translatable("screen.sre.vtuber_store.confirm.price", product.price()),
-                            width / 2, y + 60, TEXT_PRIMARY);
-                    if (backpack != null && isCardProduct(product)) {
-                        int current = cardCount(product, backpack);
+                            width / 2, y + 54, TEXT_PRIMARY);
+                    if (dialogCard != null) {
                         String countKey = "ROLE_CHOICE_CARD".equals(product.kind())
                                 ? "screen.sre.vtuber_store.confirm.role_choice_count"
                                 : "screen.sre.vtuber_store.confirm.card_count";
                         graphics.drawCenteredString(font,
-                                Component.translatable(countKey, current, current + 1),
-                                width / 2, y + 80, TEXT_SECONDARY);
+                                Component.translatable(countKey, dialogCard.current(), dialogCard.after()),
+                                width / 2, y + 68, TEXT_SECONDARY);
+                    }
+                    String reason = confirmationProblem(backpack);
+                    if (reason != null) {
+                        graphics.drawCenteredString(font, Component.translatable(reason),
+                                width / 2, y + 82, 0xFFFFB4AC);
+                    } else if (dialogCard != null && dialogCard.repaysDebt()) {
+                        graphics.drawCenteredString(font, Component.translatable(
+                                "screen.sre.vtuber_store.confirm.repay", dialogCard.debt()),
+                                width / 2, y + 82, 0xFFFFB4AC);
                     }
                 } else if (dialogState == DialogState.SUCCESS && dialogCardCount >= 0) {
                     String countKey = "ROLE_CHOICE_CARD".equals(product.kind())
@@ -201,6 +236,10 @@ public final class VtuberStoreScreen extends Screen {
                     graphics.drawCenteredString(font,
                             Component.translatable(countKey, dialogCardCount),
                             width / 2, y + 64, TEXT_OWNED);
+                    if ("message.sre.vtuber_store.repaid".equals(dialogMessageKey)) {
+                        graphics.drawCenteredString(font, Component.translatable("screen.sre.vtuber_store.result.repaid"),
+                                width / 2, y + 80, TEXT_SECONDARY);
+                    }
                 } else if (dialogState == DialogState.FAILURE && !dialogMessageKey.isBlank()) {
                     graphics.drawCenteredString(font, Component.translatable(dialogMessageKey),
                             width / 2, y + 64, 0xFFFFB4AC);
@@ -358,20 +397,27 @@ public final class VtuberStoreScreen extends Screen {
 
     private Component productState(VtuberStoreManager.CatalogEntry product, BackpackState backpack) {
         if (backpack != null && isCardProduct(product)) {
-            int count = cardCount(product, backpack);
+            CardPurchase card = cardPreview(product, backpack);
+            if (card.atLimit()) return Component.translatable("message.sre.vtuber_store.card_limit");
+            int count = card.current();
             return Component.translatable("screen.sre.vtuber_store.card_count", count)
                     .append(Component.literal("  ·  " + product.price() + " Vtuber Coin"));
         }
+        if (missingSkin(product)) return Component.translatable("screen.sre.vtuber_store.missing_skin");
+        if (!product.enabled()) return Component.translatable("message.sre.vtuber_store.unavailable");
         return backpack != null && isOwned(product, backpack)
                 ? Component.translatable("screen.sre.vtuber_store.owned")
                 : Component.literal(product.price() + " Vtuber Coin");
     }
 
-    private int cardCount(VtuberStoreManager.CatalogEntry product, BackpackState backpack) {
-        if ("ROLE_CHOICE_CARD".equals(product.kind())) {
-            return backpack.roleChoiceCards;
-        }
-        return backpack.cards.getOrDefault(FactionCardType.fromString(product.value()), 0);
+    private CardPurchase cardPreview(VtuberStoreManager.CatalogEntry product, BackpackState backpack) {
+        if ("ROLE_CHOICE_CARD".equals(product.kind())) return backpack.previewRoleChoiceCard();
+        if ("CARD".equals(product.kind())) return backpack.previewFactionCard(FactionCardType.fromString(product.value()));
+        return null;
+    }
+
+    private boolean missingSkin(VtuberStoreManager.CatalogEntry product) {
+        return "SKIN".equals(product.kind()) && !skinAvailable.test(product);
     }
 
     private boolean isCardProduct(VtuberStoreManager.CatalogEntry product) {
@@ -382,6 +428,8 @@ public final class VtuberStoreScreen extends Screen {
         if (backpack == null) {
             return TEXT_SECONDARY;
         }
+        if (missingSkin(product) || !product.enabled()
+                || (isCardProduct(product) && cardPreview(product, backpack).atLimit())) return 0xFFFF8C82;
         if (isOwned(product, backpack)) {
             return TEXT_OWNED;
         }
@@ -450,23 +498,34 @@ public final class VtuberStoreScreen extends Screen {
     }
 
     private void purchaseSelected() {
+        if (dialogState != DialogState.NONE || ClientVtuberStoreCache.pendingPurchase() != null) return;
         VtuberStoreManager.CatalogEntry product = selectedProduct();
-        if (product != null && canBuy(product, backpackSnapshot.get())) {
-            dialogProductId = product.id();
+        BackpackState backpack = backpackSnapshot.get();
+        if (product != null && purchaseProblem(product, backpack) == null) {
+            dialogProduct = product;
+            dialogCard = cardPreview(product, backpack);
             dialogState = DialogState.CONFIRM;
             dialogMessageKey = "";
             dialogCardCount = -1;
-            refreshButtons();
         }
+        refreshButtons(backpack);
     }
 
     private void confirmPurchase() {
-        if (dialogState != DialogState.CONFIRM || dialogProductId == null || backpackSnapshot.get() == null) {
+        if (dialogState != DialogState.CONFIRM) return;
+        BackpackState backpack = backpackSnapshot.get();
+        if (confirmationProblem(backpack) != null) {
+            refreshButtons(backpack);
+            return;
+        }
+        waitingFor = ClientVtuberStoreCache.beginPurchase(dialogProduct, dialogCard != null && dialogCard.repaysDebt());
+        if (waitingFor == null) {
+            refreshButtons(backpack);
             return;
         }
         dialogState = DialogState.WAITING;
-        refreshButtons();
-        ClientPlayNetworking.send(new VtuberStorePurchasePayload(dialogProductId));
+        refreshButtons(backpack);
+        sendPurchase.accept(waitingFor);
     }
 
     private void handleDialogConfirm() {
@@ -479,35 +538,30 @@ public final class VtuberStoreScreen extends Screen {
 
     private void closeDialog() {
         dialogState = DialogState.NONE;
-        dialogProductId = null;
+        dialogProduct = null;
+        dialogCard = null;
+        waitingFor = null;
         dialogMessageKey = "";
         dialogCardCount = -1;
         refreshButtons();
     }
 
     public static void handlePurchaseResult(VtuberStorePurchaseResultPayload payload) {
+        PendingPurchase completed = ClientVtuberStoreCache.finishPurchase(payload.productId(), payload.requestId());
+        if (completed == null) return;
         Minecraft client = Minecraft.getInstance();
-        if (client.screen instanceof VtuberStoreScreen store) {
-            store.applyPurchaseResult(payload);
+        if (client != null && client.screen instanceof VtuberStoreScreen store) {
+            store.applyPurchaseResult(completed, payload.success(), payload.messageKey(), payload.cardCount());
         }
     }
 
-    private void applyPurchaseResult(VtuberStorePurchaseResultPayload payload) {
-        if (dialogState != DialogState.WAITING || !payload.productId().equals(dialogProductId)) {
-            return;
-        }
-        dialogState = payload.success() ? DialogState.SUCCESS : DialogState.FAILURE;
-        dialogMessageKey = payload.messageKey();
-        dialogCardCount = payload.cardCount();
+    void applyPurchaseResult(PendingPurchase completed, boolean success, String messageKey, int cardCount) {
+        if (dialogState != DialogState.WAITING || waitingFor != completed) return;
+        waitingFor = null;
+        dialogState = success ? DialogState.SUCCESS : DialogState.FAILURE;
+        dialogMessageKey = messageKey;
+        dialogCardCount = cardCount;
         refreshButtons();
-    }
-
-    private VtuberStoreManager.CatalogEntry dialogProduct() {
-        if (dialogProductId == null) {
-            return null;
-        }
-        return ClientVtuberStoreCache.products().stream()
-                .filter(product -> product.id().equals(dialogProductId)).findFirst().orElse(null);
     }
 
     private void refreshButtons() {
@@ -522,18 +576,38 @@ public final class VtuberStoreScreen extends Screen {
             categoryButtons[value.ordinal()].active = dialogState == DialogState.NONE && category != value;
         }
         VtuberStoreManager.CatalogEntry selected = selectedProduct();
-        buyButton.active = dialogState == DialogState.NONE && selected != null && canBuy(selected, backpack);
+        buyButton.active = dialogState == DialogState.NONE && ClientVtuberStoreCache.pendingPurchase() == null
+                && selected != null && purchaseProblem(selected, backpack) == null;
         backButton.active = dialogState == DialogState.NONE;
         dialogConfirmButton.visible = dialogState == DialogState.CONFIRM
                 || dialogState == DialogState.SUCCESS || dialogState == DialogState.FAILURE;
-        dialogConfirmButton.active = dialogState != DialogState.CONFIRM || backpack != null;
+        dialogConfirmButton.active = dialogConfirmButton.visible
+                && (dialogState != DialogState.CONFIRM || confirmationProblem(backpack) == null);
         dialogCancelButton.visible = dialogState == DialogState.CONFIRM;
         dialogConfirmButton.setMessage(Component.translatable(dialogState == DialogState.CONFIRM ? "gui.yes" : "gui.ok"));
         dialogConfirmButton.setX(dialogState == DialogState.CONFIRM ? width / 2 - 104 : width / 2 - 50);
     }
 
-    private boolean canBuy(VtuberStoreManager.CatalogEntry product, BackpackState backpack) {
-        return backpack != null && product.enabled() && !isOwned(product, backpack) && backpack.vtuberCoins >= product.price();
+    private String confirmationProblem(BackpackState backpack) {
+        if (dialogProduct == null || !ClientVtuberStoreCache.products().contains(dialogProduct)
+                || ClientVtuberStoreCache.pendingPurchase() != null) {
+            return "message.sre.vtuber_store.offer_changed";
+        }
+        String problem = purchaseProblem(dialogProduct, backpack);
+        if (problem != null) return problem;
+        return Objects.equals(dialogCard, cardPreview(dialogProduct, backpack)) ? null
+                : "message.sre.vtuber_store.offer_changed";
+    }
+
+    private String purchaseProblem(VtuberStoreManager.CatalogEntry product, BackpackState backpack) {
+        if (backpack == null) return "message.sre.vtuber_store.not_loaded";
+        if (!product.enabled() || product.price() < 0) return "message.sre.vtuber_store.unavailable";
+        if (missingSkin(product)) return "screen.sre.vtuber_store.missing_skin";
+        if (isOwned(product, backpack)) return "message.sre.vtuber_store.already_owned";
+        if (isCardProduct(product) && cardPreview(product, backpack).atLimit()) {
+            return "message.sre.vtuber_store.card_limit";
+        }
+        return backpack.vtuberCoins < product.price() ? "message.sre.vtuber_store.insufficient" : null;
     }
 
     private boolean isOwned(VtuberStoreManager.CatalogEntry product, BackpackState backpack) {
@@ -542,12 +616,8 @@ public final class VtuberStoreScreen extends Screen {
         }
         boolean storeOwned = backpack.purchasedSkins.contains(
                 BackpackManager.storeSkinKey(product.subtype(), product.value()));
-        boolean remoteOwned = minecraft != null && minecraft.player != null
-                && SREPlayerSkinsComponent.KEY.get(minecraft.player)
-                        .isSkinUnlockedForItemType(product.subtype(), product.value());
-        boolean economyOwned = minecraft != null && minecraft.player != null
-                && PlayerSkinEconomyManager.isSkinUnlockedForItemType(minecraft.player, product.subtype(), product.value());
-        return storeOwned || remoteOwned || economyOwned;
+        return storeOwned || (minecraft != null && minecraft.player != null
+                && ItemSkinManager.isSkinUnlockedForItemType(minecraft.player, product.subtype(), product.value()));
     }
 
     private VtuberStoreManager.CatalogEntry selectedProduct() {

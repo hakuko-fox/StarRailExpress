@@ -18,9 +18,11 @@ package io.wifi.starrailexpress.backpack;
 import io.wifi.starrailexpress.progression.ProgressionState.FactionCardType;
 
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * 场外背包数据模型（Gson POJO）。卡牌以计数形式存储，复用通行证的 {@link FactionCardType}。
@@ -32,12 +34,16 @@ public final class BackpackState {
     public int vtuberCoins;
     /** 多服离线消费超出余额时，保留差额供后续收入抵扣。 */
     public long vtuberCoinDebt;
+    /** 超出旧版整型余额的奖励，消费后自动回填可用余额。 */
+    public long vtuberCoinReserve;
     /** 連續勝場，用於計算 VTuber Coin 連勝加成。 */
     public int vtuberWinStreak;
     /** 連續敗場，用於計算 VTuber Coin 連敗補償。 */
     public int vtuberLossStreak;
     /** 商店購買的永久皮膚權益，元素格式為 {@code skin:<type>:<id>}。 */
     public Set<String> purchasedSkins = new HashSet<>();
+    /** 永久皮肤的实际成交价。旧存档没有价格时不能用当前目录价格猜测退款额。 */
+    Map<String, Integer> skinPurchasePrices = new HashMap<>();
     /** 可指定下一局具體職業的自選卡數量。 */
     public int roleChoiceCards;
     public long roleChoiceCardDebt;
@@ -81,11 +87,7 @@ public final class BackpackState {
         }
         // 钳制负值
         cards.replaceAll((type, count) -> count == null ? 0 : Math.max(0, count));
-        vtuberCoins = Math.max(0, vtuberCoins);
-        vtuberCoinDebt = Math.max(0L, vtuberCoinDebt);
-        int repayment = (int) Math.min(vtuberCoinDebt, vtuberCoins);
-        vtuberCoins -= repayment;
-        vtuberCoinDebt -= repayment;
+        setCoinBalance(coinBalance());
         vtuberWinStreak = Math.max(0, vtuberWinStreak);
         vtuberLossStreak = Math.max(0, vtuberLossStreak);
         roleChoiceCards = Math.max(0, roleChoiceCards);
@@ -105,6 +107,9 @@ public final class BackpackState {
             purchasedSkins = new HashSet<>();
         }
         purchasedSkins.removeIf(id -> id == null || id.isBlank());
+        if (skinPurchasePrices == null) skinPurchasePrices = new HashMap<>();
+        skinPurchasePrices.entrySet().removeIf(entry -> !purchasedSkins.contains(entry.getKey())
+                || entry.getValue() == null || entry.getValue() < 0);
         if (appliedQueuedVtuberRewards == null) {
             appliedQueuedVtuberRewards = new HashSet<>();
         }
@@ -145,6 +150,103 @@ public final class BackpackState {
             cardLastUsedAt = new EnumMap<>(FactionCardType.class);
         }
         cardLastUsedAt.put(type, epochMs);
+    }
+
+    public long coinBalance() {
+        long available = Math.max(0, vtuberCoins);
+        long reserve = Math.clamp(vtuberCoinReserve, 0L, Long.MAX_VALUE - available);
+        return available + reserve - Math.max(0L, vtuberCoinDebt);
+    }
+
+    boolean adjustCoins(int amount) {
+        long balance = coinBalance();
+        if (amount < 0 && balance < -(long) amount) return false;
+        if (amount > 0 && balance > Long.MAX_VALUE - amount) return false;
+        setCoinBalance(balance + amount);
+        return true;
+    }
+
+    void setCoinBalance(long balance) {
+        vtuberCoins = (int) Math.clamp(balance, 0L, Integer.MAX_VALUE);
+        vtuberCoinReserve = balance > Integer.MAX_VALUE ? balance - Integer.MAX_VALUE : 0;
+        vtuberCoinDebt = balance < 0 ? -Math.max(-Long.MAX_VALUE, balance) : 0;
+    }
+
+    /** 客户端预览与服务端扣款共用相同的抵债、上限规则。 */
+    public record CardPurchase(int current, long debt) {
+        public boolean repaysDebt() {
+            return debt > 0;
+        }
+
+        public boolean atLimit() {
+            return current == Integer.MAX_VALUE;
+        }
+
+        public int after() {
+            return repaysDebt() || atLimit() ? current : current + 1;
+        }
+    }
+
+    public CardPurchase previewRoleChoiceCard() {
+        return new CardPurchase(roleChoiceCards, roleChoiceCardDebt);
+    }
+
+    public CardPurchase previewFactionCard(FactionCardType type) {
+        return new CardPurchase(cards.getOrDefault(type, 0), factionCardDebts.getOrDefault(type, 0L));
+    }
+
+    boolean buyRoleChoiceCard(int price) {
+        CardPurchase purchase = previewRoleChoiceCard();
+        if (price < 0 || vtuberCoins < price || purchase.atLimit()) return false;
+        setCoinBalance(coinBalance() - price);
+        if (purchase.repaysDebt()) roleChoiceCardDebt--;
+        else roleChoiceCards = purchase.after();
+        return true;
+    }
+
+    boolean buyFactionCard(FactionCardType type, int price) {
+        if (type == null || type == FactionCardType.NONE || price < 0 || vtuberCoins < price) return false;
+        CardPurchase purchase = previewFactionCard(type);
+        if (purchase.atLimit()) return false;
+        setCoinBalance(coinBalance() - price);
+        if (purchase.repaysDebt()) {
+            if (purchase.debt() == 1) factionCardDebts.remove(type);
+            else factionCardDebts.put(type, purchase.debt() - 1);
+        } else {
+            cards.put(type, purchase.after());
+        }
+        return true;
+    }
+
+    boolean buyStoreSkin(String key, int price) {
+        if (price < 0 || vtuberCoins < price || !purchasedSkins.add(key)) return false;
+        skinPurchasePrices.put(key, price);
+        setCoinBalance(coinBalance() - price);
+        return true;
+    }
+
+    boolean hasRoundReward(UUID round) {
+        String id = round.toString();
+        return id.equals(lastVtuberCoinRoundId) || appliedQueuedVtuberRewards.contains(id);
+    }
+
+    /** 收据和余额始终一起写入，金额用 long 计算，避免连胜加成溢出。 */
+    long applyRoundReward(UUID round, int base, Boolean winner, boolean queued) {
+        if (round == null || base < 0 || hasRoundReward(round)) return -1;
+        int bonus = 0;
+        if (winner != null) {
+            vtuberWinStreak = winner ? (int) Math.min(Integer.MAX_VALUE, vtuberWinStreak + 1L) : 0;
+            vtuberLossStreak = winner ? 0 : (int) Math.min(Integer.MAX_VALUE, vtuberLossStreak + 1L);
+            if (vtuberWinStreak >= 3) bonus = 25;
+            if (vtuberLossStreak >= 3) bonus = 10;
+        }
+        long amount = (base * (100L + bonus) + 99L) / 100L;
+        long balance = coinBalance();
+        if (balance > Long.MAX_VALUE - amount) amount = Long.MAX_VALUE - balance;
+        setCoinBalance(balance + amount);
+        lastVtuberCoinRoundId = round.toString();
+        if (queued) appliedQueuedVtuberRewards.add(lastVtuberCoinRoundId);
+        return amount;
     }
 
     public int pendingFactionCardRoleType() {
@@ -211,6 +313,7 @@ public final class BackpackState {
         this.migrated = other.migrated;
         this.vtuberCoins = other.vtuberCoins;
         this.vtuberCoinDebt = other.vtuberCoinDebt;
+        this.vtuberCoinReserve = other.vtuberCoinReserve;
         this.vtuberWinStreak = other.vtuberWinStreak;
         this.vtuberLossStreak = other.vtuberLossStreak;
         this.roleChoiceCards = other.roleChoiceCards;
@@ -224,6 +327,8 @@ public final class BackpackState {
         this.purchasedSkins = other.purchasedSkins == null
                 ? new HashSet<>()
                 : new HashSet<>(other.purchasedSkins);
+        this.skinPurchasePrices = other.skinPurchasePrices == null
+                ? new HashMap<>() : new HashMap<>(other.skinPurchasePrices);
         this.lastVtuberCoinRoundId = other.lastVtuberCoinRoundId;
         this.appliedQueuedVtuberRewards = other.appliedQueuedVtuberRewards == null
                 ? new HashSet<>() : new HashSet<>(other.appliedQueuedVtuberRewards);

@@ -16,6 +16,7 @@
 package io.wifi.starrailexpress.mixin.server;
 
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
+import io.wifi.starrailexpress.cca.SREGameRoundEndComponent;
 import io.wifi.starrailexpress.game.GameConstants;
 import io.wifi.starrailexpress.game.GameUtils;
 import net.minecraft.server.level.ServerPlayer;
@@ -31,6 +32,10 @@ public class PlayerDiscard {
     public void remove(ServerPlayer serverPlayer, CallbackInfo ci) {
         final var gameWorldComponent = SREGameWorldComponent.KEY.get(serverPlayer.level());
         if (gameWorldComponent != null && gameWorldComponent.isRunning()) {
+            if (gameWorldComponent.getGameStatus() == SREGameWorldComponent.GameStatus.STOPPING) {
+                SREGameRoundEndComponent.KEY.get(serverPlayer.level()).captureLeavingResult(serverPlayer, gameWorldComponent);
+                return;
+            }
             // 其他模式下，如果玩家存活则强制击杀
             if (GameUtils.isPlayerAliveAndSurvival(serverPlayer)) {
                 GameUtils.forceKillPlayer(serverPlayer, true, null, GameConstants.DeathReasons.DISCONNECT);

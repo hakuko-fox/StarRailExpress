@@ -35,6 +35,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * 皮肤管理工具类，用于处理物品皮肤相关的操作
@@ -341,33 +343,38 @@ public class ItemSkinManager {
         return "default";
     }
 
-    /**
-     * 从玩家在该类型下已拥有的皮肤中随机挑一个（不含未装备）。
-     *
-     * @return 抽中的皮肤名；若一个都没有则返回 {@code default}
-     */
-    public static String pickRandomUnlockedSkin(Player player, String itemTypeName) {
-        List<String> pool = new ArrayList<>();
-        if (player != null) {
-            try {
-                Map<String, Boolean> unlocked = SREPlayerSkinsComponent.KEY.get(player)
-                        .getUnlockedSkinsForItemType(itemTypeName);
-                for (Map.Entry<String, Boolean> entry : unlocked.entrySet()) {
-                    String name = entry.getKey();
-                    if (name == null || name.isBlank() || "default".equalsIgnoreCase(name) || isRandomSkin(name)) {
-                        continue;
-                    }
-                    if (Boolean.TRUE.equals(entry.getValue()) && !pool.contains(name)) {
-                        pool.add(name);
-                    }
-                }
-            } catch (Exception ignored) {
-                // 组件缺失时按「无已拥有皮肤」处理
+    public static boolean isSkinUnlockedForItemType(Player player, String itemType, String skinName) {
+        if ("default".equals(skinName)) return true;
+        if (player == null || skinName == null || skinName.isBlank()) return false;
+        var component = SREPlayerSkinsComponent.KEY.maybeGet(player).orElse(null);
+        return (component != null && component.isSkinUnlockedForItemType(itemType, skinName))
+                || PlayerSkinEconomyManager.isSkinUnlockedForItemType(player, itemType, skinName);
+    }
+
+    /** 只统计已注册的真实外观，同一名称来自多个解锁渠道时只计一次。 */
+    public record SkinCollection(int total, List<String> unlocked) {
+        static SkinCollection collect(Set<String> registered, Predicate<String> owns) {
+            int total = 0;
+            List<String> unlocked = new ArrayList<>();
+            for (String name : registered) {
+                if (name == null || name.isBlank() || "default".equalsIgnoreCase(name) || isRandomSkin(name)) continue;
+                total++;
+                if (owns.test(name)) unlocked.add(name);
             }
+            return new SkinCollection(total, List.copyOf(unlocked));
         }
-        if (player == null || pool.isEmpty()) {
-            return "default";
-        }
+    }
+
+    public static SkinCollection skinCollection(Player player, String itemTypeName) {
+        String type = PlayerSkinEconomyManager.normalizeItemName(itemTypeName);
+        return SkinCollection.collect(getSkins(type).keySet(), skin -> isSkinUnlockedForItemType(player, type, skin));
+    }
+
+    /** 从与收藏统计相同的已拥有皮肤中抽取，没有可选外观时使用默认外观。 */
+    public static String pickRandomUnlockedSkin(Player player, String itemTypeName) {
+        if (player == null) return "default";
+        List<String> pool = skinCollection(player, itemTypeName).unlocked();
+        if (pool.isEmpty()) return "default";
         return pool.get(player.getRandom().nextInt(pool.size()));
     }
 
@@ -499,7 +506,7 @@ public class ItemSkinManager {
      * @return 是否解锁
      */
     public static boolean isSkinUnlocked(Player player, ItemStack itemStack, String skinName) {
-        return PlayerSkinEconomyManager.isSkinUnlocked(player, itemStack, skinName);
+        return isSkinUnlockedForItemType(player, getItemTypeName(itemStack), skinName);
 
     }
 

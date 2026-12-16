@@ -810,18 +810,20 @@ public class SkinManagementScreen extends Screen {
 
         int totalSkins = 0;
         int unlockedSkins = 0;
+        Set<String> types = new HashSet<>();
         if (player != null && TMMItems.SkinableItem != null) {
             for (Item item : TMMItems.SkinableItem) {
-                var skins = skinsComponent.getUnlockedSkins(new ItemStack(item));
-                totalSkins += skins.size() + 1;
-                unlockedSkins += (int) skins.values().stream().filter(b -> b).count() + 1;
+                String type = ItemSkinManager.getItemSkinType(item);
+                if (type != null) types.add(type);
             }
+            types.add(ItemSkinManager.SkinTypes.HAT);
         }
-        var hatSkins = ItemSkinManager.getSkins("hat");
-        for (String hatName : hatSkins.keySet()) {
-            if ("default".equals(hatName)) continue;
-            totalSkins++;
-            if (skinsComponent.isSkinUnlockedForItemType("hat", hatName)) unlockedSkins++;
+        for (String type : types) {
+            var collection = ItemSkinManager.skinCollection(player, type);
+            if (collection.total() == 0) continue;
+            int defaultSkin = ItemSkinManager.SkinTypes.HAT.equals(type) ? 0 : 1;
+            totalSkins += collection.total() + defaultSkin;
+            unlockedSkins += collection.unlocked().size() + defaultSkin;
         }
         if (totalSkins > 0) {
             graphics.drawString(font, Component.translatable("screen.sre.skins.stats", unlockedSkins, totalSkins),

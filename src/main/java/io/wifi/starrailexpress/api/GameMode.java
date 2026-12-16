@@ -163,6 +163,11 @@ public abstract class GameMode {
         return shouldRecordPlayerStats();
     }
 
+    /** 独立结算的模式可拒绝通用统计补记，避免开局时提前计入普通场次。 */
+    public boolean allowsFallbackPlayerStats() {
+        return true;
+    }
+
     /**
      * 此模式是否必须有职业（true将导致没职业的玩家变旁观）
      * 

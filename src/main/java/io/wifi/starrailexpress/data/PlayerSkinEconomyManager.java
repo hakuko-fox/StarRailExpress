@@ -19,6 +19,7 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import io.wifi.starrailexpress.SRE;
 import io.wifi.starrailexpress.SREConfig;
+import io.wifi.starrailexpress.backpack.BackpackManager;
 import io.wifi.starrailexpress.cca.SREPlayerSkinsComponent;
 import io.wifi.starrailexpress.hat.HatEquipmentManager;
 import io.wifi.starrailexpress.network.PlayerDataPartSyncPayload;
@@ -134,7 +135,9 @@ public final class PlayerSkinEconomyManager {
                     .isSkinUnlocked(player.getUUID(), normalizedType, skinName);
         }
         Map<String, Boolean> skins = get(player.getUUID()).state.unlocked.get(normalizedType);
-        return skins != null && Boolean.TRUE.equals(skins.get(skinName));
+        return (skins != null && Boolean.TRUE.equals(skins.get(skinName)))
+                || (player instanceof ServerPlayer serverPlayer && BackpackManager.isLoaded(player.getUUID())
+                        && BackpackManager.ownsStoreSkin(serverPlayer, normalizedType, skinName));
     }
 
     public static void unlockSkin(Player player, ItemStack stack, String skinName) {

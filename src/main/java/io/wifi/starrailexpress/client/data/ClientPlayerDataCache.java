@@ -24,6 +24,7 @@ import io.wifi.starrailexpress.progression.ProgressionState;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -44,7 +45,8 @@ public final class ClientPlayerDataCache {
                         return previous;
                     }
                     return new PartRecord(json, updatedAt, "economy".equals(part) ? decodeEconomy(json) : null,
-                            BackpackManager.CARD_PART.equals(part) ? decodePool(json) : null);
+                            BackpackManager.CARD_PART.equals(part) ? decodePool(json) : null,
+                            BackpackManager.PART.equals(part) ? decodePurchases(json) : Set.of());
                 });
     }
 
@@ -64,7 +66,10 @@ public final class ClientPlayerDataCache {
             return true;
         }
         EconomyState state = cachedEconomy(playerUuid);
-        return state != null && state.isSkinUnlocked(itemType, skinName);
+        if (state != null && state.isSkinUnlocked(itemType, skinName)) return true;
+        if (playerUuid == null || itemType == null || skinName == null) return false;
+        PartRecord backpack = PARTS.getOrDefault(playerUuid, Map.of()).get(BackpackManager.PART);
+        return backpack != null && backpack.purchases.contains(BackpackManager.storeSkinKey(itemType, skinName));
     }
 
     private static EconomyState cachedEconomy(UUID playerUuid) {
@@ -126,6 +131,7 @@ public final class ClientPlayerDataCache {
 
     public static void clear() {
         PARTS.clear();
+        ClientVtuberStoreCache.clear();
     }
 
     private static <T> T read(UUID playerUuid, String part, Class<T> type, T fallback) {
@@ -144,7 +150,17 @@ public final class ClientPlayerDataCache {
         }
     }
 
-    private record PartRecord(String json, long updatedAt, EconomyState economy, List<String> pool) {
+    // 收藏统计每帧都会查询多个皮肤，只在接收背包快照时解析一次购买记录。
+    private static Set<String> decodePurchases(String json) {
+        try {
+            BackpackState state = GSON.fromJson(json, BackpackState.class);
+            return state == null ? Set.of() : Set.copyOf(state.normalized().purchasedSkins);
+        } catch (RuntimeException ignored) {
+            return Set.of();
+        }
+    }
+
+    private record PartRecord(String json, long updatedAt, EconomyState economy, List<String> pool, Set<String> purchases) {
     }
 
     public static final class EconomyState {

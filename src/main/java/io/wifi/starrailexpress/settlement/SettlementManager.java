@@ -59,7 +59,7 @@ public final class SettlementManager {
     /** 必须在胜负统计写完、职业和本局统计清空之前调用。失败则退回原有文字结算。 */
     public static SettlementSnapshot capture(ServerLevel world, SREGameRoundEndComponent result,
                                               SREGameWorldComponent game) {
-        if (result.players.isEmpty()
+        if (result.isVoided() || result.players.isEmpty()
                 || result.getWinStatus() == GameUtils.WinStatus.NONE
                 || result.getWinStatus() == GameUtils.WinStatus.NO_PLAYER) return null;
         GameReplayManager replay = SRE.REPLAY_MANAGER;

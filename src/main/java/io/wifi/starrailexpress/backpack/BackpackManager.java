@@ -15,6 +15,8 @@
 
 package io.wifi.starrailexpress.backpack;
 
+import com.google.gson.ExclusionStrategy;
+import com.google.gson.FieldAttributes;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
@@ -85,6 +87,17 @@ public final class BackpackManager {
     public static final UUID CUSTOM_CARD_CATALOG_UUID = UUID.fromString("00000000-0000-0000-0000-000000000001");
     public static final String CUSTOM_CARD_CATALOG_KEY = "custom_card_role_pool_catalog";
     private static final Gson GSON = new GsonBuilder().create();
+    private static final Gson CLIENT_GSON = new GsonBuilder().addSerializationExclusionStrategy(new ExclusionStrategy() {
+        @Override
+        public boolean shouldSkipField(FieldAttributes field) {
+            return field.getDeclaringClass() == BackpackState.class && switch (field.getName()) {
+                case "skinPurchasePrices", "appliedQueuedVtuberRewards", "lastVtuberCoinRoundId" -> true;
+                default -> false;
+            };
+        }
+
+        @Override public boolean shouldSkipClass(Class<?> type) { return false; }
+    }).create();
     private static final long FLUSH_INTERVAL_MS = 5_000L;
     private static final long FLUSH_TIMEOUT_MS = 4_000L;
     private static final long EXTERNAL_REFRESH_INTERVAL_MS = 15_000L;
@@ -190,6 +203,10 @@ public final class BackpackManager {
         return getEntry(player.getUUID()).state.vtuberCoins;
     }
 
+    public static long getVtuberCoinBalance(ServerPlayer player) {
+        return getEntry(player.getUUID()).state.coinBalance();
+    }
+
     public static int getRoleChoiceCards(ServerPlayer player) {
         return getEntry(player.getUUID()).state.roleChoiceCards;
     }
@@ -227,8 +244,7 @@ public final class BackpackManager {
             return false;
         }
         Entry entry = getEntry(player.getUUID());
-        entry.state.vtuberCoinDebt = 0;
-        entry.state.vtuberCoins = amount;
+        entry.state.setCoinBalance(amount);
         markDirty(player, entry);
         return true;
     }
@@ -238,11 +254,7 @@ public final class BackpackManager {
             return false;
         }
         Entry entry = getEntry(player.getUUID());
-        long next = (long) entry.state.vtuberCoins + amount;
-        if (next < 0L || next > Integer.MAX_VALUE) {
-            return false;
-        }
-        entry.state.vtuberCoins = (int) next;
+        if (!entry.state.adjustCoins(amount)) return false;
         markDirty(player, entry);
         return true;
     }
@@ -274,16 +286,18 @@ public final class BackpackManager {
         markDirty(player, entry);
     }
 
+    public static BackpackState.CardPurchase previewRoleChoiceCard(ServerPlayer player) {
+        return getEntry(player.getUUID()).state.previewRoleChoiceCard();
+    }
+
+    public static BackpackState.CardPurchase previewFactionCard(ServerPlayer player, FactionCardType type) {
+        return getEntry(player.getUUID()).state.previewFactionCard(type);
+    }
+
     public static boolean tryBuyRoleChoiceCard(ServerPlayer player, int price) {
-        if (price < 0 || !isLoaded(player.getUUID())) {
-            return false;
-        }
+        if (!isLoaded(player.getUUID())) return false;
         Entry entry = getEntry(player.getUUID());
-        if (entry.state.vtuberCoins < price || entry.state.roleChoiceCards == Integer.MAX_VALUE) {
-            return false;
-        }
-        entry.state.vtuberCoins -= price;
-        entry.state.roleChoiceCards++;
+        if (!entry.state.buyRoleChoiceCard(price)) return false;
         markDirty(player, entry);
         return true;
     }
@@ -292,85 +306,31 @@ public final class BackpackManager {
         return awardVtuberCoinsInternal(player, roundId, amount, null, false) >= 0;
     }
 
-    /**
-     * Awards the round reward and applies the persistent VTuber Coin streak rule.
-     * A win streak of three or more adds 25%; a loss streak of three or more adds
-     * 10%. Both bonuses are rounded up to the next integer.
-     *
-     * @return the actual awarded amount, or {@code -1} when the award was rejected
-     */
-    public static int awardVtuberCoinsForRound(ServerPlayer player, UUID roundId, int baseAmount,
-            boolean winner) {
-        return awardVtuberCoinsInternal(player, roundId, baseAmount, winner, false);
+    /** 保留旧接口的整型返回值，实际入账和通知以完整金额为准。 */
+    public static int awardVtuberCoinsForRound(ServerPlayer player, UUID roundId, int baseAmount, boolean winner) {
+        return (int) Math.min(Integer.MAX_VALUE, awardRoundReward(player, roundId, baseAmount, winner, false));
     }
 
     public static int awardQueuedVtuberCoins(ServerPlayer player, UUID roundId, int baseAmount, boolean winner) {
-        return awardVtuberCoinsInternal(player, roundId, baseAmount, winner, true);
+        return (int) Math.min(Integer.MAX_VALUE, awardRoundReward(player, roundId, baseAmount, winner, true));
     }
 
     public static boolean isQueuedVtuberRewardSaved(UUID playerId, UUID roundId) {
         Entry entry = ENTRIES.get(playerId);
-        // The reward and its round ID reach the local journal together before markDirty returns.
-        return entry != null && entry.loaded && entry.state.appliedQueuedVtuberRewards.contains(roundId.toString());
+        return roundId != null && entry != null && entry.loaded && entry.state.hasRoundReward(roundId);
     }
 
-    private static int awardVtuberCoinsInternal(ServerPlayer player, UUID roundId, int baseAmount,
+    public static long awardRoundReward(ServerPlayer player, UUID roundId, int baseAmount, boolean winner, boolean queued) {
+        return awardVtuberCoinsInternal(player, roundId, baseAmount, winner, queued);
+    }
+
+    private static long awardVtuberCoinsInternal(ServerPlayer player, UUID roundId, int baseAmount,
             Boolean winner, boolean queued) {
-        if (roundId == null || baseAmount < 0 || !isLoaded(player.getUUID())) {
-            return -1;
-        }
+        if (!isLoaded(player.getUUID())) return -1;
         Entry entry = getEntry(player.getUUID());
-        String id = roundId.toString();
-        if (id.equals(entry.state.lastVtuberCoinRoundId) || entry.state.appliedQueuedVtuberRewards.contains(id)) {
-            return -1;
-        }
-
-        int amount = baseAmount;
-        int nextWinStreak = entry.state.vtuberWinStreak;
-        int nextLossStreak = entry.state.vtuberLossStreak;
-        if (winner != null) {
-            if (winner) {
-                nextWinStreak = incrementStreak(nextWinStreak);
-                nextLossStreak = 0;
-                if (nextWinStreak >= 3) {
-                    amount = roundUpPercent(baseAmount, 25);
-                }
-            } else {
-                nextWinStreak = 0;
-                nextLossStreak = incrementStreak(nextLossStreak);
-                if (nextLossStreak >= 3) {
-                    amount = roundUpPercent(baseAmount, 10);
-                }
-            }
-        }
-        if (amount < 0) {
-            return -1;
-        }
-        long next = (long) entry.state.vtuberCoins + amount;
-        if (next > Integer.MAX_VALUE) {
-            return -1;
-        }
-        entry.state.vtuberCoins = (int) next;
-        if (winner != null) {
-            entry.state.vtuberWinStreak = nextWinStreak;
-            entry.state.vtuberLossStreak = nextLossStreak;
-        }
-        entry.state.lastVtuberCoinRoundId = id;
-        if (queued) {
-            entry.state.appliedQueuedVtuberRewards.add(id);
-        }
-        markDirty(player, entry);
+        long amount = entry.state.applyRoundReward(roundId, baseAmount, winner, queued);
+        if (amount >= 0) markDirty(player, entry);
         return amount;
-    }
-
-    private static int incrementStreak(int streak) {
-        return streak == Integer.MAX_VALUE ? streak : streak + 1;
-    }
-
-    private static int roundUpPercent(int amount, int bonusPercent) {
-        long numerator = (long) amount * (100L + bonusPercent);
-        long rounded = (numerator + 99L) / 100L;
-        return rounded > Integer.MAX_VALUE ? -1 : (int) rounded;
     }
 
     public static boolean tryBuyStoreSkin(ServerPlayer player, String skinType, String skinId, int price) {
@@ -379,29 +339,15 @@ public final class BackpackManager {
         }
         Entry entry = getEntry(player.getUUID());
         String key = storeSkinKey(skinType, skinId);
-        if (entry.state.purchasedSkins.contains(key) || entry.state.vtuberCoins < price) {
-            return false;
-        }
-        entry.state.vtuberCoins -= price;
-        entry.state.purchasedSkins.add(key);
+        if (!entry.state.buyStoreSkin(key, price)) return false;
         markDirty(player, entry);
         return true;
     }
 
     public static boolean tryBuyFactionCard(ServerPlayer player, FactionCardType type, int price) {
-        if (type == FactionCardType.NONE || price < 0 || !isLoaded(player.getUUID())) {
-            return false;
-        }
+        if (!isLoaded(player.getUUID())) return false;
         Entry entry = getEntry(player.getUUID());
-        if (entry.state.vtuberCoins < price) {
-            return false;
-        }
-        int current = entry.state.cards.getOrDefault(type, 0);
-        if (current == Integer.MAX_VALUE) {
-            return false;
-        }
-        entry.state.vtuberCoins -= price;
-        entry.state.cards.put(type, current + 1);
+        if (!entry.state.buyFactionCard(type, price)) return false;
         markDirty(player, entry);
         return true;
     }
@@ -1097,7 +1043,14 @@ public final class BackpackManager {
             entry.restore(storage, entry.id);
         } else {
             String json = storage.get(entry.id);
-            entry.state = json == null ? BackpackState.createDefault() : fromJson(json);
+            try {
+                entry.state = json == null ? BackpackState.createDefault() : fromJson(json);
+            } catch (RuntimeException failure) {
+                entry.blocked = true;
+                entry.loaded = false;
+                SRE.LOGGER.error("Cannot read local backpack for {}; preserving saved data", entry.id, failure);
+                return;
+            }
             entry.updatedAt = entry.state.version;
             entry.loaded = true;
         }
@@ -1334,16 +1287,15 @@ public final class BackpackManager {
     }
 
     static String snapshotIfLoaded(BackpackState state, long updatedAt, boolean loaded) {
-        return loaded ? toJson(state, updatedAt) : null;
+        if (!loaded) return null;
+        state.version = updatedAt;
+        return CLIENT_GSON.toJson(state.normalized());
     }
 
     private static BackpackState fromJson(String json) {
-        try {
-            BackpackState state = GSON.fromJson(json, BackpackState.class);
-            return state == null ? BackpackState.createDefault() : state.normalized();
-        } catch (RuntimeException exception) {
-            return BackpackState.createDefault();
-        }
+        BackpackState state = GSON.fromJson(json, BackpackState.class);
+        if (state == null) throw new IllegalArgumentException("Empty backpack data");
+        return state.normalized();
     }
 
     private static String toJson(BackpackState state, long updatedAt) {

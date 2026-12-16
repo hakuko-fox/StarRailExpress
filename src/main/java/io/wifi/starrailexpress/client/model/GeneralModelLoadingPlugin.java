@@ -39,6 +39,12 @@ public class GeneralModelLoadingPlugin implements ModelLoadingPlugin {
 
     /** 皮肤类型 → 主基准模型：决定该类型皮肤模型在 {@code models/item/skins/<类型>/} 下的路径 */
     public static final HashMap<String, ModelResourceLocation> MODEL_IDS = new HashMap<>();
+    private static volatile Map<String, Set<String>> availableSkinModels = Map.of();
+
+    /** 仅允许购买本次资源加载确实找到基础模型的皮肤。资源重载后整体替换。 */
+    public static boolean hasSkinModel(String type, String skin) {
+        return availableSkinModels.getOrDefault(type, Set.of()).contains(skin);
+    }
 
     /**
      * 皮肤类型 → 所有持有该类型皮肤的物品模型。
@@ -195,6 +201,7 @@ public class GeneralModelLoadingPlugin implements ModelLoadingPlugin {
 
     @Override
     public void onInitializeModelLoader(Context pluginContext) {
+        Map<String, Set<String>> available = new HashMap<>();
         // make sure all models get loaded
         for (var entry : ItemSkinManager.getSkins().entrySet()) {
             List<String> stages = STAGE_SUFFIXES.getOrDefault(entry.getKey(), List.of(""));
@@ -210,12 +217,17 @@ public class GeneralModelLoadingPlugin implements ModelLoadingPlugin {
                             // 当成「有效皮肤」记进缓存（渲染成紫黑方块）。
                             if (modelFileExists(location)) {
                                 pluginContext.addModels(location);
+                                if (variant == Variant.DEFAULT && stage.isEmpty()) {
+                                    available.computeIfAbsent(entry.getKey(), ignored -> new LinkedHashSet<>())
+                                            .add(skin.getName());
+                                }
                             }
                         }
                     }
                 }
             }
         }
+        availableSkinModels = Map.copyOf(available);
         // 弓 / 弩的「拉弦 / 装填」阶段模型是 overrides 的依赖模型，不是 top-level，
         // 因此不会被上面的 modifyModelOnLoad 包装成 GeneralModel —— 直接渲染原版贴图，
         // 表现为「皮肤只在待发状态生效，一拉弦就变回原版」。

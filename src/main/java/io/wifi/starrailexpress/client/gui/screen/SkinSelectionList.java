@@ -18,10 +18,6 @@ package io.wifi.starrailexpress.client.gui.screen;
 import io.wifi.starrailexpress.client.ui.SRETheme;
 import io.wifi.starrailexpress.client.gui.anim.GuiAnim;
 import io.wifi.starrailexpress.cca.SREPlayerSkinsComponent;
-import io.wifi.starrailexpress.backpack.BackpackManager;
-import io.wifi.starrailexpress.client.data.ClientPlayerDataCache;
-import io.wifi.starrailexpress.content.item.SkinableItem;
-import io.wifi.starrailexpress.data.PlayerSkinEconomyManager;
 import io.wifi.starrailexpress.index.SREDataComponentTypes;
 import io.wifi.starrailexpress.util.ItemSkinManager;
 import net.minecraft.ChatFormatting;
@@ -107,7 +103,7 @@ public class SkinSelectionList extends ObjectSelectionList<SkinSelectionList.Ski
 
         this.parentScreen = parentScreen;
         this.itemType = itemType;
-        this.itemTypeName = getItemTypeName(itemType);
+        this.itemTypeName = ItemSkinManager.getItemTypeName(itemType);
         this.skinsComponent = skinsComponent;
         this.onSkinSelected = onSkinSelected;
         this.searchFilter = searchFilter != null ? searchFilter.toLowerCase(java.util.Locale.ROOT) : "";
@@ -250,28 +246,10 @@ public class SkinSelectionList extends ObjectSelectionList<SkinSelectionList.Ski
         return result.toString().trim();
     }
 
-    private String getItemTypeName(ItemStack itemStack) {
-        Item item = itemStack.getItem();
-        return BuiltInRegistries.ITEM.getKey(item).toString();
-    }
-
     private void collectAvailableSkins() {
         availableSkins.clear();
-        var unlockedSkins = skinsComponent.getUnlockedSkinsForItemType(itemTypeName);
-        for (var entry : unlockedSkins.entrySet()) {
-            availableSkins.add(entry.getKey());
-        }
-        // 支持不能继承 SkinableItem 的原版物品（弓、弩）
-        String skinType = ItemSkinManager.getItemSkinType(itemType.getItem());
-        if (skinType != null) {
-            var allSkins = ItemSkinManager.getSkins(skinType);
-            if (allSkins != null) {
-                for (String skinName : allSkins.keySet()) {
-                    if (!availableSkins.contains(skinName)) {
-                        availableSkins.add(skinName);
-                    }
-                }
-            }
+        for (String name : ItemSkinManager.getSkins(itemTypeName).keySet()) {
+            if (!"default".equals(name) && !ItemSkinManager.isRandomSkin(name)) availableSkins.add(name);
         }
     }
 
@@ -407,20 +385,9 @@ public class SkinSelectionList extends ObjectSelectionList<SkinSelectionList.Ski
                 }
             }
             this.skinColor = sskinColor;
-            this.isUnlocked = skinName.equals("default") || ItemSkinManager.isRandomSkin(skinName)
-                    || skinsComponent.isSkinUnlockedForItemType(itemTypeName, skinName)
-                    || PlayerSkinEconomyManager.isSkinUnlockedForItemType(
-                            Minecraft.getInstance().player, storeSkinType(), skinName)
-                    || ClientPlayerDataCache.backpack(Minecraft.getInstance().player.getUUID()).purchasedSkins
-                            .contains(BackpackManager.storeSkinKey(storeSkinType(), skinName));
+            this.isUnlocked = ItemSkinManager.isRandomSkin(skinName)
+                    || ItemSkinManager.isSkinUnlockedForItemType(Minecraft.getInstance().player, itemTypeName, skinName);
             updateCurrentSkin();
-        }
-
-        private String storeSkinType() {
-            if (itemType.getItem() instanceof SkinableItem skinable) {
-                return skinable.getItemSkinType();
-            }
-            return itemTypeName;
         }
 
         private void updateCurrentSkin() {

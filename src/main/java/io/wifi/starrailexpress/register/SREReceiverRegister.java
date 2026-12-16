@@ -79,7 +79,7 @@ public class SREReceiverRegister {
         ServerPlayNetworking.registerGlobalReceiver(VtuberStorePurchasePayload.ID,
                 (payload, context) -> context.server().execute(() ->
                         io.wifi.starrailexpress.vtuberstore.VtuberStoreManager.handlePurchase(
-                                context.player(), payload.productId())));
+                                context.player(), payload)));
         ServerPlayNetworking.registerGlobalReceiver(BackpackOpenRequestPayload.ID,
                 (payload, context) -> context.server().execute(() -> {
                     ServerPlayer player = context.player();

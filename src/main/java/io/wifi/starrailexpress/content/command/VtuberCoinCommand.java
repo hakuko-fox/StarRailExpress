@@ -47,7 +47,7 @@ public final class VtuberCoinCommand {
             if (!ensureLoaded(context.getSource(), player)) {
                 continue;
             }
-            int balance = BackpackManager.getVtuberCoins(player);
+            long balance = BackpackManager.getVtuberCoinBalance(player);
             context.getSource().sendSuccess(() -> Component.translatable("commands.sre.vtuber_coin.get",
                     player.getName().getString(), balance), false);
             count++;
@@ -72,7 +72,7 @@ public final class VtuberCoinCommand {
                         player.getName().getString()));
                 continue;
             }
-            int balance = BackpackManager.getVtuberCoins(player);
+            long balance = BackpackManager.getVtuberCoinBalance(player);
             context.getSource().sendSuccess(() -> Component.translatable(
                     set ? "commands.sre.vtuber_coin.set" : "commands.sre.vtuber_coin.add",
                     player.getName().getString(), amount, balance), true);

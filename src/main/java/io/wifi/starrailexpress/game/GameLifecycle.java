@@ -300,6 +300,7 @@ final class GameLifecycle {
         SREWorldBlackoutComponent.KEY.get(world).reset();
         component.setGameStatus(SREGameWorldComponent.GameStatus.STOPPING);
         component.gameMode.stopGame(world);
+        ensureRoundParticipants(world, SREGameRoundEndComponent.KEY.get(world));
         org.agmas.noellesroles.game.command_block.CommandBlockFinaleManager.onGameStopping(world, component);
         org.agmas.noellesroles.game.MirrorReunionEndEgg.onGameStopping(world, component);
     }
@@ -392,7 +393,9 @@ final class GameLifecycle {
         gameComponent.sync();
 
         gameComponent.getGameMode().recordPlayerStats(serverWorld, gameComponent, readyPlayerList);
-        if (!gameComponent.getGameMode().shouldRecordPlayerStats() && gameComponent.getGameMode().requiresAssignedRole()) {
+        if (gameComponent.getGameMode().allowsFallbackPlayerStats()
+                && !gameComponent.getGameMode().shouldRecordParticipationStats()
+                && gameComponent.getGameMode().requiresAssignedRole()) {
             GameStatistics.recordPlayerStats(serverWorld, gameComponent, readyPlayerList);
         }
 
@@ -722,6 +725,14 @@ final class GameLifecycle {
                 .toList();
     }
 
+    private static void ensureRoundParticipants(ServerLevel world, SREGameRoundEndComponent roundEnd) {
+        if (!roundEnd.isVoided() && roundEnd.players.isEmpty()
+                && roundEnd.getWinStatus() != GameUtils.WinStatus.NONE
+                && roundEnd.getWinStatus() != GameUtils.WinStatus.NO_PLAYER) {
+            roundEnd.setRoundEndData(world.players(), roundEnd.getWinStatus());
+        }
+    }
+
     public static void finalizeGame(ServerLevel world) {
         SREGameWorldComponent.getInstance(world).playerBannedBlockTime.clear();
 
@@ -748,23 +759,20 @@ final class GameLifecycle {
         OnGameEnd.EVENT.invoker().onGameEnd(world, gameComponent);
 
         TimeStopEffect.canMovePlayers.clear();
+        // 部分模式到 finalizeGame 才写入结果。保留已有的离线玩家和模式专属快照。
+        ensureRoundParticipants(world, roundEnd);
         SRE.REPLAY_MANAGER.finalizeReplay(roundEnd.getWinStatus(), roundEnd);
-        // 兜底：开局已清空 players，而部分模式（生化、门战、轮椅战等）只写 CustomWinner*
-        // 不重建名单。这里用本局在线玩家补回，避免结算用空名单或上一局残留判定头像/职业/胜负。
-        // Echo 等模式在结束前已全量重建 players，不会被这里覆盖。
-        if (roundEnd.players.isEmpty()
-                && roundEnd.getWinStatus() != GameUtils.WinStatus.NONE
-                && roundEnd.getWinStatus() != GameUtils.WinStatus.NO_PLAYER) {
-            roundEnd.setRoundEndData(new ArrayList<>(world.players()), roundEnd.getWinStatus());
-        }
         // 对局结束后把完整回放时间线作为全局战绩异步保存到远端数据库（未开启 MySQL 同步时自动跳过）。
         net.exmo.sre.record.MatchRecordService.recordFinishedMatch(world);
 
         isGameStarted = false;
 
-        gameComponent.getGameMode().recordWinStats(world, roundEnd, gameComponent);
-        if (!gameComponent.getGameMode().shouldRecordPlayerStats()) {
-            GameStatistics.recordWinStats(world, gameComponent.getGameMode(), roundEnd, gameComponent, false);
+        if (!roundEnd.isVoided()) {
+            gameComponent.getGameMode().recordWinStats(world, roundEnd, gameComponent);
+            if (gameComponent.getGameMode().allowsFallbackPlayerStats()
+                    && !gameComponent.getGameMode().shouldRecordWinStats()) {
+                GameStatistics.recordWinStats(world, gameComponent.getGameMode(), roundEnd, gameComponent, false);
+            }
         }
         io.wifi.starrailexpress.vtuberstore.VtuberStoreManager.rewardRound(world, roundEnd);
         io.wifi.starrailexpress.settlement.SettlementSnapshot settlement = null;

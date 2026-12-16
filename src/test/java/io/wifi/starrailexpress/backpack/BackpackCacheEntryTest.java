@@ -26,6 +26,38 @@ class BackpackCacheEntryTest {
     private final UUID player = UUID.randomUUID();
 
     @Test
+    void sameSkinAcrossTwoOfflineServersSurvivesRestartAndLostAcknowledgement() {
+        String skin = "skin:knife:vtuber";
+        var store = open(new CompoundTag());
+        var entry = restore(store);
+        entry.receive(store, player, Map.of(BACKPACK, record(backpack(100, 0), 1)));
+        assertTrue(entry.state.buyStoreSkin(skin, 30));
+        entry.changed(store, player);
+        entry.prepareWrite(store, player);
+        buyCard(entry, store, 8);
+
+        var other = backpack(100, 0);
+        assertTrue(other.buyStoreSkin(skin, 25));
+        store = open(new CompoundTag());
+        entry = restore(store);
+        entry.receive(store, player, Map.of(BACKPACK, record(other, 2)));
+        assertEquals(67, entry.state.vtuberCoins);
+        assertEquals(1, entry.state.cards.get(KILLER));
+        var submitted = entry.prepareWrite(store, player);
+        String ack = store.acknowledgementKey();
+        var remote = Map.of(BACKPACK, new SyncRecord(submitted.get(BACKPACK), 300L, 3, "server"),
+                ack, new SyncRecord(submitted.get(ack), 300L, 1, "server"));
+        store = open(new CompoundTag());
+        entry = restore(store);
+        entry.receive(store, player, remote);
+        entry.receive(store, player, remote);
+        assertEquals(67, entry.state.vtuberCoins);
+        assertEquals(0, entry.state.vtuberCoinDebt);
+        assertEquals(25, entry.state.skinPurchasePrices.get(skin));
+        assertFalse(entry.dirty);
+    }
+
+    @Test
     void exactTargetSurvivesRestartAndDatabaseRefreshThenRefundsOnceWhileOffline() {
         BackpackSavedData store = open(new CompoundTag());
         BackpackCacheEntry entry = restore(store);
@@ -181,6 +213,38 @@ class BackpackCacheEntryTest {
         assertEquals(12, entry.state.vtuberCoins);
         assertEquals(1, entry.state.cards.get(KILLER));
         assertFalse(store.pendingPlayers().contains(player));
+    }
+
+    @Test
+    void failedPayoutRollsBackItsReceiptAndStreakBeforeDurableRetry() throws IOException {
+        var store = open(new CompoundTag());
+        var entry = restore(store);
+        var saved = backpack(20, 1);
+        saved.vtuberWinStreak = 3;
+        entry.receive(store, player, Map.of(BACKPACK, record(saved, 1)));
+        UUID round = UUID.randomUUID();
+
+        Path file = journal.resolve(player + ".json");
+        Path backup = journal.resolve("before-reward");
+        Files.move(file, backup);
+        Files.createDirectory(file);
+        Files.writeString(file.resolve("blocked"), "simulate an unavailable journal");
+        assertEquals(8, entry.state.applyRoundReward(round, 6, true, false));
+        assertThrows(UncheckedIOException.class, () -> entry.changed(store, player));
+        assertEquals(20, entry.state.vtuberCoins);
+        assertEquals(3, entry.state.vtuberWinStreak);
+        assertFalse(entry.state.hasRoundReward(round));
+        assertFalse(entry.dirty);
+
+        Files.move(file, journal.resolve("unavailable"));
+        Files.move(backup, file);
+        assertEquals(8, entry.state.applyRoundReward(round, 6, true, true));
+        entry.changed(store, player);
+        var restart = restore(open(new CompoundTag()));
+        assertEquals(-1, restart.state.applyRoundReward(round, 6, true, true));
+        assertEquals(28, restart.state.vtuberCoins);
+        assertEquals(4, restart.state.vtuberWinStreak);
+        assertTrue(restart.state.hasRoundReward(round));
     }
 
     private void buyCard(BackpackCacheEntry entry, BackpackSavedData store, int price) {

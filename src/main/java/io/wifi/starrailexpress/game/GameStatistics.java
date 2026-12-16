@@ -102,7 +102,7 @@ final class GameStatistics {
     static void recordWinStats(ServerLevel world, GameMode mode, SREGameRoundEndComponent roundEnd,
             SREGameWorldComponent game, boolean recordProgression) {
         WinStatus winStatus = roundEnd.getWinStatus();
-        if (winStatus == WinStatus.NONE) return;
+        if (roundEnd.isVoided() || winStatus == WinStatus.NONE) return;
         boolean isLoversWin = winStatus == WinStatus.LOVERS;
         for (ServerPlayer player : world.players()) {
             PlayerStats stats = PlayerStatsManager.get(player);

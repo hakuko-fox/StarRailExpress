@@ -683,8 +683,7 @@ public class RivalBladesTournamentGameMode extends GameMode {
         roundEnd.CustomWinnerID = IDENTIFIER.getPath();
         roundEnd.CustomWinnerSubtitle = Component.translatable(
                 "game.win.star.rival_blades_tournament.subtitle");
-        roundEnd.setWinStatus(GameUtils.WinStatus.CUSTOM_COMPONENT);
-        roundEnd.sync();
+        roundEnd.setRoundEndData(level.players(), GameUtils.WinStatus.CUSTOM_COMPONENT);
 
         for (ServerPlayer viewer : level.players()) {
             Component banner = alive.isEmpty()

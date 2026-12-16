@@ -1025,16 +1025,31 @@ public class SREClient implements ClientModInitializer {
                         statsScreen.onStatsUpdated();
                     }
                 }));
-        ClientPlayNetworking.registerGlobalReceiver(PlayerDataPartSyncPayload.ID,
-                (payload, context) -> context.client().execute(() -> ClientPlayerDataCache.update(payload.playerUuid(),
-                        payload.part(), payload.json(), payload.updatedAt())));
-        ClientPlayNetworking.registerGlobalReceiver(VtuberStoreCatalogPayload.ID,
-                (payload, context) -> context.client().execute(() ->
-                        io.wifi.starrailexpress.client.data.ClientVtuberStoreCache.update(payload.json())));
+        ClientPlayNetworking.registerGlobalReceiver(PlayerDataPartSyncPayload.ID, (payload, context) -> {
+            var connection = context.player().connection;
+            context.client().execute(() -> {
+                if (context.client().getConnection() == connection) {
+                    ClientPlayerDataCache.update(payload.playerUuid(), payload.part(), payload.json(), payload.updatedAt());
+                }
+            });
+        });
+        ClientPlayNetworking.registerGlobalReceiver(VtuberStoreCatalogPayload.ID, (payload, context) -> {
+            var connection = context.player().connection;
+            context.client().execute(() -> {
+                if (context.client().getConnection() == connection) {
+                    io.wifi.starrailexpress.client.data.ClientVtuberStoreCache.update(payload.json());
+                }
+            });
+        });
         ClientPlayNetworking.registerGlobalReceiver(
-                io.wifi.starrailexpress.network.VtuberStorePurchaseResultPayload.ID,
-                (payload, context) -> context.client().execute(() ->
-                        io.wifi.starrailexpress.client.gui.screen.VtuberStoreScreen.handlePurchaseResult(payload)));
+                io.wifi.starrailexpress.network.VtuberStorePurchaseResultPayload.ID, (payload, context) -> {
+                    var connection = context.player().connection;
+                    context.client().execute(() -> {
+                        if (context.client().getConnection() == connection) {
+                            io.wifi.starrailexpress.client.gui.screen.VtuberStoreScreen.handlePurchaseResult(payload);
+                        }
+                    });
+                });
         ClientPlayNetworking.registerGlobalReceiver(io.wifi.starrailexpress.network.ProgressionQuestToastPayload.ID,
                 (payload, context) -> context.client().execute(
                         () -> io.wifi.starrailexpress.client.hud.ProgressionQuestToastHud.push(payload)));

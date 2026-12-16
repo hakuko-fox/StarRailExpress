@@ -10,18 +10,24 @@ import io.wifi.starrailexpress.SRE;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.ResourceLocation;
 
 public record VtuberStorePurchaseResultPayload(boolean success, String productId,
-        String messageKey, int balance, int cardCount) implements CustomPacketPayload {
+        String messageKey, int balance, int cardCount, long requestId) implements CustomPacketPayload {
     public static final Type<VtuberStorePurchaseResultPayload> ID =
-            new Type<>(SRE.id("vtuber_store_purchase_result"));
+            new Type<>(ResourceLocation.fromNamespaceAndPath(SRE.MOD_ID, "vtuber_store_purchase_result"));
     public static final StreamCodec<FriendlyByteBuf, VtuberStorePurchaseResultPayload> CODEC =
             CustomPacketPayload.codec(VtuberStorePurchaseResultPayload::write,
                     VtuberStorePurchaseResultPayload::new);
 
+    public VtuberStorePurchaseResultPayload(boolean success, String productId, String messageKey,
+            int balance, int cardCount) {
+        this(success, productId, messageKey, balance, cardCount, 0L);
+    }
+
     private VtuberStorePurchaseResultPayload(FriendlyByteBuf buffer) {
         this(buffer.readBoolean(), buffer.readUtf(192), buffer.readUtf(192),
-                buffer.readVarInt(), buffer.readVarInt());
+                buffer.readVarInt(), buffer.readVarInt(), buffer.isReadable() ? buffer.readVarLong() : 0L);
     }
 
     private void write(FriendlyByteBuf buffer) {
@@ -30,6 +36,7 @@ public record VtuberStorePurchaseResultPayload(boolean success, String productId
         buffer.writeUtf(messageKey, 192);
         buffer.writeVarInt(balance);
         buffer.writeVarInt(cardCount);
+        if (requestId != 0) buffer.writeVarLong(requestId);
     }
 
     @Override

@@ -212,10 +212,9 @@ public class SREDevilRouletteGameMode extends SREBaseCustomizationGameMode {
         if (winStatus != GameUtils.WinStatus.NONE
                 && gameWorldComponent.getGameStatus() == SREGameWorldComponent.GameStatus.ACTIVE) {
             if (winStatus == GameUtils.WinStatus.CUSTOM) {
-                // 土块独立胜利：使用职业自身的 id 结算，保证胜利真正计入土块
-                RoleUtils.customWinnerWin(serverWorld, GameUtils.WinStatus.CUSTOM,
-                        SpecialGameModeRoles.DIRT.identifier().getPath(),
-                        OptionalInt.of(SpecialGameModeRoles.DIRT.color()));
+                RoleUtils.individualWinnerWin(serverWorld, new SREGameRoundEndComponent.CustomWinner(
+                        SpecialGameModeRoles.DIRT.identifier().getPath(), lastSurvivor.getUUID()),
+                        SpecialGameModeRoles.DIRT.color());
             } else {
                 SREGameRoundEndComponent.KEY.get(serverWorld).setRoundEndData(serverWorld.players(), winStatus);
                 GameUtils.stopGame(serverWorld);

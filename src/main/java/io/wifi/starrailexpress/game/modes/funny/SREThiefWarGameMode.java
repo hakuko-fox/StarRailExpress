@@ -41,7 +41,6 @@ import org.agmas.noellesroles.utils.RoleUtils;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import java.util.OptionalInt;
 
 /**
  * 小偷大战
@@ -201,9 +200,11 @@ public class SREThiefWarGameMode extends SREBaseCustomizationGameMode {
         GameUtils.WinStatus winStatus = GameUtils.WinStatus.NONE;
         // 统计小偷数量
         int thiefCount = 0;
+        Player lastSurvivor = null;
         for (Player player : serverWorld.players()) {
             if (gameWorldComponent.isRole(player, ModRoles.THIEF) && !GameUtils.isPlayerEliminated(player)) {
                 ++thiefCount;
+                lastSurvivor = player;
             }
         }
 
@@ -212,9 +213,10 @@ public class SREThiefWarGameMode extends SREBaseCustomizationGameMode {
             winStatus = GameUtils.WinStatus.NO_PLAYER;
         }
         // 小偷数量为1则小偷获胜
-        else if (thiefCount == 1) {
-            RoleUtils.customWinnerWin(serverWorld, GameUtils.WinStatus.CUSTOM, "thief",
-                    OptionalInt.of(new java.awt.Color(255, 215, 0).getRGB()));
+        else if (thiefCount == 1 && lastSurvivor != null) {
+            RoleUtils.individualWinnerWin(serverWorld, new SREGameRoundEndComponent.CustomWinner(
+                    ModRoles.THIEF.identifier().getPath(), lastSurvivor.getUUID()), 0xFFFFD700);
+            return;
         }
         else {
             Player winner = null;

@@ -50,6 +50,7 @@ public final class BackpackSavedData extends SavedData {
     private final Map<UUID, String> replicaMetadata = new LinkedHashMap<>();
     private final Set<UUID> pending = new LinkedHashSet<>();
     private final Set<UUID> unreadable = new LinkedHashSet<>();
+    private final Map<UUID, Tag> damagedPayloads = new LinkedHashMap<>();
 
     public String acknowledgementKey() {
         return "backpack_ack_" + ensureReplicaId();
@@ -137,11 +138,17 @@ public final class BackpackSavedData extends SavedData {
         BackpackSavedData data = new BackpackSavedData();
         CompoundTag players = tag.getCompound("Players");
         for (String key : players.getAllKeys()) {
-            if (!players.contains(key, Tag.TAG_STRING)) {
-                continue;
-            }
             try {
-                data.payloads.put(UUID.fromString(key), players.getString(key));
+                UUID id = UUID.fromString(key);
+                String json = players.contains(key, Tag.TAG_BYTE_ARRAY)
+                        ? new String(players.getByteArray(key), StandardCharsets.UTF_8) : players.getString(key);
+                if (json.isBlank()) {
+                    data.unreadable.add(id);
+                    data.damagedPayloads.put(id, players.get(key).copy());
+                    LOGGER.error("Empty backpack for {}; waiting for a valid journal or backup", id);
+                } else {
+                    data.payloads.put(id, json);
+                }
             } catch (IllegalArgumentException ignored) {
                 // Ignore invalid legacy/corrupt keys without discarding other players.
             }
@@ -152,9 +159,27 @@ public final class BackpackSavedData extends SavedData {
     @Override
     public CompoundTag save(CompoundTag tag, HolderLookup.Provider provider) {
         CompoundTag players = new CompoundTag();
-        payloads.forEach((uuid, json) -> players.putString(uuid.toString(), json));
+        damagedPayloads.forEach((id, raw) -> players.put(id.toString(), raw.copy()));
+        payloads.forEach((uuid, json) -> {
+            String key = uuid.toString();
+            if (fitsNbtString(json)) players.putString(key, json);
+            else players.putByteArray(key, json.getBytes(StandardCharsets.UTF_8));
+        });
         tag.put("Players", players);
         return tag;
+    }
+
+    /** NBT 字符串使用 writeUTF，长度是修订版 UTF-8 的字节数，超过上限会被存为空串。 */
+    static boolean fitsNbtString(String text) {
+        if (text.length() <= 65535 / 3) return true;
+        if (text.length() > 65535) return false;
+        int bytes = 0;
+        for (int index = 0; index < text.length(); index++) {
+            char c = text.charAt(index);
+            bytes += c >= 1 && c <= 127 ? 1 : c <= 2047 ? 2 : 3;
+            if (bytes > 65535) return false;
+        }
+        return true;
     }
 
     /** 启动时用最近一次已落盘的交易覆盖可能较旧的世界自动存档。 */
@@ -205,6 +230,10 @@ public final class BackpackSavedData extends SavedData {
                 throw new IOException("Incomplete backpack journal or mismatched world ID");
             }
             payloads.put(player, record.state);
+            if (damagedPayloads.remove(player) != null) {
+                unreadable.remove(player);
+                setDirty();
+            }
             replicaMetadata.put(player, record.metadata);
             if (record.pending) {
                 pending.add(player);

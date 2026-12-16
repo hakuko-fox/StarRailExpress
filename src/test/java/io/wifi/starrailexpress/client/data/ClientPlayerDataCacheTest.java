@@ -37,6 +37,26 @@ class ClientPlayerDataCacheTest {
     }
 
     @Test
+    void storeSkinsShareTheUnlockLookupAndCannotLeakAcrossUsersOrUpdates() {
+        ClientPlayerDataCache.update(player, "backpack",
+                "{\"purchasedSkins\":[\"skin:knife:vtuber\",\"skin:bat:custom\"]}", 10);
+        assertTrue(ClientPlayerDataCache.isSkinUnlocked(player, "knife", "vtuber"));
+        assertFalse(ClientPlayerDataCache.isSkinUnlocked(player, "bat", "vtuber"));
+        assertFalse(ClientPlayerDataCache.isSkinUnlocked(UUID.randomUUID(), "knife", "vtuber"));
+        ClientPlayerDataCache.update(player, "economy", ECONOMY, 11);
+        ClientPlayerDataCache.update(player, "backpack", "{}", 9);
+        assertTrue(ClientPlayerDataCache.isSkinUnlocked(player, "bat", "custom"));
+        assertTrue(ClientPlayerDataCache.isSkinUnlocked(player, "knife", "unique_render_skin"));
+        ClientPlayerDataCache.backpack(player).purchasedSkins.clear();
+        assertTrue(ClientPlayerDataCache.isSkinUnlocked(player, "knife", "vtuber"));
+        ClientPlayerDataCache.update(player, "backpack", "{}", 12);
+        assertFalse(ClientPlayerDataCache.isSkinUnlocked(player, "knife", "vtuber"));
+        assertTrue(ClientPlayerDataCache.isSkinUnlocked(player, "knife", "unique_render_skin"));
+        ClientPlayerDataCache.clear();
+        assertFalse(ClientPlayerDataCache.isSkinUnlocked(player, "knife", "unique_render_skin"));
+    }
+
+    @Test
     void acceptedUpdatesReplaceSnapshotButOlderUpdatesDoNot() {
         ClientPlayerDataCache.update(player, "economy", ECONOMY, 10);
         ClientPlayerDataCache.update(player, "economy", "{\"equipped\":{\"knife\":\"older\"}}", 9);

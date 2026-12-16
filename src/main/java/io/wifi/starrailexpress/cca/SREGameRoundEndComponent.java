@@ -43,6 +43,7 @@ public class SREGameRoundEndComponent implements AutoSyncedComponent {
     private final Level world;
     public final List<RoundEndData> players = new ArrayList<>();
     private GameUtils.WinStatus winStatus = GameUtils.WinStatus.NONE;
+    private boolean voided;
     public ArrayList<UUID> CustomWinnerPlayers = new ArrayList<>();
     /**
      * 自定义独立胜利（条件6：只剩自己和指定职业）时，除自定义职业自身外，
@@ -105,6 +106,7 @@ public class SREGameRoundEndComponent implements AutoSyncedComponent {
      * 完整清理同样在下一局开头由本方法完成。
      */
     public void resetCustomWinnerData() {
+        this.voided = false;
         this.players.clear();
         this.CustomWinnerPlayers.clear();
         this.CustomWinnerExtraRoleIds.clear();
@@ -127,13 +129,34 @@ public class SREGameRoundEndComponent implements AutoSyncedComponent {
     }
 
     public void setRoundEndData(@NotNull List<ServerPlayer> inputPlayers, GameUtils.WinStatus winStatus) {
+        setRoundEndData(inputPlayers, winStatus, false);
+    }
 
+    public void setRoundEndData(@NotNull List<ServerPlayer> inputPlayers, GameUtils.WinStatus winStatus, boolean voided) {
+        this.voided = voided;
         this.players.clear();
         for (ServerPlayer player : inputPlayers) {
             this.players.add(new RoundEndData(player.getGameProfile(), player.getDisplayName().copy(),
                     !io.wifi.starrailexpress.game.GameUtils.isPlayerAliveAndSurvival(player), false));
         }
         this.setWinStatus(winStatus);
+    }
+
+    public boolean isVoided() {
+        return voided;
+    }
+
+    /** 淡出阶段离线时，在职业和阵营状态移除前补齐结局名单中的胜负。 */
+    public void captureLeavingResult(ServerPlayer player, SREGameWorldComponent game) {
+        if (voided || winStatus == WinStatus.NONE) return;
+        for (RoundEndData detail : players) {
+            if (!detail.player.getId().equals(player.getUUID())) continue;
+            var role = game.getRole(player);
+            if (role == null && game.getGameMode().requiresAssignedRole()) return;
+            detail.setHasWin(detail.hasWin() || game.getGameMode().isPlayerWinning(
+                    player.serverLevel(), player, role, this, game));
+            return;
+        }
     }
 
     public Component getCustomWinners() {
@@ -167,6 +190,7 @@ public class SREGameRoundEndComponent implements AutoSyncedComponent {
 
     @Override
     public void readFromNbt(@NotNull CompoundTag tag, HolderLookup.Provider registryLookup) {
+        this.voided = tag.getBoolean("voided");
         this.players.clear();
         this.CustomWinnerPlayers.clear();
         // for (Tag element : tag.getList("winners", 10))
@@ -226,6 +250,7 @@ public class SREGameRoundEndComponent implements AutoSyncedComponent {
 
     @Override
     public void writeToNbt(@NotNull CompoundTag tag, HolderLookup.Provider registryLookup) {
+        tag.putBoolean("voided", voided);
         ListTag list = new ListTag();
         for (RoundEndData detail : this.players)
             list.add(detail.writeToNbt(registryLookup));

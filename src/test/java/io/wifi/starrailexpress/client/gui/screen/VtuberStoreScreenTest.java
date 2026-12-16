@@ -8,7 +8,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -16,6 +18,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class VtuberStoreScreenTest {
     private final UUID playerId = UUID.randomUUID();
+    private final ArrayList<ClientVtuberStoreCache.PendingPurchase> sent = new ArrayList<>();
+    private BooleanSupplier skinInstalled = () -> true;
 
     @BeforeEach
     void receiveEmptyBackpack() {
@@ -100,6 +104,140 @@ class VtuberStoreScreenTest {
         assertFalse(buy.active, "the same click should select the other product after cancel");
     }
 
+    @Test
+    void clearingPlayerDataDropsThePreviousServersCatalogAndRewards() {
+        ClientVtuberStoreCache.update("""
+                {"products":[{"id":"old"}],"rewards":{"winnerAlive":77}}
+                """);
+        assertEquals(77, ClientVtuberStoreCache.rewards().winnerAlive());
+        ClientPlayerDataCache.clear();
+        assertTrue(ClientVtuberStoreCache.products().isEmpty());
+        assertEquals(6, ClientVtuberStoreCache.rewards().winnerAlive());
+    }
+
+    @Test
+    void confirmationRechecksTheBalanceEvenBetweenFrames() {
+        ClientPlayerDataCache.update(playerId, "backpack", "{\"vtuberCoins\":40}", 2L);
+        VtuberStoreScreen store = openCards(40);
+        button(store, "screen.sre.vtuber_store.buy").onPress();
+        Button yes = button(store, "gui.yes");
+        assertTrue(yes.active);
+        ClientPlayerDataCache.update(playerId, "backpack", "{}", 3L);
+        yes.onPress();
+        assertFalse(yes.active);
+        assertTrue(button(store, "gui.no").visible);
+    }
+
+    @Test
+    void replacingTheOfferRequiresFreshConfirmation() {
+        ClientPlayerDataCache.update(playerId, "backpack", "{\"vtuberCoins\":100}", 2L);
+        VtuberStoreScreen store = openCards(40);
+        button(store, "screen.sre.vtuber_store.buy").onPress();
+        Button yes = button(store, "gui.yes");
+        setCardPrice(41);
+        yes.onPress();
+        assertFalse(yes.active);
+        ClientVtuberStoreCache.update("{}");
+        yes.onPress();
+        assertFalse(yes.active);
+        button(store, "gui.no").onPress();
+        assertFalse(button(store, "screen.sre.vtuber_store.buy").active);
+    }
+
+    @Test
+    void aFullStackCannotBePurchasedEvenIfFree() {
+        ClientPlayerDataCache.update(playerId, "backpack", "{\"roleChoiceCards\":2147483647}", 2L);
+        VtuberStoreScreen store = openCards(0);
+        assertFalse(button(store, "screen.sre.vtuber_store.buy").active);
+    }
+
+    @Test
+    void missingAssetsAndAlreadyOwnedSkinsBlockTheLastClick() {
+        skinInstalled = () -> false;
+        VtuberStoreScreen store = open(320, 240);
+        Button buy = button(store, "screen.sre.vtuber_store.buy");
+        assertFalse(buy.active);
+        skinInstalled = () -> true;
+        buy.onPress();
+        Button yes = button(store, "gui.yes");
+        assertTrue(yes.active);
+        skinInstalled = () -> false;
+        yes.onPress();
+        assertFalse(yes.active);
+        skinInstalled = () -> true;
+        ClientPlayerDataCache.update(playerId, "backpack", "{\"purchasedSkins\":[\"skin:knife:v0\"]}", 2L);
+        yes.onPress();
+        assertFalse(yes.active);
+        assertTrue(sent.isEmpty());
+    }
+
+    @Test
+    void newDebtRequiresASeparateConfirmationBeforePayment() {
+        VtuberStoreScreen store = openCards(0);
+        button(store, "screen.sre.vtuber_store.buy").onPress();
+        Button yes = button(store, "gui.yes");
+        ClientPlayerDataCache.update(playerId, "backpack", "{\"roleChoiceCardDebt\":1}", 2L);
+        yes.onPress();
+        assertFalse(yes.active);
+        assertTrue(sent.isEmpty());
+        button(store, "gui.no").onPress();
+        button(store, "screen.sre.vtuber_store.buy").onPress();
+        yes.onPress();
+        assertTrue(sent.getFirst().repaysDebt());
+    }
+
+    @Test
+    void reopeningWaitsForExactlyOnePurchaseAndRejectsAnEarlierSuccess() {
+        VtuberStoreScreen store = openCards(0);
+        button(store, "screen.sre.vtuber_store.buy").onPress();
+        Button yes = button(store, "gui.yes");
+        yes.onPress();
+        yes.onPress();
+        store.onClose();
+        var first = sent.getFirst();
+        VtuberStoreScreen reopened = openCards(0);
+        Button buy = button(reopened, "screen.sre.vtuber_store.buy");
+        assertFalse(buy.active);
+        buy.onPress();
+        assertEquals(1, sent.size());
+        assertSame(first, ClientVtuberStoreCache.finishPurchase(first.product().id(), first.requestId()));
+        reopened.applyPurchaseResult(first, true, "purchased", 1);
+        button(reopened, "gui.ok").onPress();
+        assertTrue(buy.active);
+        buy.onPress();
+        button(reopened, "gui.yes").onPress();
+        var second = sent.getLast();
+        assertEquals(2, sent.size());
+        assertNotEquals(first.requestId(), second.requestId());
+        reopened.applyPurchaseResult(first, true, "purchased", 1);
+        assertFalse(button(reopened, "gui.ok").visible);
+        assertSame(second, ClientVtuberStoreCache.finishPurchase(second.product().id(), second.requestId()));
+        reopened.applyPurchaseResult(second, false, "insufficient", -1);
+        assertTrue(button(reopened, "gui.ok").visible);
+    }
+
+    private void setCardPrice(int price) {
+        ClientVtuberStoreCache.update("""
+                {"quotedPurchases":true,"products":[{"id":"card:role_choice","kind":"ROLE_CHOICE_CARD","subtype":"role_choice",
+                   "value":"role_choice","translationKey":"product","rarity":"","enabled":true,"price":%d}]}
+                """.formatted(price));
+    }
+
+    private VtuberStoreScreen openCards(int price) {
+        setCardPrice(price);
+        VtuberStoreScreen store = createScreen();
+        store.width = 320;
+        store.height = 240;
+        store.init();
+        button(store, "screen.sre.vtuber_store.tab.cards").onPress();
+        return store;
+    }
+
+    private VtuberStoreScreen createScreen() {
+        return new VtuberStoreScreen(null, () -> ClientPlayerDataCache.backpackIfLoaded(playerId),
+                product -> skinInstalled.getAsBoolean(), sent::add);
+    }
+
     private VtuberStoreScreen open(int width, int height) {
         String products = IntStream.range(0, 6)
                 .mapToObj(i -> """
@@ -108,7 +246,7 @@ class VtuberStoreScreenTest {
                         """.formatted(i, i, i, i))
                 .collect(Collectors.joining(","));
         ClientVtuberStoreCache.update("{\"products\":[" + products + "]}");
-        VtuberStoreScreen store = new VtuberStoreScreen(null, () -> ClientPlayerDataCache.backpackIfLoaded(playerId));
+        VtuberStoreScreen store = createScreen();
         store.width = width;
         store.height = height;
         store.init();
