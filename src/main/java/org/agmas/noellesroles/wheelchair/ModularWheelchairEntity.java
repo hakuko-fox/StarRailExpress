@@ -1,5 +1,9 @@
 package org.agmas.noellesroles.wheelchair;
 
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.item.component.CustomData;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.*;
 import net.minecraft.network.chat.Component;
@@ -9,7 +13,6 @@ import net.minecraft.world.entity.*;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.*;
 import net.minecraft.network.syncher.*;
-import net.minecraft.world.phys.AABB;
 import net.minecraft.world.level.Level;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import org.agmas.noellesroles.ModDataComponentTypes;
@@ -26,23 +29,38 @@ public final class ModularWheelchairEntity extends WheelchairEntity {
     private final Map<String, Work> work = new HashMap<>();
     int revision;
     private final ChairAssemblyState assemblyState = new ChairAssemblyState(
-        slots, modules, this::isFourWheel, this::changed, () -> { if (!hasSeat()) ejectPassengers(); });
+        slots, modules, this::frame, this::changed, () -> { if (!hasSeat()) ejectPassengers(); });
     int slotLimit() { return assemblyState.slotLimit(); }
     void setSlotLimit(int limit) {
         assemblyState.setSlotLimit(limit);
         revision++;
     }
+    private static final EntityDataAccessor<org.joml.Vector3f> BODY_POSE =
+        SynchedEntityData.defineId(ModularWheelchairEntity.class, EntityDataSerializers.VECTOR3);
+    private ChairBodyPose previousPose = ChairBodyPose.LEVEL;
+    private ChairBodyPose currentPose = ChairBodyPose.LEVEL;
+
+    public ChairBodyPose bodyPose(float delta) {
+        return level().isClientSide ? previousPose.lerp(currentPose, delta) : currentPose;
+    }
+
     private static final EntityDataAccessor<Integer> GROUNDED_TRACKS = SynchedEntityData.defineId(ModularWheelchairEntity.class, EntityDataSerializers.INT);
     /** 不可跳跃地图下的步高上限：低于一格，履带可以提供提升但不能直接越过一格高。 */
     private static final float NO_JUMP_MAX_UP_STEP = 0.9F;
     @Override protected void defineSynchedData(SynchedEntityData.Builder builder) {
         super.defineSynchedData(builder);
-        builder.define(FOUR_WHEEL,false);
+        builder.define(BODY_POSE, new org.joml.Vector3f());
+        builder.define(ROTOR_ACTIVE, false);
+        builder.define(FRAME, ChairFrame.STANDARD.name());
         builder.define(SEAT_ANCHORS,new CompoundTag());
         builder.define(VIEW_LOCKS,new CompoundTag());
         builder.define(DRIVER_ID,-1); builder.define(AXLE_FORWARD,new org.joml.Vector3f()); builder.define(STEERING,0); builder.define(PIVOT,new org.joml.Vector3f()); builder.define(DIFFERENTIAL,new org.joml.Vector3f());
         builder.define(GROUNDED_TRACKS, 0); builder.define(DRIVE, new org.joml.Vector3f());
-        builder.define(GRAPPLE_PULL, new org.joml.Vector3f());
+        builder.define(WHEEL_INERTIA, 1f);
+        builder.define(DRIVE_FACTORS, new org.joml.Vector3f());
+        builder.define(GRAPPLE_BLOCK, BlockPos.ZERO);
+        builder.define(GRAPPLE_OFFSET, new org.joml.Vector3f());
+        builder.define(ROPE_LENGTH, 0f);
     }
     @Override public float maxUpStep() {
         float step = super.maxUpStep() + (onGround() ? entityData.get(GROUNDED_TRACKS) * .5f : 0);
@@ -81,7 +99,54 @@ public final class ModularWheelchairEntity extends WheelchairEntity {
 
     private static final EntityDataAccessor<Integer> DRIVER_ID=SynchedEntityData.defineId(ModularWheelchairEntity.class,EntityDataSerializers.INT);
     private static final EntityDataAccessor<org.joml.Vector3f> AXLE_FORWARD=SynchedEntityData.defineId(ModularWheelchairEntity.class,EntityDataSerializers.VECTOR3);
-    private static final float DRIVE_ACCELERATION=.16f;
+    private static final EntityDataAccessor<Float> WHEEL_INERTIA =
+        SynchedEntityData.defineId(ModularWheelchairEntity.class, EntityDataSerializers.FLOAT);
+    private static final EntityDataAccessor<org.joml.Vector3f> DRIVE_FACTORS =
+        SynchedEntityData.defineId(ModularWheelchairEntity.class, EntityDataSerializers.VECTOR3);
+    private float driveSpeed;
+    private static final EntityDataAccessor<Boolean> ROTOR_ACTIVE =
+        SynchedEntityData.defineId(ModularWheelchairEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final double MAX_FLIGHT_HEIGHT = 12;
+    private int verticalInput;
+
+    public void setFlightInput(boolean climb, boolean descend) {
+        verticalInput = (climb ? 1 : 0) - (descend ? 1 : 0);
+    }
+
+    @Override public boolean isNoGravity() {
+        return super.isNoGravity() || entityData.get(ROTOR_ACTIVE);
+    }
+
+    // 取机身下方九条垂线中最高的碰撞面。全部落空时缓降，避免跨入深谷后继续爬升。
+    private double climbLimit() {
+        double limit = -.18;
+        for (int x = -1; x <= 1; x++) {
+            for (int z = -1; z <= 1; z++) {
+                Vec3 start = position().add(x * .55, .05, z * .55);
+                var hit = level().clip(new net.minecraft.world.level.ClipContext(start,
+                    start.add(0, -MAX_FLIGHT_HEIGHT - .3, 0),
+                    net.minecraft.world.level.ClipContext.Block.COLLIDER,
+                    net.minecraft.world.level.ClipContext.Fluid.NONE, this));
+                if (hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK)
+                    limit = Math.max(limit, hit.getLocation().y + MAX_FLIGHT_HEIGHT - getY());
+            }
+        }
+        return limit;
+    }
+
+    private void flyRotor() {
+        Vec3 velocity = getDeltaMovement();
+        double limit = climbLimit();
+        double target = Math.min(verticalInput * .22, limit);
+        // 关闭原版重力后统一积分。升力沿桨面法线，垂直分量补偿重力并调节升降速度。
+        Vec3 normal = currentPose.world(Vec3.ZERO, getYRot(), new Vec3(0, 1, 0))
+            .subtract(0, currentPose.height(), 0);
+        double lift = Math.max(0, .08 + (target - velocity.y) * .4) / normal.y;
+        Vec3 next = velocity.add(normal.scale(lift)).add(0, -.08, 0);
+        setDeltaMovement(next.x, Math.min(next.y, limit), next.z);
+        fallDistance = 0;
+    }
+
     private static final class WheelCommand {
         float value, start, target;
         int elapsed, duration;
@@ -89,9 +154,7 @@ public final class ModularWheelchairEntity extends WheelchairEntity {
         void update(float requested,boolean turning) {
             if (!turning) {
                 duration=0;
-                float response=requested==0 ? .22f : DRIVE_ACCELERATION;
-                value+=(requested-value)*response;
-                if (Math.abs(requested-value)<.0001f) value=requested;
+                value=requested;
                 return;
             }
             if (duration==0 || requested!=target) {
@@ -109,41 +172,81 @@ public final class ModularWheelchairEntity extends WheelchairEntity {
         void reset() { value=0; duration=0; }
     }
     private final WheelCommand leftWheel=new WheelCommand(), rightWheel=new WheelCommand();
-    private final org.joml.Vector3f otherDriveVelocity=new org.joml.Vector3f();
-    /** 抓钩牵引速度（世界坐标），通过 EntityData 同步给控制端客户端。 */
-    private static final EntityDataAccessor<org.joml.Vector3f> GRAPPLE_PULL =
+    // 锚点拆分为整数坐标和局部偏移，避免远离世界原点时丢失精度。
+    private static final EntityDataAccessor<BlockPos> GRAPPLE_BLOCK =
+        SynchedEntityData.defineId(ModularWheelchairEntity.class, EntityDataSerializers.BLOCK_POS);
+    private static final EntityDataAccessor<org.joml.Vector3f> GRAPPLE_OFFSET =
         SynchedEntityData.defineId(ModularWheelchairEntity.class, EntityDataSerializers.VECTOR3);
+    private static final EntityDataAccessor<Float> ROPE_LENGTH =
+        SynchedEntityData.defineId(ModularWheelchairEntity.class, EntityDataSerializers.FLOAT);
+    private long moduleWeight;
+    private float poweredMotorOutput;
+
+    double winchLoad() {
+        // 底盘自重 8，每位乘员 4，嵌套模块各计一次。
+        return 8.0 + moduleWeight + 4.0 * getPassengers().size();
+    }
+
+    double winchPower() {
+        return isStunned() || battery() == null ? 0 : poweredMotorOutput;
+    }
+
     private void resetDrive() {
         rollingVelocity.zero();
-        otherDriveVelocity.zero();
+        driveSpeed = 0;
         leftWheel.reset();
         rightWheel.reset();
-        if (!level().isClientSide && entityData.get(GRAPPLE_PULL).lengthSquared() > 1e-6f) {
-            entityData.set(GRAPPLE_PULL, new org.joml.Vector3f());
-        }
     }
-    /** 世界坐标的牵引速度；由抓钩会话每 tick 写入并同步给客户端。 */
-    void setGrapplePull(net.minecraft.world.phys.Vec3 worldVelocity) {
-        entityData.set(GRAPPLE_PULL, new org.joml.Vector3f(
-            (float) worldVelocity.x, (float) worldVelocity.y, (float) worldVelocity.z));
-    }
-    private void applyGrappleMotion(org.joml.Vector3f pull) {
-        if (pull.lengthSquared() <= 1e-6f) return;
-        var dm = getDeltaMovement();
-        double vy = pull.y > 0.05f ? Math.max(dm.y, pull.y)
-            : (horizontalCollision ? Math.max(dm.y, 0.25D) : dm.y);
-        setDeltaMovement(pull.x, vy, pull.z);
-        hasImpulse = true;
-    }
-    private final Map<UUID,Float> frozenYaw=new HashMap<>();
 
-    void holdBearing(Player rider,boolean hold) {
-        if (!hold) {
-            frozenYaw.remove(rider.getUUID());
-        } else if (hasPassenger(rider)) {
-            frozenYaw.putIfAbsent(rider.getUUID(),rider.getYRot());
+    void attachRope(BlockPos block, Vec3 point) {
+        entityData.set(GRAPPLE_BLOCK, block);
+        entityData.set(GRAPPLE_OFFSET, point.subtract(Vec3.atLowerCornerOf(block)).toVector3f());
+    }
+
+    void setRopeLength(double length) {
+        entityData.set(ROPE_LENGTH, (float) length);
+    }
+
+    public float ropeLength() { return entityData.get(ROPE_LENGTH); }
+
+    private void applyGrappleMotion() {
+        float length = ropeLength();
+        if (length <= 0) return;
+        var anchor = Vec3.atLowerCornerOf(entityData.get(GRAPPLE_BLOCK)).add(new Vec3(entityData.get(GRAPPLE_OFFSET)));
+        var velocity = getDeltaMovement();
+        var constrained = ChairGrapplePhysics.constrain(anchor.subtract(position()), velocity, length);
+        if (constrained != velocity) {
+            setDeltaMovement(constrained);
+            hasImpulse = true;
         }
     }
+    private record BearingControl(String joint, boolean following, float yaw) {}
+    private final Map<UUID, BearingControl> bearingControls = new HashMap<>();
+
+    private String seatBearing(String seat) {
+        for (String joint = parent(seat); !joint.isEmpty(); joint = parent(joint)) {
+            var ancestor = modules.get(joint);
+            if (ancestor != null && behavior(ancestor).equals("slew_bearing")) return joint;
+        }
+        return "";
+    }
+
+    void toggleBearing(Player rider) {
+        if (!hasPassenger(rider)) return;
+        UUID uuid = rider.getUUID();
+        String joint = seatBearing(passengerSeats.getOrDefault(uuid, ""));
+        if (joint.isEmpty()) return;
+        var control = bearingControls.get(uuid);
+        boolean following = control == null || !control.joint().equals(joint) || !control.following();
+        bearingControls.put(uuid, new BearingControl(joint, following, Float.NaN));
+    }
+
+    private void coast(float resistance) {
+        float next = DrivePhysics.advance(driveSpeed, 0, 0, resistance, entityData.get(WHEEL_INERTIA));
+        if (driveSpeed > 0) rollingVelocity.mul(next / driveSpeed);
+        driveSpeed = next;
+    }
+
     private final org.joml.Vector3f rollingVelocity=new org.joml.Vector3f();
 
     @Override protected net.minecraft.world.phys.Vec3 getRiddenInput(Player player, net.minecraft.world.phys.Vec3 input) {
@@ -154,7 +257,13 @@ public final class ModularWheelchairEntity extends WheelchairEntity {
     }
     @Override protected void tickRidden(Player player, net.minecraft.world.phys.Vec3 input) {
         super.tickRidden(player,input);
-        if (isStunned()) { resetDrive(); return; }
+        if (isStunned()) { resetDrive(); applyGrappleMotion(); return; }
+        if (entityData.get(ROTOR_ACTIVE)) {
+            resetDrive();
+            if (isControlledByLocalInstance()) flyRotor();
+            applyGrappleMotion();
+            return;
+        }
         float throttle=(float)super.getRiddenInput(player,input).z;
         float steer=-Math.signum(player.xxa);
         boolean turning=steer!=0;
@@ -163,27 +272,47 @@ public final class ModularWheelchairEntity extends WheelchairEntity {
 
         var axle=entityData.get(AXLE_FORWARD);
         var target=new org.joml.Vector3f(entityData.get(DRIVE)).sub(axle).mul(throttle);
-        float response=target.dot(otherDriveVelocity)<0 ? .32f :
-            target.lengthSquared()<otherDriveVelocity.lengthSquared() ? .22f : DRIVE_ACCELERATION;
-        otherDriveVelocity.lerp(target,response);
-        rollingVelocity.set(otherDriveVelocity)
-            .fma((leftWheel.value+rightWheel.value)*.5f,axle)
+        target.fma((leftWheel.value+rightWheel.value)*.5f,axle)
             .fma((leftWheel.value-rightWheel.value)*.5f,entityData.get(DIFFERENTIAL));
+        var factors = entityData.get(DRIVE_FACTORS);
+        if (target.lengthSquared() > 1e-7f && factors.y > 0) {
+            // 换向先刹停，避免将前进动量瞬间翻转。
+            if (target.dot(rollingVelocity) < 0) {
+                coast(factors.z + factors.y);
+            } else {
+                driveSpeed = DrivePhysics.advance(driveSpeed, factors.x, factors.y, factors.z, entityData.get(WHEEL_INERTIA));
+                rollingVelocity.set(target).mul(driveSpeed);
+            }
+        } else if (factors.z > 0 || factors.y > 0) {
+            coast(factors.z);
+        } else {
+            // 离地后只保留原版实体惯性，禁止继续施加地面驱动。
+            rollingVelocity.zero();
+            driveSpeed = 0;
+        }
         if (rollingVelocity.lengthSquared()<1e-7f) rollingVelocity.zero();
-        applyGrappleMotion(entityData.get(GRAPPLE_PULL));
+        applyGrappleMotion();
         float turn=entityData.get(STEERING)==2 ? 0 : net.minecraft.util.Mth.clamp(
             (float)Math.toDegrees(rollingVelocity.z*super.getRiddenSpeed(player)),-32f,32f);
         setYRot(getYRot() + turn);
         yBodyRot = yHeadRot = getYRot();
     }
-    private static final EntityDataAccessor<Boolean> FOUR_WHEEL=SynchedEntityData.defineId(ModularWheelchairEntity.class,EntityDataSerializers.BOOLEAN);
-    public boolean isFourWheel() { return entityData.get(FOUR_WHEEL); }
-    void setFourWheel(boolean value) { entityData.set(FOUR_WHEEL,value); }
+    private static final EntityDataAccessor<String> FRAME =
+        SynchedEntityData.defineId(ModularWheelchairEntity.class, EntityDataSerializers.STRING);
+    public ChairFrame frame() { return ChairFrame.parse(entityData.get(FRAME)); }
+    public boolean isFourWheel() { return frame() == ChairFrame.FOUR_WHEEL; }
+    void setFrame(ChairFrame frame) { entityData.set(FRAME, frame.name()); }
     private boolean initialized;
     private record Work(Context ctx, ModuleInteractionCondition condition, ItemStack held, boolean installing, int start) {}
 
     public ModularWheelchairEntity(EntityType<? extends Mob> type, Level level) { super(type, level); }
     @Override public boolean usesDurability() { return false; }
+
+    /**
+     * 改装轮椅车体不参与投射物命中判定：飞刀、飞斧、手榴弹、箭矢、子弹射线等都应直接穿过车体，
+     * 命中只由乘员自身的受击盒结算（见 {@link #isPickable()} 仅用于交互选中，不受影响）。
+     */
+    @Override public boolean canBeHitByProjectile() { return false; }
 
     /** 可乘坐人数等于已安装的座位模块数量，没有座位时不能载人。 */
     @Override protected int seatCapacity() {
@@ -205,6 +334,8 @@ public final class ModularWheelchairEntity extends WheelchairEntity {
         Player first=null;
         var lock=getVehicleLock();
         for (var passenger:getPassengers()) if (passenger instanceof Player player && player.isAlive()) {
+            // 交互被封印（禁止右键交互）的玩家拿不到驾驶权（即使有其它路径把他塞上了车）。
+            if (player.hasEffect(ModEffects.INTERACT_BANED)) continue;
             if (first==null) first=player;
             if (lock!=null && player.getInventory().contains(stack -> WheelchairLockItem.matches(stack,lock))) return player;
         }
@@ -231,7 +362,7 @@ public final class ModularWheelchairEntity extends WheelchairEntity {
             if (spec==null) return;
             anchor=spec.position();
         }
-        var pos = WheelchairModuleEntity.worldAnchor(position(),getYRot(),anchor);
+        var pos = currentPose.world(position(), getYRot(), anchor);
         move.accept(passenger,pos.x,pos.y - .5,pos.z);
     }
 
@@ -313,6 +444,7 @@ public final class ModularWheelchairEntity extends WheelchairEntity {
     void restore(WheelchairAssembly assembly) {
         clearAttachments();
         revision++;
+        chargeTicks.clear();
         assemblyState.restore(assembly);
         initialized = true;
     }
@@ -320,17 +452,18 @@ public final class ModularWheelchairEntity extends WheelchairEntity {
     WheelchairAssembly assembly() { return assemblyState.assembly(); }
     @Override public void addAdditionalSaveData(CompoundTag tag) {
         super.addAdditionalSaveData(tag);
-        tag.putBoolean("FourWheel",isFourWheel());
+        tag.putString("ChairFrame", frame().name());
         tag.putString("RiddenSeat",riddenSeat);
         var assignments=new CompoundTag();
         passengerSeats.forEach((uuid,seat)->assignments.putString(uuid.toString(),seat));
         tag.put("PassengerSeats",assignments);
-        tag.put("BearingAngles",bearings.save());
+        writeBearingAngles(tag);
         if (initialized) tag.put("Assembly", WheelchairAssembly.CODEC.encodeStart(registryAccess().createSerializationContext(NbtOps.INSTANCE), assembly()).getOrThrow());
     }
     @Override public void readAdditionalSaveData(CompoundTag tag) {
         super.readAdditionalSaveData(tag);
-        setFourWheel(tag.getBoolean("FourWheel"));
+        setFrame(tag.contains("ChairFrame") ? ChairFrame.parse(tag.getString("ChairFrame"))
+            : tag.getBoolean("FourWheel") ? ChairFrame.FOUR_WHEEL : ChairFrame.STANDARD);
         riddenSeat=tag.getString("RiddenSeat");
         var assignments=tag.getCompound("PassengerSeats");
         passengerSeats.clear();
@@ -339,21 +472,32 @@ public final class ModularWheelchairEntity extends WheelchairEntity {
             catch (IllegalArgumentException ignored) {}
         }
         if (tag.contains("Assembly")) restore(WheelchairAssembly.CODEC.parse(registryAccess().createSerializationContext(NbtOps.INSTANCE), tag.get("Assembly")).getOrThrow());
-        bearings.load(tag.getCompound("BearingAngles"));
+        readBearingAngles(tag);
+    }
+
+    private void writeBearingAngles(CompoundTag tag) {
+        tag.put(bearings.legacyWorldAngles() ? "BearingAngles" : "LocalBearingAngles", bearings.save());
+    }
+
+    private void readBearingAngles(CompoundTag tag) {
+        boolean legacy = !tag.contains("LocalBearingAngles") && tag.contains("BearingAngles");
+        bearings.load(tag.getCompound(legacy ? "BearingAngles" : "LocalBearingAngles"), legacy);
+    }
+
+    void restoreBearingAngles(ItemStack stack) {
+        readBearingAngles(stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag());
     }
     @Override public void tick() {
+        if (level().isClientSide) {
+            previousPose = currentPose;
+            currentPose = new ChairBodyPose(entityData.get(BODY_POSE));
+        }
         super.tick();
         yBodyRotO = yRotO;
         yBodyRot = getYRot();
         if (level().isClientSide || isRemoved()) return;
-        if (isStunned()) {
-            if (entityData.get(GRAPPLE_PULL).lengthSquared() > 1e-6f) {
-                entityData.set(GRAPPLE_PULL, new org.joml.Vector3f());
-            }
-        } else if (getControllingPassenger() == null) {
-            applyGrappleMotion(entityData.get(GRAPPLE_PULL));
-        }
-        if (!initialized) restore(ChairCatalog.INSTANCE.chassis);
+        if (getControllingPassenger() == null) applyGrappleMotion();
+        if (!initialized) restore(frame().template());
         var drive=new GroundDrive();
         var occupants=new HashMap<String,UUID>();
         for (var rider : List.copyOf(getPassengers())) {
@@ -378,11 +522,7 @@ public final class ModularWheelchairEntity extends WheelchairEntity {
         float throttle=driver==null ? 0 : driver.zza;
 
         int steeringMode=0;
-        String seatRegion="";
-        for (String key=parent(riddenSeat); !key.isEmpty(); key=parent(key)) {
-            var ancestor=modules.get(key);
-            if (ancestor!=null && behavior(ancestor).equals("slew_bearing")) { seatRegion=key; break; }
-        }
+        String seatRegion = seatBearing(riddenSeat);
         String viewPivot="";
         if (driver!=null) for (var e : modules.entrySet()) {
             if (!behavior(e.getValue()).equals("slew_bearing") || e.getKey().equals(seatRegion)) continue;
@@ -395,40 +535,73 @@ public final class ModularWheelchairEntity extends WheelchairEntity {
             if (owner.equals(seatRegion)) { viewPivot=e.getKey(); break; }
         }
         bearings.begin();
-        Map<String,Float> lookTargets=new HashMap<>();
+        if (driver == null) bearings.clearDrive();
+        Map<String, Player> bearingRiders = new HashMap<>();
         CompoundTag viewLocks=new CompoundTag();
         for (var passenger:getPassengers()) if (passenger instanceof Player rider) {
             String seat=passengerSeats.getOrDefault(rider.getUUID(),"");
-            boolean bearingCut=false;
-            for (String joint=parent(seat); !joint.isEmpty(); joint=parent(joint)) {
-                var ancestor=modules.get(joint);
-                if (ancestor!=null && behavior(ancestor).equals("slew_bearing")) {
-                    bearingCut=true;
-                    float target=frozenYaw.getOrDefault(rider.getUUID(),rider.getYRot());
-                    if (rider==controller) lookTargets.put(joint,target);
-                    else lookTargets.putIfAbsent(joint,target);
-                    break;
-                }
-            }
-            if (!bearingCut && !seat.isEmpty() && modules.containsKey(seat)) {
-                viewLocks.putBoolean(rider.getStringUUID(),true);
+            String joint = seatBearing(seat);
+            var control = bearingControls.get(rider.getUUID());
+            if (control != null && !control.joint().equals(joint)) bearingControls.remove(rider.getUUID());
+            if (!joint.isEmpty()) {
+                if (rider == controller) bearingRiders.put(joint, rider);
+                else bearingRiders.putIfAbsent(joint, rider);
+            } else if (!seat.isEmpty() && modules.containsKey(seat)) {
+                viewLocks.putBoolean(rider.getStringUUID(), true);
             }
         }
         int grounded = 0;
-        float boost = 0;
+        float motorPower = 0;
+        moduleWeight = 0;
+        if (!chargeTicks.isEmpty()) chargeTicks.keySet().retainAll(slots.keySet());
         boolean powered = battery() != null;
+        // 先完整解算转向与嵌套挂点，然后统一拟合支撑面，避免遍历顺序影响接地。
+        var support = new ChairGroundSupport();
+        var resolved = new LinkedHashMap<String, SlotSpec>();
         for (var entry : slots.entrySet()) {
             String id = entry.getKey();
             var module=modules.get(id);
             var def=module==null ? null : ChairCatalog.INSTANCE.definitions.get(module.type());
             String kind=def==null ? "" : def.behavior();
-            boolean looking=driver!=null && !viewPivot.isEmpty() && id.equals(seatRegion);
-            var mount=bearings.resolve(id,entry.getValue(),module,kind,getYRot(),steer,
-                looking && !lookTargets.containsKey(id)?driver.getYRot():Float.NaN,looking && !lookTargets.containsKey(id)?slots.get(viewPivot).position():null);
-            mount=bearings.directChildPose(id,mount,getYRot(),lookTargets,modules);
+            if (kind.equals("shock_gun") && module.charge() < ChairShockGun.SHOT_COST) {
+                rechargeShockGun(id, module);
+                module = modules.get(id);
+            } else if (!chargeTicks.isEmpty()) {
+                chargeTicks.remove(id);
+            }
+            var rider = bearingRiders.get(id);
+            var control = rider == null ? null : bearingControls.get(rider.getUUID());
+            float target = control == null ? Float.NaN : control.following() ? rider.getYRot() : control.yaw();
+            var mount = bearings.resolve(id, entry.getValue(), module, kind, getYRot(), steer, target);
+            if (rider != null && !Float.isFinite(target)) {
+                // 初次落座或结束跟随时锁住轴承实际朝向，避免轴承继续追赶玩家的视角。
+                bearingControls.put(rider.getUUID(), new BearingControl(id, false, getYRot() + bearings.heading(id)));
+            }
+            resolved.put(id, mount);
+            if (ChairGroundSupport.runningGear(def)) support.probe(this, id, mount.position(), def);
+        }
+        var groundPose = support.solve();
+        boolean flying = driver != null && modules.values().stream().anyMatch(m -> behavior(m).equals("propeller"));
+        entityData.set(ROTOR_ACTIVE, flying);
+        if (flying) {
+            // 原版骑乘输入的正横轴指向车左。限制斜向输入，避免同时按两键时倾角增大。
+            float tilt = .34f / Math.max(1f, (float)Math.hypot(driver.xxa, driver.zza));
+            currentPose = currentPose.lerp(new ChairBodyPose(groundPose.height(),
+                -driver.xxa * tilt, -driver.zza * tilt), .25f);
+            fallDistance = 0;
+        } else {
+            currentPose = groundPose;
+        }
+        entityData.set(BODY_POSE, currentPose.packed());
+        for (var entry : resolved.entrySet()) {
+            String id = entry.getKey();
+            var mount = entry.getValue();
+            var module = modules.get(id);
+            var def = module == null ? null : ChairCatalog.INSTANCE.definitions.get(module.type());
+            String kind = def == null ? "" : def.behavior();
             if (id.equals(viewPivot) && seatRegion.isEmpty()) {
                 steeringMode=2;
-                entityData.set(PIVOT,mount.position().toVector3f());
+                entityData.set(PIVOT,currentPose.transform(mount.position()).toVector3f());
             }
             if (occupants.containsKey(id)) {
                 var coords=new CompoundTag();
@@ -441,30 +614,37 @@ public final class ModularWheelchairEntity extends WheelchairEntity {
             if (part == null || part.isRemoved()) {
                 part = ModEntities.CHAIR_MODULE.create(level());
                 if (part == null) continue;
-                part.update(this, id, mount, module);
+                part.update(this, id, mount, module, support);
                 if (level().addFreshEntity(part)) parts.put(id, part);
-            } else part.update(this, id, mount, module);
+            } else part.update(this, id, mount, module, support);
             if (def==null) continue;
-            if (powered && module.enabled() && def.behavior().equals("motor")) boost += module.drive(def);
-            if (!(def.behavior().equals("track") || def.behavior().equals("wheel"))) continue;
-            var box = part.getBoundingBox();
-            var contact = new AABB(box.minX, box.minY-.065, box.minZ, box.maxX, box.minY+.01, box.maxZ);
-            if (!level().getBlockCollisions(this,contact).iterator().hasNext()) continue;
+            moduleWeight += def.weight();
+            if (powered && module.enabled() && def.behavior().equals("motor")) motorPower += module.power(def);
+            if (!support.grounded(id)) continue;
             float yaw=mount.yaw()+module.rotation();
             String region=bearings.region(id);
             var pivot=region.isEmpty()?net.minecraft.world.phys.Vec3.ZERO:bearings.pivot(region);
-            var arm=mount.position().subtract(pivot);
+            var contact = currentPose.transform(ChairGroundSupport.axle(mount.position(), def)
+                .add(0, support.travel(id), 0));
+            var arm=contact.subtract(currentPose.transform(pivot));
             float frameYaw=region.isEmpty()?0:bearings.heading(region);
             var localArm=arm.yRot((float)Math.toRadians(frameYaw));
             double relativeAngle=Math.toRadians(yaw-frameYaw);
             float side=(float)Math.signum(localArm.x);
-            float speed=module.drive(def);
+            boolean driven = kind.equals("track") || module.connected();
+            float load = support.loadFactor(id);
+            float grip = module.grip(def) * load;
             float guide=bearings.steered(id)?(float)(localArm.z*Math.sin(relativeAngle)):0;
-            float moment=(float)(side*speed*Math.cos(relativeAngle))+guide;
+            float moment=(float)(side*grip*Math.cos(relativeAngle))+guide;
             float differential=bearings.differential(id);
-            drive.contact(speed,yaw,region.isEmpty()?mount.position().x:0,region.isEmpty()?mount.position().z:0,
-                differential,kind.equals("track"));
-            if (!region.isEmpty()) bearings.driveSlew(region,4*moment*((differential==0?throttle:(leftWheel.value+rightWheel.value+differential*(leftWheel.value-rightWheel.value))*.5f)));
+            drive.contact(driven,grip,def.rollingResistance() * load,yaw,region.isEmpty()?contact.x:0,region.isEmpty()?contact.z:0,
+                differential,kind.equals("track"),def.mountSize());
+            // 无驾驶员时不沿用差速轮上次的指令，视角控制期间也不积攒下一刻的转矩。
+            if (driver != null && driven && grip > 0 && !region.isEmpty() && !bearingRiders.containsKey(region)) {
+                float command = differential == 0 ? throttle
+                    : (leftWheel.value + rightWheel.value + differential * (leftWheel.value - rightWheel.value)) * .5f;
+                bearings.driveSlew(region, 4 * moment * command);
+            }
             if (def.behavior().equals("track")) grounded++;
         }
         entityData.set(SEAT_ANCHORS,anchors);
@@ -472,13 +652,24 @@ public final class ModularWheelchairEntity extends WheelchairEntity {
         bearings.finish();
         entityData.set(STEERING,steeringMode);
 
-        if (boost > 0 && tickCount % 20 == 0)
+        poweredMotorOutput = motorPower;
+        if (motorPower > 0 && tickCount % 20 == 0)
             level().playSound(null, blockPosition(), net.minecraft.sounds.SoundEvents.BEACON_AMBIENT,
                 net.minecraft.sounds.SoundSource.BLOCKS, .15f, 1.5f);
-        float multiplier = 1 + boost;
-        entityData.set(DRIVE,drive.forward(multiplier));
-        entityData.set(DIFFERENTIAL,drive.differential(multiplier));
-        entityData.set(AXLE_FORWARD,drive.axleForward(multiplier));
+        float manualPower = getPassengers().isEmpty() ? 0 : DrivePhysics.MANUAL_POWER;
+        entityData.set(WHEEL_INERTIA, drive.inertia());
+        boolean rocking = driver != null && onGround() && support.canRock(id -> {
+            var module = modules.get(id);
+            return module != null && (behavior(module).equals("track") || module.connected())
+                && module.grip(ChairCatalog.INSTANCE.definitions.get(module.type())) > 0;
+        });
+        // 托底时只用人力沿车身纵向脱困。沿用加减速逻辑，额外阻力使稳态速度约为标准轮的三成。
+        entityData.set(DRIVE_FACTORS, rocking
+            ? new org.joml.Vector3f(DrivePhysics.MANUAL_POWER, .03f, .024f)
+            : drive.factors(manualPower + motorPower));
+        entityData.set(DRIVE, rocking ? new org.joml.Vector3f(0, 1, 0) : drive.forward());
+        entityData.set(DIFFERENTIAL,drive.differential());
+        entityData.set(AXLE_FORWARD,drive.axleForward());
         entityData.set(GROUNDED_TRACKS, grounded);
         for (var job : List.copyOf(work.values())) advance(job, null);
         if (tickCount % 20 == 0) {
@@ -508,6 +699,20 @@ public final class ModularWheelchairEntity extends WheelchairEntity {
             if (behavior(e.getValue()).equals("battery") && e.getValue().charge() > 0) return e.getKey();
         return null;
     }
+    // 按挂点累计供电时间，退出瞄准不影响充能，拆装后沿用模块已存电量。
+    private final Map<String, Integer> chargeTicks = new HashMap<>();
+
+    private void rechargeShockGun(String slot, ModuleInstance gun) {
+        if (battery() == null) return;
+        if (chargeTicks.merge(slot, 1, Integer::sum) < ChairShockGun.TICKS_PER_UNIT) return;
+        chargeTicks.remove(slot);
+        if (drainBattery(1) == 1) {
+            modules.put(slot, gun.charge(gun.charge() + 1));
+            revision++;
+            ChairShockGun.syncCharge(this, slot);
+        }
+    }
+
     /** 从车体电池取电，创造电池不消耗。返回实际取得的电量。 */
     int drainBattery(int amount) {
         String slot = battery();
@@ -535,7 +740,7 @@ public final class ModularWheelchairEntity extends WheelchairEntity {
     @Override public void removePassenger(Entity passenger) {
         super.removePassenger(passenger);
         if (getPassengers().isEmpty()) { resetDrive(); }
-        frozenYaw.remove(passenger.getUUID());
+        bearingControls.remove(passenger.getUUID());
         if (passenger instanceof ServerPlayer player) {
             ChairCannon.endAim(player);
             ChairGrapple.endAim(player);
@@ -545,12 +750,15 @@ public final class ModularWheelchairEntity extends WheelchairEntity {
 
     @Override public InteractionResult mobInteract(Player player, InteractionHand hand) {
         if (player.isSpectator() || hand != InteractionHand.MAIN_HAND) return InteractionResult.PASS;
+        // 禁止右键交互（交互封印）：有该药水效果的玩家不允许操作 / 乘坐轮椅。
+        if (player.hasEffect(ModEffects.INTERACT_BANED)) return InteractionResult.CONSUME;
         var lockAction = interactLock(player, hand);
         if (lockAction != InteractionResult.PASS) return lockAction;
         if (level().isClientSide) return InteractionResult.SUCCESS;
         var eye = player.getEyePosition();
         var end = eye.add(player.getLookAngle().scale(player.entityInteractionRange()));
-        var targeted = parts.values().stream().filter(part -> part.getBoundingBox().clip(eye,end).isPresent())
+        var targeted = parts.values().stream().filter(WheelchairModuleEntity::isPickable)
+            .filter(part -> part.getBoundingBox().clip(eye,end).isPresent())
             .min(Comparator.comparingDouble(part -> eye.distanceToSqr(part.getBoundingBox().clip(eye,end).orElseThrow())));
         if (targeted.isPresent() && player instanceof ServerPlayer serverPlayer) {
             interactSlot(serverPlayer,targeted.get(),hand);
@@ -565,18 +773,30 @@ public final class ModularWheelchairEntity extends WheelchairEntity {
             }
         }
         if (player.isShiftKeyDown() && getPassengers().isEmpty() && requireLockAccess(player)) {
-            var stack = new ItemStack(isFourWheel()?ModItems.FOUR_WHEEL_CHASSIS:ModItems.MODULAR_CHAIR);
+            var stack = new ItemStack(frame().item());
             stack.set(ModDataComponentTypes.CHAIR_ASSEMBLY, assembly());
             storeVehicleLock(stack);
+            var data = stack.getOrDefault(DataComponents.CUSTOM_DATA, CustomData.EMPTY).copyTag();
+            writeBearingAngles(data);
+            stack.set(DataComponents.CUSTOM_DATA, CustomData.of(data));
             give(player, stack); discard();
         }
         return InteractionResult.CONSUME;
     }
 
+    boolean coveredByHood(String id) {
+        String owner = parent(id);
+        if (owner.isEmpty() || !id.startsWith("power_", owner.length() + 1)) return false;
+        var bay = modules.get(owner);
+        return bay != null && behavior(bay).equals("engine_bay") && !bay.enabled();
+    }
+
     void interactSlot(ServerPlayer p, WheelchairModuleEntity part, InteractionHand hand) {
+        // 禁止右键交互（交互封印）：不允许对轮椅挂点做安装 / 拆下 / 开关 / 开火等操作。
+        if (p.hasEffect(ModEffects.INTERACT_BANED)) return;
         String id = part.slot();
         var spec = slots.get(id);
-        if (parts.get(id) != part || spec == null || !canOperate(p, part)) return;
+        if (parts.get(id) != part || spec == null || coveredByHood(id) || !canOperate(p, part)) return;
         if (interactLock(p, hand) != InteractionResult.PASS) return;
         boolean boarding=!p.isShiftKeyDown() && modules.containsKey(id) && behavior(modules.get(id)).equals("seat");
         if (!boarding && !requireLockAccess(p)) return;
@@ -623,7 +843,7 @@ public final class ModularWheelchairEntity extends WheelchairEntity {
         String id = ctx.slot();
         var held = ctx.player().getItemInHand(ctx.hand());
         var part = parts.get(id);
-        if (part == null || !canOperate(ctx.player(), part) || !hasLockAccess(ctx.player()) || !ItemStack.matches(held, job.held)
+        if (part == null || coveredByHood(id) || !canOperate(ctx.player(), part) || !hasLockAccess(ctx.player()) || !ItemStack.matches(held, job.held)
             || (!ctx.player().isCreative() && !toolMatches(ctx.player(), ctx.gate(), job.installing))) result = Result.CANCEL;
         int elapsed = tickCount - job.start;
         if (result == null) result = job.condition.tick(ctx, elapsed);
@@ -663,6 +883,8 @@ public final class ModularWheelchairEntity extends WheelchairEntity {
             case "grapple" -> { ChairGrapple.begin(p,parts.get(id)); return; }
             case "shock_gun" -> { ChairShockGun.begin(p,parts.get(id)); return; }
             case "seat" -> {
+                // 交互被封印（禁止右键交互）的玩家不能上车（座位模块交互也是上车的入口之一）。
+                if (p.hasEffect(ModEffects.INTERACT_BANED)) return;
                 if (p.getVehicle()==this) {
                     // 已在车上：换到另一个空座位，保持原有上车次序不变。
                     if (passengerSeats.containsValue(id)) { tell(p,"seat_full"); return; }
@@ -676,12 +898,25 @@ public final class ModularWheelchairEntity extends WheelchairEntity {
                 return;
             }
             case "dock" -> { tell(p,"tip."+behavior(module)); return; }
+            case "vehicle_door", "engine_bay" -> {
+                if (behavior(module).equals("engine_bay") && !module.enabled()) {
+                    // 仅从上表面掀盖，打开后可点击竖起的盖板关闭。
+                    var box = parts.get(id).getBoundingBox();
+                    var eye = p.getEyePosition();
+                    var hit = box.clip(eye, eye.add(p.getLookAngle().scale(p.entityInteractionRange())));
+                    if (hit.isEmpty() || hit.get().y < box.maxY - .01) return;
+                }
+                modules.put(id, module.enabled(!module.enabled()));
+            }
             case "motor", "lamp" -> {
                 if (!module.enabled() && battery() == null) { tell(p, "no_power"); return; }
                 modules.put(id, module.enabled(!module.enabled()));
                 if (behavior(module).equals("motor")) tell(p,module.enabled() ? "motor_off" : "motor_on");
             }
-            case "wheel" -> { tell(p, "tip.speed", module.drive(ChairCatalog.INSTANCE.definitions.get(module.type()))); return; }
+            case "wheel" -> {
+                tell(p, module.connected() ? "tip.connected" : "tip.passive", module.connector().getHoverName());
+                return;
+            }
             case "track" -> { tell(p, "tip.track"); return; }
             case "battery" -> { tell(p, "charge", module.charge()); return; }
             case "cargo" -> {

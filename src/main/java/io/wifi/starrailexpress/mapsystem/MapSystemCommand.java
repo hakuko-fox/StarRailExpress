@@ -24,7 +24,6 @@ import com.mojang.brigadier.builder.ArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import io.wifi.starrailexpress.content.command.argument.MapLoadArgumentType;
-import io.wifi.starrailexpress.jiangnan.gen.JiangnanTownPackageService;
 import io.wifi.starrailexpress.mapsystem.editor.MapEditSessionManager;
 import io.wifi.starrailexpress.mapsystem.editor.MapEditorNetwork;
 import net.minecraft.ChatFormatting;
@@ -55,7 +54,7 @@ public final class MapSystemCommand {
                 .then(Commands.literal("gui").executes(ctx -> {
                     ServerPlayer player = ctx.getSource().getPlayer();
                     if (player == null) {
-                        ctx.getSource().sendFailure(Component.literal(SreI18n.tr("sre.auto.7f942f75e19a")));
+                        ctx.getSource().sendFailure(Component.translatable("sre.auto.7f942f75e19a"));
                         return 0;
                     }
                     net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking.send(
@@ -65,7 +64,7 @@ public final class MapSystemCommand {
                 .then(Commands.literal("tool").executes(ctx -> {
                     ServerPlayer player = ctx.getSource().getPlayer();
                     if (player == null) {
-                        ctx.getSource().sendFailure(Component.literal(SreI18n.tr("sre.auto.7f942f75e19a")));
+                        ctx.getSource().sendFailure(Component.translatable("sre.auto.7f942f75e19a"));
                         return 0;
                     }
                     MapEditSessionManager.handleAction(player,
@@ -102,19 +101,6 @@ public final class MapSystemCommand {
                                 .suggests(MapLoadArgumentType.SUGGESTIONS)
                                 .executes(ctx -> executeCleanupLegacy(ctx.getSource(), StringArgumentType.getString(ctx, "mapName")))))
                 .then(Commands.literal("list").executes(ctx -> executeList(ctx.getSource())))
-                .then(Commands.literal("generate")
-                        .requires(s -> s.hasPermission(3))
-                        .then(Commands.literal(JiangnanTownPackageService.MAP_ID)
-                                .executes(ctx -> JiangnanTownPackageService.executeGenerateCommand(
-                                        ctx.getSource(), JiangnanTownPackageService.DEFAULT_SEED, null))
-                                .then(Commands.argument("seed", LongArgumentType.longArg())
-                                        .executes(ctx -> JiangnanTownPackageService.executeGenerateCommand(
-                                                ctx.getSource(), LongArgumentType.getLong(ctx, "seed"), null))
-                                        .then(Commands.argument("origin", BlockPosArgument.blockPos())
-                                                .executes(ctx -> JiangnanTownPackageService.executeGenerateCommand(
-                                                        ctx.getSource(),
-                                                        LongArgumentType.getLong(ctx, "seed"),
-                                                        BlockPosArgument.getBlockPos(ctx, "origin")))))))
                 .then(Commands.literal("pack")
                         .requires(s -> s.hasPermission(3))
                         .then(Commands.argument("mapName", MapLoadArgumentType.string())
@@ -271,10 +257,10 @@ public final class MapSystemCommand {
     private static int executeList(CommandSourceStack source) {
         MapPackageRepository.listAllMapsAsync(source.getServer()).thenAccept(list -> source.getServer().execute(() -> {
             if (list.isEmpty()) {
-                source.sendSuccess(() -> Component.literal(SreI18n.tr("sre.auto.49eae0b0dab7")).withStyle(ChatFormatting.YELLOW), false);
+                source.sendSuccess(() -> Component.translatable("sre.auto.49eae0b0dab7").withStyle(ChatFormatting.YELLOW), false);
                 return;
             }
-            source.sendSuccess(() -> Component.literal(SreI18n.tr("sre.auto.4c23f72ac9d3") + list.size() + ") ===").withStyle(ChatFormatting.GOLD), false);
+            source.sendSuccess(() -> Component.translatable("sre.auto.4c23f72ac9d3").append(String.valueOf(list.size())).append(") ===").withStyle(ChatFormatting.GOLD), false);
             for (MapPackageRepository.MapSummary s : list) {
                 String tag = switch (s.source()) {
                     case WORLD_PACKAGE -> SreI18n.tr("sre.auto.e4f98a7bf77c");
@@ -297,7 +283,7 @@ public final class MapSystemCommand {
             source.sendFailure(Component.translatable("commands.sre.switchmap.error.game_running"));
             return 0;
         }
-        source.sendSuccess(() -> Component.literal(SreI18n.tr("sre.auto.3e923338e784") + mapName + " ...").withStyle(ChatFormatting.AQUA), false);
+        source.sendSuccess(() -> Component.translatable("sre.auto.3e923338e784").append(String.valueOf(mapName)).append(" ...").withStyle(ChatFormatting.AQUA), false);
         MapPackageRepository.packCurrentWorldMapAsync(level, mapName, overwrite, global)
                 .whenComplete((res, err) -> level.getServer().execute(() -> {
                     if (err != null || !res.success()) {
@@ -315,7 +301,7 @@ public final class MapSystemCommand {
             source.sendFailure(Component.translatable("commands.sre.switchmap.error.game_running"));
             return 0;
         }
-        source.sendSuccess(() -> Component.literal(SreI18n.tr("sre.auto.82aae0c17d21") + mapName + " ...").withStyle(ChatFormatting.AQUA), false);
+        source.sendSuccess(() -> Component.translatable("sre.auto.82aae0c17d21").append(String.valueOf(mapName)).append(" ...").withStyle(ChatFormatting.AQUA), false);
         MapEditSessionManager.loadMapWithOverlapGuard(level, source.getPlayer(), mapName, origin, pasteBlocks,
                 MapEditSessionManager.ConflictPolicy.PROMPT);
         return 1;
@@ -325,16 +311,16 @@ public final class MapSystemCommand {
         String dim = source.getLevel().dimension().location().toString();
         List<MapPlacementRegistry.PlacedMapRecord> placed = MapPlacementRegistry.listAll(dim);
         if (placed.isEmpty()) {
-            source.sendSuccess(() -> Component.literal(SreI18n.tr("sre.auto.81eda5c80464")).withStyle(ChatFormatting.YELLOW), false);
+            source.sendSuccess(() -> Component.translatable("sre.auto.81eda5c80464").withStyle(ChatFormatting.YELLOW), false);
             return 1;
         }
-        source.sendSuccess(() -> Component.literal(SreI18n.tr("sre.auto.62f33200e5f4") + placed.size() + ") ===").withStyle(ChatFormatting.GOLD), false);
+        source.sendSuccess(() -> Component.translatable("sre.auto.62f33200e5f4").append(String.valueOf(placed.size())).append(") ===").withStyle(ChatFormatting.GOLD), false);
         for (MapPlacementRegistry.PlacedMapRecord r : placed) {
-            String msg = String.format(Locale.ROOT, SreI18n.tr("sre.auto.4247ff9054dc"),
+            source.sendSuccess(() -> Component.translatable("sre.auto.4247ff9054dc",
                     r.mapId, r.originX, r.originY, r.originZ,
                     r.minX, r.minY, r.minZ, r.maxX, r.maxY, r.maxZ,
-                    r.dirty ? SreI18n.tr("sre.auto.77ea174179e1") : "");
-            source.sendSuccess(() -> Component.literal(msg).withStyle(r.dirty ? ChatFormatting.YELLOW : ChatFormatting.AQUA), false);
+                    r.dirty ? Component.translatable("sre.auto.77ea174179e1") : Component.empty())
+                    .withStyle(r.dirty ? ChatFormatting.YELLOW : ChatFormatting.AQUA), false);
         }
         return placed.size();
     }
@@ -406,13 +392,13 @@ public final class MapSystemCommand {
 
     private static int executeMigrate(CommandSourceStack source, String mapName) {
         ServerLevel level = source.getLevel();
-        source.sendSuccess(() -> Component.literal(SreI18n.tr("sre.auto.c23db150bf36") + mapName + SreI18n.tr("sre.auto.608754714d46")).withStyle(ChatFormatting.AQUA), false);
+        source.sendSuccess(() -> Component.translatable("sre.auto.c23db150bf36").append(String.valueOf(mapName)).append(Component.translatable("sre.auto.608754714d46")).withStyle(ChatFormatting.AQUA), false);
         MapPackageRepository.migrateLegacyMapAsync(level, mapName, true)
                 .whenComplete((res, err) -> level.getServer().execute(() -> {
                     if (err != null || !res.success()) {
                         source.sendFailure(Component.literal(err != null ? err.getMessage() : res.message()));
                     } else {
-                        source.sendSuccess(() -> Component.literal(SreI18n.tr("sre.auto.821a3268d090") + res.message()).withStyle(ChatFormatting.GREEN), true);
+                        source.sendSuccess(() -> Component.translatable("sre.auto.821a3268d090").append(String.valueOf(res.message())).withStyle(ChatFormatting.GREEN), true);
                     }
                 }));
         return 1;
@@ -428,10 +414,10 @@ public final class MapSystemCommand {
                 }
             }
             if (legacyIds.isEmpty()) {
-                source.sendSuccess(() -> Component.literal(SreI18n.tr("sre.auto.d7b107825b37")).withStyle(ChatFormatting.YELLOW), false);
+                source.sendSuccess(() -> Component.translatable("sre.auto.d7b107825b37").withStyle(ChatFormatting.YELLOW), false);
                 return;
             }
-            source.sendSuccess(() -> Component.literal(SreI18n.tr("sre.auto.bc4804e4e398") + legacyIds.size() + SreI18n.tr("sre.auto.9e4097fc8480")).withStyle(ChatFormatting.AQUA), true);
+            source.sendSuccess(() -> Component.translatable("sre.auto.bc4804e4e398").append(String.valueOf(legacyIds.size())).append(Component.translatable("sre.auto.9e4097fc8480")).withStyle(ChatFormatting.AQUA), true);
             CompletableFuture<Void> chain = CompletableFuture.completedFuture(null);
             for (String id : legacyIds) {
                 chain = chain.thenCompose(ignored -> MapPackageRepository.migrateLegacyMapAsync(level, id, true)
@@ -440,7 +426,7 @@ public final class MapSystemCommand {
                                         .withStyle(res.success() ? ChatFormatting.GREEN : ChatFormatting.RED), false))));
             }
             chain.thenRun(() -> level.getServer().execute(() ->
-                    source.sendSuccess(() -> Component.literal(SreI18n.tr("sre.auto.29a66a315913")).withStyle(ChatFormatting.GOLD), true)));
+                    source.sendSuccess(() -> Component.translatable("sre.auto.29a66a315913").withStyle(ChatFormatting.GOLD), true)));
         }));
         return 1;
     }
@@ -454,7 +440,7 @@ public final class MapSystemCommand {
     private static int dispatchSimpleEdit(CommandSourceStack source, MapEditorNetwork.ActionType action) {
         ServerPlayer player = source.getPlayer();
         if (player == null) {
-            source.sendFailure(Component.literal(SreI18n.tr("sre.auto.e8fd0275f321")));
+            source.sendFailure(Component.translatable("sre.auto.e8fd0275f321"));
             return 0;
         }
         MapEditSessionManager.handleAction(player, MapEditorNetwork.MapEditorActionC2SPayload.simple(action));
@@ -465,7 +451,7 @@ public final class MapSystemCommand {
                                            String paramA, String paramB, BlockPos pos) {
         ServerPlayer player = source.getPlayer();
         if (player == null) {
-            source.sendFailure(Component.literal(SreI18n.tr("sre.auto.e8fd0275f321")));
+            source.sendFailure(Component.translatable("sre.auto.e8fd0275f321"));
             return 0;
         }
         MapEditSessionManager.handleAction(player, new MapEditorNetwork.MapEditorActionC2SPayload(

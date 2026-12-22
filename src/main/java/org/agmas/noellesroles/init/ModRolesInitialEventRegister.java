@@ -144,6 +144,7 @@ import java.util.Set;
 public class ModRolesInitialEventRegister {
 
     public static void register() {
+        org.agmas.noellesroles.game.dragon.DragonBond.register();
 
         org.agmas.noellesroles.role.vtuber.VtuberRoleSupport.registerWeaponRules();
         org.agmas.noellesroles.role.vtuber.YozoraRole.registerEvents();
@@ -169,7 +170,13 @@ public class ModRolesInitialEventRegister {
         OraPunchManager.registerEvents();
         // 初始化操纵师操控限制（被拖入水/岩浆/虚空/摔落致死时否决并弹回）
         InControlCCA.registerEvents();
+        // Spark 联动职业：连环杀手（目标更换 / 击杀奖励）与规划大师（预知任务写入 / 推荐奖励）
+        org.agmas.noellesroles.role_data.killer.SerialKillerRoleData.registerEvents();
+        org.agmas.noellesroles.role_data.innocence.PlannerRoleData.registerEvents();
+        // 灵界行者：灵魂离体期间免疫环境杀（禁泳水域 / 岩浆 / 掉出列车等）
+        org.agmas.noellesroles.role_data.innocence.SpiritWalkerRoleData.registerEvents();
         ModdedRoleAssigned.EVENT.register((player, role) -> {
+            TaskWeaponRewards.onAssigned(player, role);
             SREAbilityPlayerComponent abilityPlayerComponent = (SREAbilityPlayerComponent) SREAbilityPlayerComponent.KEY
                     .get(player);
             // 通用：设置职业的初始金币数（未配置则不改变，默认 -1）；自定义职业已在 CustomNormalRole.onInit 中应用，避免覆盖开局指令对余额的调整
@@ -499,6 +506,23 @@ public class ModRolesInitialEventRegister {
 
         // 反重力方块：接触翻转重力方向（服务端权威 + 客户端同步）
         org.agmas.noellesroles.content.effects.GravityFlipManager.register();
+
+        // 民警：两个并列可切换技能（Y 键切换），HUD 用默认统一技能栏
+        // 技能一「逮捕」（冷却 75 秒）：把准心指向的被铐玩家送进 10 格内警车后座并施加「无法下车」
+        // 技能二「释放」（无冷却）：对着后座里被铐住的玩家或对着警车使用，放人并摘下手铐
+        RoleSkill.register(ModRoles.CIVIL_POLICE,
+                RoleSkill.skill(SRE.id("civil_police_arrest"),
+                        "skill.noellesroles.civil_police.arrest",
+                        org.agmas.noellesroles.role.vigilante.CivilPoliceRole::arrest)
+                        .cooldownSeconds(
+                                org.agmas.noellesroles.role.vigilante.CivilPoliceRole.ARREST_COOLDOWN_SECONDS)
+                        .showOnHud(true).announceToSelf(false).build(),
+                RoleSkill.skill(SRE.id("civil_police_release"),
+                        "skill.noellesroles.civil_police.release",
+                        org.agmas.noellesroles.role.vigilante.CivilPoliceRole::release)
+                        .targetType(entity -> entity instanceof net.minecraft.world.entity.player.Player
+                                || entity instanceof org.agmas.noellesroles.vehicle.VehicleEntity)
+                        .showOnHud(true).announceToSelf(false).build());
 
         RoleSkill.register(ModRoles.NET_COP,
                 RoleSkill.skill(SRE.id("net_cop_swap_hands"),
@@ -1006,6 +1030,28 @@ public class ModRolesInitialEventRegister {
                         .charges(1)
                         .announceToSelf(false).showOnHud(false).build());
 
+        // 灵界行者：灵魂离体 / 返回本体（持续 15 秒，冷却 40 秒）。
+        // 灵界行者：灵魂离体 / 返回本体（持续 15 秒，冷却 40 秒）。
+        // 冷却只在「真正回到本体」时由 SpiritWalkerRoleData 写入统一技能组件，所以这里
+        // 既不设 toggleable（冷却中会被管线直接拦下，不能逃过冷却再次离体），
+        // 也不依赖管线自动扣冷却（handler 恒返回 false）。
+        RoleSkill.register(ModRoles.SPIRIT_WALKER,
+                RoleSkill.skill(org.agmas.noellesroles.game.roles.innocence.spirit_walker.SpiritWalkerRole.SKILL_ID,
+                        "skill.noellesroles.spirit_walker.soul_out",
+                        org.agmas.noellesroles.game.roles.innocence.spirit_walker.SpiritWalkerRole::toggleSoul)
+                        .showOnHud(true)
+                        .announceToSelf(false).build());
+
+        // 规划大师：推荐任务（花费 25 金币，冷却 35 秒）。
+        RoleSkill.register(ModRoles.PLANNER,
+                RoleSkill.skill(SRE.id("planner_recommend"),
+                        "skill.noellesroles.planner.recommend",
+                        org.agmas.noellesroles.game.roles.innocence.planner.PlannerRole::recommendTask)
+                        .cooldownSeconds(org.agmas.noellesroles.role_data.innocence.PlannerRoleData.RECOMMEND_COOLDOWN_SECONDS)
+                        .showOnHud(true)
+                        .recordReplay()
+                        .announceToSelf(false).build());
+
         // 导演：构想（100秒冷却）、预演（无冷却，潜行删除最后胶片）、开幕（一局一次）；由 DirectorHud 自绘。
         RoleSkill.register(ModRoles.DIRECTOR,
                 RoleSkill.skill(SRE.id("director_conceive"),
@@ -1153,8 +1199,9 @@ public class ModRolesInitialEventRegister {
                 "skill.noellesroles.echo_listener.sonic_wave",
                 context -> {
                     EchoListenerRoleData data = RoleData.getNullable(EchoListenerRoleData.class, context.player());
-                    return data != null && data.useSonicWave();
-                }).showOnHud(true).recordReplay().cooldownSeconds(30).build());
+                    // 准星直接选中的目标走客户端 target，远程/被遮挡兜底在组件内的视线射线判定
+                    return data != null && data.useSonicWave(context.getTargetAsPlayer());
+                }).showOnHud(true).recordReplay().withTarget().cooldownSeconds(30).build());
 
         // 小透明技能注册：隐身，冷却20秒，消耗150金币
         RoleSkill.register(ModRoles.GHOST, RoleSkill.skill(
@@ -1450,17 +1497,28 @@ public class ModRolesInitialEventRegister {
                         "skill.noellesroles.trapper.ability",
                         context -> {
                             TrapperRoleData trapper = RoleData.getNullable(TrapperRoleData.class, context.player());
-                            return trapper != null && trapper.tryPlaceTrap();
+                            if (trapper == null) {
+                                return false;
+                            }
+                            // 蹲下并对准自己的陷阱时按技能键拆除它，否则正常布设陷阱
+                            if (trapper.tryRemoveAimedTrap()) {
+                                return true;
+                            }
+                            return trapper.tryPlaceTrap();
                         }).build(),
                 RoleSkill.skill(SRE.id("trapper_toggle_mode"),
                         "skill.noellesroles.trapper.toggle_mode",
                         context -> {
                             TrapperRoleData trapper = RoleData.getNullable(TrapperRoleData.class, context.player());
-                            if (trapper != null) {
-                                trapper.switchTrapType();
+                            if (trapper == null) {
+                                return false;
+                            }
+                            // 蹲下并对准自己的陷阱时（潜行技能键路由到这里）改为拆除该陷阱，而不是切换类型
+                            if (trapper.tryRemoveAimedTrap()) {
                                 return true;
                             }
-                            return false;
+                            trapper.switchTrapType();
+                            return true;
                         }).shifted(true).modeSwitch(true).announceToSelf(false).showOnHud(false).build());
 
         // ==================== 模仿者技能注册：普通按 G 使用技能，按技能切换键(Y) 切换槽位 ====================

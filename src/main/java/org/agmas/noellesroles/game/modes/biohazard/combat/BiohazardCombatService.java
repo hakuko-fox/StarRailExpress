@@ -45,8 +45,10 @@ import org.agmas.noellesroles.game.modes.biohazard.session.BiohazardSession;
 import org.agmas.noellesroles.game.modes.biohazard.session.BiohazardSessions;
 import org.agmas.noellesroles.game.roles.killer.dream.DreamHealthComponent;
 import org.agmas.noellesroles.init.ModEffects;
+import org.agmas.noellesroles.vehicle.VehicleEntity;
 import org.agmas.noellesroles.init.ModEntities;
 import org.agmas.noellesroles.init.ModItems;
+import org.agmas.noellesroles.vehicle.VehicleGunfire;
 import org.joml.Vector3f;
 
 import java.util.*;
@@ -154,10 +156,15 @@ public final class BiohazardCombatService {
         if (sniperFocus) spread *= 0.55F;
 
         List<BiohazardPayloads.TraceSegment> segments = new ArrayList<>(spec.pellets);
+        List<VehicleGunfire.Hit> vehicleHits = new ArrayList<>();
         for (int p = 0; p < spec.pellets; p++) {
             Vec3 dir = applySpread(forward, spread, shooter.getRandom());
             segments.add(tracePellet(level, session, shooter, spec, eye, dir,
-                    silverShot, cryoShot, railShot, sniperFocus, ballisticSyn, moralePct));
+                    silverShot, cryoShot, railShot, sniperFocus, ballisticSyn, moralePct, vehicleHits));
+        }
+        // 每颗弹丸沿自身散布方向求交，整枪判完再逐点结算，不让同一发霰弹打穿刚被摧毁的车。
+        for (var hit : vehicleHits) {
+            hit.damage(shooter, spec.bodyDamage * VehicleGunfire.HANDGUN / BiohazardGunSpec.PISTOL.bodyDamage);
         }
 
         BiohazardPayloads.BioGunShotFxS2CPayload fxPkt = new BiohazardPayloads.BioGunShotFxS2CPayload(
@@ -245,13 +252,21 @@ public final class BiohazardCombatService {
             boolean railShot,
             boolean sniperFocus,
             boolean ballisticSyn,
-            int moralePct) {
+            int moralePct,
+            List<VehicleGunfire.Hit> vehicleHits) {
         Vec3 maxEnd = eye.add(dir.scale(spec.range));
         BlockHitResult blockHit = level.clip(new ClipContext(
                 eye, maxEnd, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, shooter));
         Vec3 wallEnd = blockHit.getType() != HitResult.Type.MISS ? blockHit.getLocation() : maxEnd;
+        var car = VehicleGunfire.clip(shooter, eye, wallEnd);
+        if (car != null) wallEnd = car.point();
         double maxDist = eye.distanceTo(wallEnd);
         if (session == null) {
+            // 空军制式枪械在普通模式下要打玩家：生化模式的玩家命中结算全部依赖会话，
+            // 无会话时走这条与之同规则的结算。
+            if (spec == BiohazardGunSpec.AIRFORCE_SMG || spec == BiohazardGunSpec.AIRFORCE_AMR) {
+                return traceAirForcePlayers(level, shooter, spec, eye, wallEnd, dir, blockHit, car, vehicleHits);
+            }
             AABB sweepSandbox = new AABB(eye, wallEnd).inflate(0.5D);
             LivingEntity bestMob = null;
             double bestDist = maxDist;
@@ -274,6 +289,7 @@ public final class BiohazardCombatService {
                 return new BiohazardPayloads.TraceSegment((float) bestHit.x, (float) bestHit.y, (float) bestHit.z,
                         hs ? BiohazardPayloads.BioGunShotFxS2CPayload.HIT_HEADSHOT : BiohazardPayloads.BioGunShotFxS2CPayload.HIT_FLESH);
             }
+            if (car != null) return vehicleImpact(vehicleHits, car);
             byte kind = spec.hasChainArc() ? BiohazardPayloads.BioGunShotFxS2CPayload.HIT_PLASMA
                     : (blockHit.getType() != HitResult.Type.MISS
                     ? BiohazardPayloads.BioGunShotFxS2CPayload.HIT_WALL
@@ -286,11 +302,17 @@ public final class BiohazardCombatService {
         AABB sweepBox = new AABB(eye, wallEnd).inflate(0.5D);
         for (ServerPlayer target : level.players()) {
             if (target == shooter || !GameUtils.isPlayerAliveAndSurvival(target)) continue;
-            BiohazardSession.PlayerState tst = session.state(target.getUUID());
-            if (tst == null || !tst.faction.isInfected() || tst.cocoonUntilTick > 0L) continue;
             AABB box = target.getBoundingBox().inflate(0.14D);
             if (!sweepBox.intersects(box)) continue;
             Optional<Vec3> hitOpt = box.clip(eye, wallEnd);
+            BiohazardSession.PlayerState tst = session.state(target.getUUID());
+            if (tst == null || !tst.faction.isInfected() || tst.cocoonUntilTick > 0L) continue;
+            if (hitOpt.isPresent() && eye.distanceTo(hitOpt.get()) <= maxDist
+                    && target.getRootVehicle() instanceof VehicleEntity carOccupied
+                    && carOccupied != shooter.getRootVehicle() && (car == null || car.target() != carOccupied)) {
+                vehicleHits.add(new VehicleGunfire.Hit(carOccupied, hitOpt.get()));
+                continue;
+            }
             if (hitOpt.isPresent()) {
                 double d = eye.distanceTo(hitOpt.get());
                 if (d <= maxDist) {
@@ -301,6 +323,7 @@ public final class BiohazardCombatService {
         candidates.sort(Comparator.comparingDouble(HitCandidate::dist));
 
         if (candidates.isEmpty()) {
+            if (car != null) return vehicleImpact(vehicleHits, car);
             byte kind;
             if (railShot) kind = BiohazardPayloads.BioGunShotFxS2CPayload.HIT_RAIL;
             else if (spec.hasChainArc()) kind = BiohazardPayloads.BioGunShotFxS2CPayload.HIT_PLASMA;
@@ -407,14 +430,104 @@ public final class BiohazardCombatService {
                         arcTarget.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, arcSlow,
                                 hitNow < ast.breakthroughUntil ? 0 : 1, false, true, true));
                         session.applyVirtualDamage(arcTarget, shooter,
-                                BiohazardRules.scaleDamageByMorale(8, moralePct),
+                                BiohazardRules.scaleDamageByMorale(BiohazardGunSpec.boostedDamage(8), moralePct),
                                 GameConstants.DeathReasons.GUN_SHOT, false, false);
                     }
                 }
             }
         }
 
+        if (car != null && maxHits < pen) return vehicleImpact(vehicleHits, car);
         return new BiohazardPayloads.TraceSegment((float) finalPos.x, (float) finalPos.y, (float) finalPos.z, lastKind);
+    }
+
+    /**
+     * 空军制式枪械在普通模式（没有生化会话）下对玩家的命中结算。
+     *
+     * <p>
+     * 与生化模式里的玩家命中规则保持一致：按距离排序后取前 {@code maxPenetration} 个目标，
+     * 命中点高于身高 72% 记为爆头；伤害、后坐力与压制缓慢都走同一套规则，
+     * 只是没有卡牌与共鸣加成。死因统一为子弹（{@code gun_shot}），因此同样受小脑误杀惩罚。
+     * 反器材重狙爆头额外无视护盾并直接致死。
+     */
+    private static BiohazardPayloads.TraceSegment traceAirForcePlayers(ServerLevel level, ServerPlayer shooter,
+            BiohazardGunSpec spec, Vec3 eye, Vec3 wallEnd, Vec3 dir, BlockHitResult blockHit,
+            VehicleGunfire.Hit car, List<VehicleGunfire.Hit> vehicleHits) {
+        record HitCandidate(ServerPlayer player, double dist, Vec3 pos) {}
+        List<HitCandidate> candidates = new ArrayList<>();
+        AABB sweepBox = new AABB(eye, wallEnd).inflate(0.5D);
+        for (ServerPlayer target : level.players()) {
+            if (target == shooter || !GameUtils.isPlayerAliveAndSurvival(target)) continue;
+            AABB box = target.getBoundingBox().inflate(0.14D);
+            if (!sweepBox.intersects(box)) continue;
+            Optional<Vec3> hitOpt = box.clip(eye, wallEnd);
+            if (hitOpt.isPresent() && eye.distanceTo(hitOpt.get()) <= eye.distanceTo(wallEnd)
+                    && target.getRootVehicle() instanceof VehicleEntity carOccupied
+                    && carOccupied != shooter.getRootVehicle() && (car == null || car.target() != carOccupied)) {
+                vehicleHits.add(new VehicleGunfire.Hit(carOccupied, hitOpt.get()));
+                continue;
+            }
+            if (hitOpt.isPresent() && eye.distanceTo(hitOpt.get()) <= eye.distanceTo(wallEnd)) {
+                candidates.add(new HitCandidate(target, eye.distanceTo(hitOpt.get()), hitOpt.get()));
+            }
+        }
+        candidates.sort(Comparator.comparingDouble(HitCandidate::dist));
+        if (candidates.isEmpty()) {
+            if (car != null) return vehicleImpact(vehicleHits, car);
+            byte kind = blockHit.getType() != HitResult.Type.MISS
+                    ? BiohazardPayloads.BioGunShotFxS2CPayload.HIT_WALL
+                    : BiohazardPayloads.BioGunShotFxS2CPayload.HIT_AIR;
+            return new BiohazardPayloads.TraceSegment((float) wallEnd.x, (float) wallEnd.y, (float) wallEnd.z, kind);
+        }
+
+        int pen = spec.maxPenetration;
+        int maxHits = Math.min(pen, candidates.size());
+        byte lastKind = BiohazardPayloads.BioGunShotFxS2CPayload.HIT_FLESH;
+        Vec3 finalPos = wallEnd;
+        for (int i = 0; i < maxHits; i++) {
+            HitCandidate c = candidates.get(i);
+            ServerPlayer target = c.player();
+            finalPos = c.pos();
+            boolean headshot = c.pos().y >= target.getY() + target.getBbHeight() * 0.72D;
+            int dmg = headshot ? spec.headDamage : spec.bodyDamage;
+            lastKind = headshot
+                    ? BiohazardPayloads.BioGunShotFxS2CPayload.HIT_HEADSHOT
+                    : BiohazardPayloads.BioGunShotFxS2CPayload.HIT_FLESH;
+
+            SpecialWeaponHitFeedback.hit(shooter, target);
+            SpecialWeaponHitFeedback.knockback(target, spec.knockback, -dir.x, -dir.z);
+
+            MobEffectInstance speed = target.getEffect(MobEffects.MOVEMENT_SPEED);
+            MobEffectInstance slow = target.getEffect(MobEffects.MOVEMENT_SLOWDOWN);
+            BiohazardRules.SlownessResult sr = BiohazardRules.computeNextSlowness(
+                    speed != null, slow != null ? slow.getAmplifier() : -1, false);
+            if (sr.removeSpeed()) {
+                target.removeEffect(MobEffects.MOVEMENT_SPEED);
+            }
+            target.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN,
+                    BiohazardRules.pressureTicks(
+                            spec.profile == BiohazardGunSpec.SMG ? 9 : sr.durationTicks(), false),
+                    sr.amplifier(), false, true, true));
+
+            boolean pierce = headshot && spec == BiohazardGunSpec.AIRFORCE_AMR;
+            DreamHealthComponent health = DreamHealthComponent.KEY.get(target);
+            health.hurt(shooter, dmg, GameConstants.DeathReasons.GUN_SHOT, pierce);
+            // 爆头必杀：即使对方有额外虚拟血量上限，也直接判死（护盾已由 hurt 的无视护盾分支清空）。
+            if (pierce && GameUtils.isPlayerAliveAndSurvival(target)) {
+                health.setHealth(0);
+                health.sync();
+                GameUtils.forceKillPlayer(target, true, shooter, GameConstants.DeathReasons.GUN_SHOT);
+            }
+        }
+        if (car != null && maxHits < pen) return vehicleImpact(vehicleHits, car);
+        return new BiohazardPayloads.TraceSegment((float) finalPos.x, (float) finalPos.y, (float) finalPos.z, lastKind);
+    }
+
+    private static BiohazardPayloads.TraceSegment vehicleImpact(List<VehicleGunfire.Hit> hits, VehicleGunfire.Hit car) {
+        hits.add(car);
+        Vec3 point = car.point();
+        return new BiohazardPayloads.TraceSegment((float) point.x, (float) point.y, (float) point.z,
+                BiohazardPayloads.BioGunShotFxS2CPayload.HIT_WALL);
     }
 
     public static void swingClaw(ServerPlayer attacker) {
@@ -432,24 +545,28 @@ public final class BiohazardCombatService {
         if (!held.is(BiohazardItems.BIO_KNIFE) && !held.is(ModItems.DESPERADO_KNIFE)) return;
         long now = level.getGameTime();
         BioStrain strain = state.strain;
-        if (strain == null || now < state.nextClawTick) return;
+        ClawTiming timing = state.clawTiming;
+        if (strain == null || !timing.beginCheck(now)) return;
 
-        // 两种刀共用玩家的出手节拍。到期后多留半秒续击，挥空也消耗本次机会。
+        // 连续输入逐刻检测，动作与音效按挥爪节拍播放，伤害单独按目标限频。
         if (now > state.nextClawTick + 10L) state.clawHits = 0;
-        state.nextClawTick = now + strain.clawTicks;
         boolean hidden = attacker.hasEffect(MobEffects.INVISIBILITY);
         if (strain == BioStrain.SHADE && hidden) attacker.removeEffect(MobEffects.INVISIBILITY);
-        attacker.swing(InteractionHand.MAIN_HAND, false);
         Vec3 eye = attacker.getEyePosition();
         Vec3 look = attacker.getViewVector(1.0F);
-        ParticleFx.sendCustom(level, BiohazardIntroService.FX_CLAW_ARC, eye.add(0, -0.25D, 0), 5,
-                attacker.getYRot(), attacker.getXRot(), state.clawHits == 2 ? 1F : 0F);
-        level.playSound(null, attacker.blockPosition(), SoundEvents.PLAYER_ATTACK_SWEEP, SoundSource.PLAYERS, 0.8F, 0.9F);
+        boolean swing = timing.startSwing(now);
+        if (swing) {
+            attacker.swing(InteractionHand.MAIN_HAND, false);
+            ParticleFx.sendCustom(level, BiohazardIntroService.FX_CLAW_ARC, eye.add(0, -0.25D, 0), ClawTiming.SWING_TICKS,
+                    attacker.getYRot(), attacker.getXRot(), state.clawHits == 2 ? 1F : 0F);
+            level.playSound(null, attacker.blockPosition(), SoundEvents.PLAYER_ATTACK_SWEEP, SoundSource.PLAYERS, 0.45F, 0.9F);
+        }
         // 先选准星直击，其余按距离排序；即使准星落在空气也能扫到面前的人。
         record ClawHit(ServerPlayer player, Vec3 point, boolean direct) {}
         List<ClawHit> hits = new ArrayList<>(3);
         Vec3 reach = eye.add(look.scale(3.25D));
         for (ServerPlayer candidate : level.players()) {
+            if (!timing.canHit(candidate.getUUID(), now)) continue;
             var victim = session.state(candidate.getUUID());
             if (victim == null || !victim.faction.isHumanAligned() || victim.cocoonUntilTick > 0 || victim.permanentlyDead
                     || !GameUtils.isPlayerAliveAndSurvival(candidate)) continue;
@@ -463,7 +580,8 @@ public final class BiohazardCombatService {
             hits.add(new ClawHit(candidate, point, direct != null));
         }
         if (hits.isEmpty()) {
-            state.clawHits = 0;
+            // 等待上一次命中的间隔时，连续播放的空挥不打断连击。
+            if (swing && now >= state.nextClawTick) state.clawHits = 0;
             return;
         }
         hits.sort(Comparator.comparing(ClawHit::direct).reversed().thenComparingDouble(hit -> hit.point().distanceToSqr(eye)));
@@ -513,7 +631,9 @@ public final class BiohazardCombatService {
         if (state.ownedCards.contains(BiohazardCardId.Z_SCENT)) {
             attacker.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 20, 1, false, false, true));
         }
+        state.nextClawTick = now + strain.clawTicks;
         dmg += session.primaryClawEffects(attacker, target, state.clawHits == 0, hits.size() > 1);
+        timing.recordHit(target.getUUID(), state.nextClawTick);
         SpecialWeaponHitFeedback.melee(attacker, target, attacker.isSprinting());
         session.applyVirtualDamage(target, attacker, dmg + Math.round(cardDamage * 0.65F), GameConstants.DeathReasons.KNIFE, true, false);
         for (int i = 1; i < Math.min(3, hits.size()); i++) {
@@ -521,6 +641,7 @@ public final class BiohazardCombatService {
             var faction = session.factionOf(secondary.getUUID());
             if (!faction.isHumanAligned() || !GameUtils.isPlayerAliveAndSurvival(secondary)) continue;
             int splash = BiohazardRules.clawSplashDamage(strain.damage(faction == BioFaction.GHOST_HUNTER));
+            timing.recordHit(secondary.getUUID(), state.nextClawTick);
             SpecialWeaponHitFeedback.melee(attacker, secondary, false);
             session.applyVirtualDamage(secondary, attacker, splash, GameConstants.DeathReasons.KNIFE, true, false);
         }
@@ -785,19 +906,23 @@ public final class BiohazardCombatService {
             }
         }
 
+        // 先按命中时的碰撞判定全部目标，避免本次破开的门让同一发酸液穿透到后方。
         BlockPos center = BlockPos.containing(hit);
+        List<SmallDoorBlockEntity> affectedDoors = new ArrayList<>();
         for (BlockPos p : BlockPos.betweenClosed(center.offset(-2, -1, -2), center.offset(2, 2, 2))) {
             if (level.getBlockEntity(p) instanceof SmallDoorBlockEntity door && !door.isBlasted()
                     && (origin == null || Vec3.atCenterOf(p).distanceToSqr(hit) <= radius * radius)
                     && (origin == null || acidVisible(level, caster, origin, Vec3.atCenterOf(p), p))) {
-                if (ReinforcementItem.consumeReinforcement(door)) {
-                    level.playSound(null, p, SoundEvents.SHIELD_BREAK, SoundSource.BLOCKS, 0.9F, 1.0F);
-                } else {
-                    door.setOpen(true);
-                    door.blast();
-                    door.setChanged();
-                    session.doors().markFatigue(p, level.getGameTime(), session.doorFatigueTicks());
-                }
+                affectedDoors.add(door);
+            }
+        }
+        for (SmallDoorBlockEntity door : affectedDoors) {
+            BlockPos p = door.getBlockPos();
+            if (ReinforcementItem.consumeReinforcement(door)) {
+                level.playSound(null, p, SoundEvents.SHIELD_BREAK, SoundSource.BLOCKS, 0.9F, 1.0F);
+            } else {
+                door.blast();
+                session.doors().markFatigue(p, level.getGameTime(), session.doorFatigueTicks());
             }
         }
     }

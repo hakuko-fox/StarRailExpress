@@ -14,6 +14,7 @@ import io.wifi.starrailexpress.event.OnGameTrueStarted;
 import io.wifi.starrailexpress.event.OnPlayerDeath;
 import io.wifi.starrailexpress.game.GameConstants;
 import io.wifi.starrailexpress.game.GameUtils;
+import net.exmo.sre.meeting.MeetingApi;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
@@ -28,6 +29,7 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
 import org.agmas.harpymodloader.events.GameInitializeEvent;
 import org.agmas.noellesroles.game.moment.MomentManager;
+import org.agmas.noellesroles.game.roles.neutral.pelican.PelicanManager;
 import org.agmas.noellesroles.packet.BroadcastMessageS2CPacket;
 import org.agmas.noellesroles.packet.ReturnVigilantePlayerListS2CPacket;
 import org.agmas.noellesroles.packet.ReturnVigilantePossessC2SPacket;
@@ -106,9 +108,15 @@ public class ReturnVigilanteRole extends NormalRole {
         });
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> REJOIN_DEATHS.clear());
 
-        // 超时 / 退出重进造成的真正死亡不可被任何复活入口救回。
-        GameUtilityEvents.ALLOW_REVIVE.register((player, destination) ->
-                !ReturnVigilantePlayerComponent.isTrulyDead(player));
+        // 超时 / 退出重进造成的真正死亡不可被任何复活入口救回；会议期间也不允许返魂义警复活。
+        // 会议期间复活会绕过会议流程（复生者不在参会名单里，会议结束后不会被送回），
+        // 而且 GameDeath 会用除颤器给会议期间的复活者塞一枚「待复活」标记，
+        // 让其之后再死时免费复活一次且不消耗反生次数、不进冷却，等于白得一次复活。
+        GameUtilityEvents.ALLOW_REVIVE.register((player, destination) -> {
+            if (ReturnVigilantePlayerComponent.isTrulyDead(player)) return false;
+            if (!MeetingApi.isMeetingActive()) return true;
+            return !isReturnVigilante(player);
+        });
 
         // 义警死亡后变回返魂义警。
         OnPlayerDeath.EVENT.register((player, reason) -> {
@@ -118,6 +126,9 @@ public class ReturnVigilanteRole extends NormalRole {
             SREGameWorldComponent game = SREGameWorldComponent.KEY.get(sp.level());
             SRERole role = game.getRole(sp);
             if (role == null || !role.identifier().equals(TMMRoles.VIGILANTE.identifier())) return;
+            // 被鹈鹕吞入肚内只是被强制切成旁观、并未真正死亡：必须保持义警身份与肚内状态，
+            // 不转回返魂义警，也不进入反生 / 附魂等后续逻辑；吐出或消化致死后再走正常流程。
+            if (PelicanManager.isStashed(sp)) return;
             // 亡命徒时刻期间，死亡会在时刻结束时被整局回溯撤销，玩家会带着义警身份复活。
             // 此时若立刻转回返魂义警，回溯后的职业（返魂义警）与快照里的职业（义警）不一致，
             // RoleData 复原会抛错，死于时刻期间的玩家复活后会卡在「活着却无法再复生的返魂义警」。
@@ -159,6 +170,12 @@ public class ReturnVigilanteRole extends NormalRole {
         }));
     }
 
+    /** 该玩家当前是否还是返魂义警本人（尚未复生为义警）。 */
+    private static boolean isReturnVigilante(ServerPlayer player) {
+        if (player == null || player.level().isClientSide()) return false;
+        return SREGameWorldComponent.KEY.get(player.level()).isRole(player, ModRoles.RETURN_VIGILANTE);
+    }
+
     /**
      * 注册复活时的附身守卫。
      *
@@ -182,10 +199,14 @@ public class ReturnVigilanteRole extends NormalRole {
      * <p>正常死亡时由 {@code OnPlayerDeath} 直接调用。亡命徒时刻期间不会立刻转职
      * （回溯会把义警身份还回来），若时刻结束、回溯也已收尾而玩家仍在旁观，
      * 由 {@link ReturnVigilantePlayerComponent#serverTick} 调用这里补做转职，
-     * 避免永久卡在死亡的义警状态。</p>
+     * 避免永久卡在死亡的义警状态。被鹈鹕吞入肚内期间玩家只是被强制旁观、并未死亡，
+     * 此方法会直接跳过，保持义警身份与肚内状态，不改写职业也不进入复生 / 附魂逻辑。</p>
      */
     public static void completeSuspendedDeath(ServerPlayer sp) {
         if (sp == null || sp.level().isClientSide()) return;
+        // 被鹈鹕吞入肚内只是被强制切成旁观、并未死亡：直接跳过，不做转职与后续处理；
+        // 吐出或消化致死时肚内标记已被摘除，本守卫不再生效，按正常死亡流程继续。
+        if (PelicanManager.isStashed(sp)) return;
         SREGameWorldComponent game = SREGameWorldComponent.KEY.get(sp.level());
         if (!game.isRunning()) return;
         SRERole role = game.getRole(sp);
@@ -199,6 +220,34 @@ public class ReturnVigilanteRole extends NormalRole {
         sp.setCamera(sp);
         component.onRebornDeath(sp);
         RoleUtils.sendWelcomeAnnouncement(sp, ModRoles.RETURN_VIGILANTE);
+    }
+
+    /**
+     * 完成「普通复活」：返魂义警在待复生期间被心脏起搏器 / 除颤器倒计时、蕾米莉亚血仆等
+     * 任何普通复活入口救回后，重新变回义警继续游戏。
+     *
+     * <p>普通复活不消耗反生次数，也不改写冷却：这里只把身份还原成义警并进入复生状态，
+     * 与反生的转职共用 {@code rebornTransition} 保护，避免跨职业数据被当成新一局重置；
+     * 同时把旁观阶段施加的 debuff 药水（语音隔离 / 聊天与语音禁用）以及聊天、死亡惩罚限制全部摘掉。
+     * 由 {@link ReturnVigilantePlayerComponent#serverTick} 在发现玩家已不再是旁观者时统一调用，
+     * 因此所有复活入口都会走到同一处收尾。</p>
+     */
+    public static void completeNormalRevive(ServerPlayer sp) {
+        if (sp == null || sp.level().isClientSide()) return;
+        SREGameWorldComponent game = SREGameWorldComponent.KEY.get(sp.level());
+        if (!game.isRunning() || !game.isRole(sp, ModRoles.RETURN_VIGILANTE)) return;
+        // 已经不是旁观者状态的待复生玩家：再校验一次存活与状态，避免重复转职。
+        if (sp.isSpectator() || !sp.isAlive()) return;
+        ReturnVigilantePlayerComponent component = ReturnVigilantePlayerComponent.KEY.get(sp);
+        if (!component.isWaitingRebirth() || component.isTrulyDead()) return;
+        component.setRebornTransition(true);
+        RoleUtils.changeRole(sp, TMMRoles.VIGILANTE, true, false, false, false, true);
+        component.setRebornTransition(false);
+        component.markReborn(sp);
+        // 普通复活后必须恢复正常状态：清掉旁观阶段给的 debuff 药水与聊天 / 惩罚限制。
+        // markReborn 内已清过一次，这里再显式兜底，防止复活路径里的其它逻辑把限制又加回来。
+        component.clearRestrictions();
+        RoleUtils.sendWelcomeAnnouncement(sp, TMMRoles.VIGILANTE);
     }
 
     private static void onGameStarted(ServerLevel level) {
@@ -231,6 +280,13 @@ public class ReturnVigilanteRole extends NormalRole {
         if (sp == null || sp.level().isClientSide()) return false;
         SREGameWorldComponent game = SREGameWorldComponent.KEY.get(sp.level());
         if (!game.isRunning() || !game.isRole(sp, ModRoles.RETURN_VIGILANTE)) return false;
+        // 会议期间禁止复活：会议中复活既绕过会议流程，又会拿到一枚免费复活的除颤器标记。
+        if (MeetingApi.isMeetingActive()) {
+            sp.displayClientMessage(
+                    Component.translatable("message.noellesroles.return_vigilante.meeting_blocked")
+                            .withStyle(ChatFormatting.RED), true);
+            return false;
+        }
         ReturnVigilantePlayerComponent component = ReturnVigilantePlayerComponent.KEY.get(sp);
         if (!component.canUseSkill(sp)) {
             sp.displayClientMessage(
@@ -313,6 +369,14 @@ public class ReturnVigilanteRole extends NormalRole {
         if (!component.isAwaitingPick()) return;
         if (payload.cancel()) {
             component.setAwaitingPick(false);
+            return;
+        }
+        // 页面可能在会议开始前就已打开：会议期间确认同样不放行，直接关掉页面，不消耗次数与冷却。
+        if (MeetingApi.isMeetingActive()) {
+            component.setAwaitingPick(false);
+            sp.displayClientMessage(
+                    Component.translatable("message.noellesroles.return_vigilante.meeting_blocked")
+                            .withStyle(ChatFormatting.RED), true);
             return;
         }
         if (!component.isWaitingRebirth() || component.isTrulyDead()) {

@@ -188,6 +188,17 @@ public class ModEffects {
             new SimpleMobEffect(MobEffectCategory.HARMFUL, 0xFFFFFF));
     public static final Holder<MobEffect> USED_BANED = register("used_baned",
             new SimpleMobEffect(MobEffectCategory.HARMFUL, 0xFFFFFF));
+    /**
+     * 交互封印：交互键（右键使用 / 指向方块时的右键交互）整体静默。
+     * <p>
+     * 与 {@link #USED_BANED} 的区别：{@code USED_BANED} 在持有里世界标记（里世界滤镜 / 冤魂维度）
+     * 且准星指向方块时放行方块交互，这里不设任何例外。判定在客户端按键侧 {@code MobEffectKeyMixin}。
+     */
+    public static final Holder<MobEffect> INTERACT_BANED = register("interact_baned",
+            new SimpleMobEffect(MobEffectCategory.HARMFUL, 0xFFD27F));
+    /** 左键封印：攻击键（左键）整体静默。判定在客户端按键侧 {@code MobEffectKeyMixin}。 */
+    public static final Holder<MobEffect> ATTACK_BANED = register("attack_baned",
+            new SimpleMobEffect(MobEffectCategory.HARMFUL, 0xFF8A8A));
     public static final Holder<MobEffect> ROLE_ITEM_BANED = register("role_item_baned",
             new SimpleMobEffect(MobEffectCategory.HARMFUL, 0x842EAA));
     public static final Holder<MobEffect> MOVEMENT_KEY_BLOCK = register("movement_key_block",
@@ -357,6 +368,18 @@ public class ModEffects {
      */
     public static final Holder<MobEffect> CLIMB = register("climb",
             new SimpleMobEffect(MobEffectCategory.BENEFICIAL, 0x7A5B34));
+
+    /**
+     * 穿门
+     * - 有益效果，木棕色
+     * - 效果期间玩家可以直接穿过门（房门、列车门等所有门方块），不需要钥匙、撬锁或把门打开；
+     * 走的是与牧师 / 对立双刃完全相同的一套判定：{@code CoreGameplayRoleEvents}
+     * 在 {@code GameplayExtensionEvents.DOOR_COLLISION} 里对该玩家返回空碰撞箱。
+     * - 效果本身不做 tick 逻辑；判定只看持有者自己的 {@code hasEffect}，
+     * 原版会把自身效果同步给本机玩家，因此不需要额外广播。
+     */
+    public static final Holder<MobEffect> DOOR_PASS = register("door_pass",
+            new SimpleMobEffect(MobEffectCategory.BENEFICIAL, 0xA9713F));
 
     /**
      * 同级透视
@@ -777,14 +800,9 @@ public class ModEffects {
     public static final Holder<MobEffect> TIME_STOP_FILTER = register("time_stop_filter",
             new SimpleMobEffect(MobEffectCategory.NEUTRAL, 0xFFFFFF));
 
-    /**
-     * 诡域标记（鬼眼·杨间）。
-     * - 有害效果，幽蓝色
-     * - 标记处于诡域内的玩家；拥有此效果的玩家无法开启杀手透视
-     * （客户端拦截见 {@code org.agmas.noellesroles.mixin.client.InstinctMixin}）。
-     */
+    /** 诡域受困者（不含杨间本人）：客户端关闭直觉，服务端禁止远端直觉同步。 */
     public static final Holder<MobEffect> EERIE_DOMAIN = register("eerie_domain",
-            new SimpleMobEffect(MobEffectCategory.HARMFUL, 0x6A5ACD));
+            new SimpleMobEffect(MobEffectCategory.HARMFUL, 0xA60814));
 
     public static final Holder<MobEffect> NO_INSTINCT = register("no_instinct",
             new SimpleMobEffect(MobEffectCategory.HARMFUL, 0x6A5ACD));
@@ -796,9 +814,9 @@ public class ModEffects {
      * - 中性效果，幽紫色
      * - amplifier 0 = 愚者开会（1 级），1 = 咒术师角斗场（2 级），2 = 冒险家游记（3 级），
      *   3 = 祈月者吞月（4 级），4 = 祈月者水中镜（5 级），5 = 轮盘恶魔轮盘决斗（6 级），
-     *   6 = 对立双刃竞技场（7 级，见 {@code RivalBladesArena#DOMAIN_MARK_LEVEL}）
+     *   6 = 对立双刃竞技场，7 = 鬼眼·杨间的诡域（8 级）
      * - 规范：一个领域对应一个等级的领域标记药水效果，同等级领域标记药水效果不应当指代多个领域。
-     *   0~6 已全部分配，新增领域只能使用 7 及以上未占用等级，禁止复用已有等级。
+     *   0~7 已全部分配，新增领域只能使用 8 及以上未占用等级，禁止复用已有等级。
      * - 拥有此效果的玩家正处于某个领域中，无法被拉入另一个领域；
      * 由各领域在进入时授予对应等级，离场时移除。
      */
@@ -1116,6 +1134,19 @@ public class ModEffects {
     public static final Holder<MobEffect> ROULETTE_DEVIL_DREAD = register("roulette_devil_dread",
             new MobEffect(MobEffectCategory.HARMFUL, 0x15101F) {});
 
+    public static final Holder<MobEffect> DRAGON_BURN = register("dragon_burn",
+            new SimpleMobEffect(MobEffectCategory.HARMFUL, 0xFF6A1B, net.minecraft.core.particles.ParticleTypes.FLAME));
+    public static final Holder<MobEffect> DRAGON_BLEED = register("dragon_bleed",
+            new MobEffect(MobEffectCategory.HARMFUL, 0xAD132C) {});
+
+    /**
+     * 无法下车：骑乘任何载具（含警车与原版坐骑）期间无法用潜行键下车。
+     * 实际拦截见 {@code org.agmas.noellesroles.mixin.effects.NoDismountPlayerMixin}。
+     */
+    public static final Holder<MobEffect> NO_DISMOUNT = register("no_dismount",
+            new MobEffect(MobEffectCategory.HARMFUL, 0x2F4E9E) {
+            });
+
     public static float getMoodDrainMultiplier(LivingEntity entity) {
         if (hasFullMoodLock(entity) || entity.hasEffect(MOOD_DRAIN_IMMUNITY)) {
             return 0f;
@@ -1140,6 +1171,8 @@ public class ModEffects {
     }
 
     public static boolean hasInfiniteStamina(LivingEntity entity) {
+        if (entity instanceof net.minecraft.world.entity.player.Player player
+                && org.agmas.noellesroles.game.modes.breach.BreachMode.controlsMovement(player)) return true;
         if (entity.hasEffect(NO_STAMINA))
             return false;
         return entity.hasEffect(INFINITE_STAMINA);
@@ -1282,7 +1315,7 @@ public class ModEffects {
 
     /**
      * 领域标记：返回玩家所处领域的 amplifier 等级（0=愚者开会，1=咒术师角斗场，2=冒险家游记，
-     * 3=祈月者吞月，4=祈月者水中镜，5=轮盘恶魔轮盘决斗，6=对立双刃竞技场）；不在任何领域返回 -1。
+     * 3=祈月者吞月，4=祈月者水中镜，5=轮盘恶魔轮盘决斗，6=对立双刃竞技场，7=诡域）；不在任何领域返回 -1。
      * 规范：一个领域对应一个等级的领域标记药水效果，同等级领域标记药水效果不应当指代多个领域，
      * 因此本返回值可直接作为领域身份判定，不会有一个等级指向两个领域的情况。
      */
@@ -1307,7 +1340,8 @@ public class ModEffects {
         if (entity.hasEffect(DOMAIN_MARK)) return true;
         if (!(entity instanceof ServerPlayer player)) return false;
         var uuid = player.getUUID();
-        if (WarlockDomainManager.isInDomain(uuid) || PoolerDomainManager.isInDomain(uuid)
+        if (org.agmas.noellesroles.role_data.vigilante.GhostEyeDomain.contains(player)
+                || WarlockDomainManager.isInDomain(uuid) || PoolerDomainManager.isInDomain(uuid)
                 || GroselleJourneyManager.isBanished(uuid)
                 || org.agmas.noellesroles.game.roles.neutral.roulette_devil.RouletteDevilSessions.inDuel(uuid)
                 || org.agmas.noellesroles.game.roles.neutral.rival_blades.RivalBladesArena.inDomain(uuid)) return true;

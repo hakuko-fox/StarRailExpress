@@ -18,6 +18,12 @@ abstract class BreachKeysMixin {
     @Shadow @Final private static Map<String, KeyMapping> ALL;
     @Shadow @Final private static Map<InputConstants.Key, KeyMapping> MAP;
 
+    @Inject(method = "isDown", at = @At("HEAD"), cancellable = true)
+    private void breach$blockSpectatorInstinct(org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<Boolean> cir) {
+        if ((Object)this == io.wifi.starrailexpress.client.SREClient.instinctKeybind && BreachClient.spectatorWithoutInstinct())
+            cir.setReturnValue(false);
+    }
+
     @Inject(method = "resetMapping", at = @At("RETURN"))
     private static void breach$contexts(CallbackInfo ci) {
         for (var binding : ALL.values()) {
@@ -29,6 +35,11 @@ abstract class BreachKeysMixin {
                     if (!normal.getCategory().equals(binding.getCategory()) && normal.same(binding)) MAP.put(key, normal);
                 }
             }
+        }
+        // 同一物理键只保留一个映射，优先保留玩家自定义的使用键。
+        if (BreachClient.active()) {
+            var use = net.minecraft.client.Minecraft.getInstance().options.keyUse;
+            if (!use.isUnbound()) MAP.put(KeyBindingHelper.getBoundKeyOf(use), use);
         }
     }
 }

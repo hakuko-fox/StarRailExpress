@@ -14,6 +14,7 @@ import net.exmo.sre.npc.entity.SreNpcEntity;
 import net.exmo.sre.npc.runtime.NpcCommandExecutor;
 import net.exmo.sre.npc.runtime.NpcDialogueSessionManager;
 import net.exmo.sre.npc.runtime.NpcPresetManager;
+import net.exmo.sre.npc.runtime.NpcRuntimeManager;
 import net.exmo.sre.npc.runtime.NpcTransactionEngine;
 import net.exmo.sre.npc.runtime.PersistentNpcManager;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
@@ -470,6 +471,7 @@ public final class NpcPayloads {
                         NpcConfigData cfg = NpcConfigData.fromJson(payload.configJson());
                         cfg.persistentLobby = false;
                         be.setConfig(cfg);
+                        NpcRuntimeManager.syncSpawnPresentation(level, payload.pos(), cfg);
                         sp.displayClientMessage(Component.translatable("message.sre.npc.saved").withStyle(ChatFormatting.GREEN), true);
                     }
                 }));
@@ -488,7 +490,7 @@ public final class NpcPayloads {
                                     ctx.server(), cfg.id, sp.serverLevel().dimension(),
                                     npc.position(), npc.getYRot(), cfg);
                             if (!npc.isRemoved()) npc.discard();
-                            sp.displayClientMessage(Component.literal(SreI18n.tr("sre.auto.fffec8b2be23") + entry.id).withStyle(ChatFormatting.GREEN), true);
+                            sp.displayClientMessage(Component.translatable("sre.auto.fffec8b2be23").append(String.valueOf(entry.id)).withStyle(ChatFormatting.GREEN), true);
                             return;
                         }
                     } else {
@@ -588,7 +590,7 @@ public final class NpcPayloads {
                             (payload.presetId() == null || payload.presetId().isBlank()) ? cfg.name : payload.presetId());
                     if (presetId.isEmpty()) presetId = "custom_preset";
                     if (NpcPresetManager.savePreset(ctx.server(), presetId, cfg)) {
-                        sp.displayClientMessage(Component.literal(SreI18n.tr("sre.auto.e488c5177668") + presetId).withStyle(ChatFormatting.GREEN), true);
+                        sp.displayClientMessage(Component.translatable("sre.auto.e488c5177668").append(String.valueOf(presetId)).withStyle(ChatFormatting.GREEN), true);
                     }
                 }));
     }

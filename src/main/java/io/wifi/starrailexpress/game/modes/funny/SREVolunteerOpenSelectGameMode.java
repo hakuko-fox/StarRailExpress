@@ -35,6 +35,9 @@ import io.wifi.starrailexpress.network.CloseUiPayload;
 import io.wifi.starrailexpress.network.packet.VolunteerOpenReadyC2SPacket;
 import io.wifi.starrailexpress.network.packet.VolunteerOpenSelectC2SPacket;
 import io.wifi.starrailexpress.network.packet.VolunteerOpenSyncS2CPacket;
+import net.fabricmc.fabric.api.event.Event;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerWorldEvents;
+import net.fabricmc.fabric.api.message.v1.ServerMessageEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
@@ -49,6 +52,7 @@ import org.agmas.harpymodloader.events.ModdedRoleAssigned;
 import org.agmas.harpymodloader.modded_murder.LunaYoruAssignments;
 import org.agmas.harpymodloader.modded_murder.PlayerRoleWeightManager;
 import org.agmas.harpymodloader.modded_murder.ForceTeamInfo.ForceTeamType;
+import org.agmas.noellesroles.game.roles.killer.navigator.NavigatorRole;
 import org.agmas.noellesroles.init.ModEffects;
 import org.agmas.noellesroles.utils.RoleUtils;
 
@@ -71,6 +75,8 @@ import io.wifi.starrailexpress.game.RoundOverrides;
 public class SREVolunteerOpenSelectGameMode extends SREMurderGameMode {
 
     private static final int DRAFT_SAFE_TIME = 5 * 60 * 20;
+    // 语音回调不在主线程，只比较世界引用，不读取 CCA 或可变的选角数据。
+    private static volatile ServerLevel mutedWorld;
 
     private boolean isInDraftPhase = false;
     private long draftTimeout = -1;
@@ -85,7 +91,20 @@ public class SREVolunteerOpenSelectGameMode extends SREMurderGameMode {
         return true;
     }
 
+    public static boolean isDraftMuted(ServerPlayer player) {
+        return player != null && player.level() == mutedWorld;
+    }
+
     public static void registerServerPacketRecievers() {
+        // 在其它聊天频道转发前拦截，覆盖旁观、中途加入和重连，不覆盖玩家已有的禁言效果。
+        ResourceLocation mutePhase = SRE.id("volunteer_open_mute");
+        ServerMessageEvents.ALLOW_CHAT_MESSAGE.addPhaseOrdering(mutePhase, Event.DEFAULT_PHASE);
+        ServerMessageEvents.ALLOW_CHAT_MESSAGE.register(mutePhase, (message, sender, bound) -> !isDraftMuted(sender));
+        ServerMessageEvents.ALLOW_COMMAND_MESSAGE.register((message, source, bound) ->
+                !(source.getEntity() instanceof ServerPlayer sender) || !isDraftMuted(sender));
+        ServerWorldEvents.UNLOAD.register((server, world) -> {
+            if (mutedWorld == world) mutedWorld = null;
+        });
         ServerPlayNetworking.registerGlobalReceiver(VolunteerOpenSelectC2SPacket.TYPE, (packet, context) -> {
             context.player().server.execute(() -> {
                 ServerPlayer player = context.player();
@@ -143,6 +162,7 @@ public class SREVolunteerOpenSelectGameMode extends SREMurderGameMode {
 
         draftState = new VolunteerOpenDraftState(new ArrayList<>(players), world);
         isInDraftPhase = true;
+        mutedWorld = world;
         draftTimeout = world.getGameTime() + DRAFT_SAFE_TIME;
         broadcastSync(world);
     }
@@ -165,7 +185,7 @@ public class SREVolunteerOpenSelectGameMode extends SREMurderGameMode {
                 draftState.remainingTicks(now),
                 draftState.phaseTimeLimit,
                 draftState.confirmCountdown,
-                draftState.confirmRequired,
+                draftState.confirmRequired && draftState.canPlayerParticipate(world, id) && draftState.picks.containsKey(id),
                 draftState.playerOrder,
                 draftState.publicPickedRoles(),
                 draftState.confirmedPlayers,
@@ -277,7 +297,7 @@ public class SREVolunteerOpenSelectGameMode extends SREMurderGameMode {
         }
 
         if (world.getGameTime() >= draftTimeout) {
-            forceFinishDraft(world, gameComp);
+            finishDraftPhase(world, gameComp);
             return;
         }
 
@@ -322,7 +342,7 @@ public class SREVolunteerOpenSelectGameMode extends SREMurderGameMode {
                 }
             }
             case CONFIRM -> {
-                if (draftState.confirmRequired && draftState.allConfirmed(world)) {
+                if (draftState.hasConfirmationQuorum(world)) {
                     finishDraftPhase(world, gameComp);
                     return;
                 }
@@ -342,23 +362,21 @@ public class SREVolunteerOpenSelectGameMode extends SREMurderGameMode {
 
     // ==================== 收尾 ====================
 
-    private void forceFinishDraft(ServerLevel world, SREGameWorldComponent gameComp) {
-        if (draftState != null) {
-            draftState.forceFillRemaining(world);
-            draftState.confirmCountdown = -1;
-        }
-        finishDraftPhase(world, gameComp);
+    private void closeDraft(ServerLevel world) {
+        if (!isInDraftPhase) return;
+        mutedWorld = null;
+        isInDraftPhase = false;
+        draftTimeout = -1;
+        draftState = null;
+        broadcastEnd(world);
     }
 
     private void finishDraftPhase(ServerLevel world, SREGameWorldComponent gameComp) {
+        // 提前确认、确认超时和总超时统一收尾，只给尚未分到身份的人补选。
+        draftState.forceFillRemaining(world);
         Map<UUID, SRERole> finalRoles = draftState.getFinalRoles();
         LunaYoruAssignments.finishDraft(world, finalRoles);
-        draftState.phase = VolunteerOpenDraftState.Phase.END;
-        draftState.confirmCountdown = -1;
-        broadcastEnd(world);
-
-        isInDraftPhase = false;
-        draftState = null;
+        closeDraft(world);
 
         completeRoleSelection(world, gameComp, finalRoles);
 
@@ -379,6 +397,9 @@ public class SREVolunteerOpenSelectGameMode extends SREMurderGameMode {
 
     private void completeRoleSelection(ServerLevel world, SREGameWorldComponent gameComp,
             Map<UUID, SRERole> selectedRoles) {
+        // 海选模式不由 OnGamePlayerRolesConfirm 派发职业，这里补上迷航者的潜伏落位：
+        // 选到迷航者的玩家先以带「迷途」修饰符的船长身份潜伏（与随机模式一致）。
+        NavigatorRole.applyLostWayDisguise(selectedRoles);
         SRERoleWorldComponent roleComp = SRERoleWorldComponent.KEY.get(world);
         for (ServerPlayer p : world.players()) {
             SRERole role = selectedRoles.get(p.getUUID());
@@ -426,10 +447,8 @@ public class SREVolunteerOpenSelectGameMode extends SREMurderGameMode {
 
     @Override
     public void finalizeGame(ServerLevel world, SREGameWorldComponent gameComp) {
+        closeDraft(world);
         super.finalizeGame(world, gameComp);
-        isInDraftPhase = false;
-        draftTimeout = -1;
-        draftState = null;
     }
 
     @Override

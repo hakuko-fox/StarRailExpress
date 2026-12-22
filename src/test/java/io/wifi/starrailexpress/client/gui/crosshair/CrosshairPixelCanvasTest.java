@@ -131,6 +131,7 @@ class CrosshairPixelCanvasTest {
         assertFalse(cfg.pixelAutoOutline);
         assertFalse(cfg.outline);
         assertFalse(cfg.centerDot);
+        // 默认极简准星：短臂 + 窄中心间隙（见 CrosshairConfigData 字段默认值与 resetToDefaults）
         assertEquals(2, cfg.armLength);
         assertEquals(1, cfg.centerGap);
 

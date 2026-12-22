@@ -64,6 +64,9 @@ public class NREventRegister {
         org.agmas.noellesroles.content.effects.DreamEffectHandler.register();
         org.agmas.noellesroles.game.modifier.dreamer.DreamerModifierHandler.register();
 
+        // 民警：目睹凶杀案领警车 + 警车押送维持（车上无可活动玩家时 20 秒自动放人）
+        org.agmas.noellesroles.role.vigilante.CivilPoliceRole.registerEvents();
+        org.agmas.noellesroles.role_data.vigilante.GhostEyeDomain.register();
         // 注册疫使胜利检测
         org.agmas.noellesroles.game.roles.neutral.infected.InfectedWinChecker.registerEvent();
         org.agmas.noellesroles.game.roles.neutral.priest.PriestEventHandler.register();

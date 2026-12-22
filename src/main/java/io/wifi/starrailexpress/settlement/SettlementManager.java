@@ -90,11 +90,10 @@ public final class SettlementManager {
                 searchFrom = fallbackIndex + 1;
             }
             if (event.actor() != null) {
-                int[] counts = bonus.computeIfAbsent(event.actor().uuid(), ignored -> new int[3]);
+                int[] counts = bonus.computeIfAbsent(event.actor().uuid(), ignored -> new int[2]);
                 switch (event.type()) {
                     case TASK_COMPLETE -> counts[0]++;
                     case SKILL_RELEASE -> counts[1]++;
-                    case STORE_BUY -> counts[2]++;
                     default -> { }
                 }
             }
@@ -102,8 +101,10 @@ public final class SettlementManager {
             // hidden 是回放的公开边界，不能在结算时泄漏内部诊断/私密事件。
             if (event.hidden()) continue;
             var actor = event.actor(); var target = event.target();
-            Component text = SettlementEventText.resolve(event, raw,
-                    id -> BuiltInRegistries.ITEM.getOptional(id).map(item -> item.getDescription()).orElse(null));
+            // 技能释放的技能名走技能键，不套用死亡原因或物品的解析。
+            Component text = SettlementEventText.resolve(event, raw, id ->
+                    "SKILL_RELEASE".equals(event.type()) ? GameReplayUtils.getSkillDisplayName(id)
+                            : BuiltInRegistries.ITEM.getOptional(id).map(item -> item.getDescription()).orElse(null));
             // 购买记录的数量后缀只用于文本，Event.item 仍保存可解析的纯物品 ID。
             String item = SettlementEventText.item(event, raw);
             events.add(new SettlementSnapshot.Event(Math.max(0,event.relativeTimestamp()), event.type().name(),
@@ -132,12 +133,14 @@ public final class SettlementManager {
             boolean winner = entry.hasWin() || (online != null
                     && game.getGameMode().isPlayerWinning(world, online, role, result, game));
             String roleId = role == null ? replay.currentReplayData.getInitialPlayerRoleId(id) : role.identifier().toString();
-            int[] counts = bonus.getOrDefault(id, new int[3]);
+            int[] counts = bonus.getOrDefault(id, new int[2]);
             boolean survived = winner && !entry.wasDead();
+            // MVP 击杀按真实阵营分类（高价值 / 普通 / 误杀），购物分按消耗的货币折算。
+            MvpScoreTracker.Kills kills = MvpScoreTracker.killsOf(id);
             actors.add(new SettlementSnapshot.Actor(id, entry.player().getName(), roleId == null ? "" : roleId,
                     role == null ? 0xFFD4AF37 : role.getColor(), winner, entry.wasDead(),
-                    role != null && role.canUseKiller(), game.getPlayerMvpKills(id), counts[0],
-                    counts[1], counts[2], survived));
+                    role != null && role.canUseKiller(), kills.elite(), kills.normal(), kills.friendly(),
+                    counts[0], counts[1], MvpScoreTracker.purchasePointsOf(id), survived));
         }
         UUID mvp = SettlementSnapshot.selectMvp(actors);
         // 同一份 MVP 判定同时写进统计，避免舞台和战绩对“谁是 MVP”各算一套。
@@ -157,25 +160,35 @@ public final class SettlementManager {
     }
 
     private static Component resolveWinningTitle(SREGameRoundEndComponent result, GameReplayManager replay) {
+        // 本局写入的自定义原文最先解析：自定义职业 / 命令方块的「胜利标语」必须优先于任何
+        // 按胜负状态拼出来的语言键，否则玩家配置的标语会被默认文案盖掉。
+        if (result != null && result.CustomWinnerTitle != null
+                && !result.CustomWinnerTitle.getString().isBlank()) {
+            return result.CustomWinnerTitle;
+        }
         if (replay != null && replay.currentReplayData != null) {
             try {
                 if (replay.currentReplayData.winningTitle != null
-                        && !replay.currentReplayData.winningTitle.getString().isBlank()) {
+                        && !replay.currentReplayData.winningTitle.getString().isBlank()
+                        && !isMissingWinKey(replay.currentReplayData.winningTitle)) {
                     return replay.currentReplayData.winningTitle;
                 }
                 String team = replay.currentReplayData.getWinningTeam();
                 if (team != null && !team.isBlank()) {
                     Component title = replay.currentReplayData.getWinningTitle();
-                    if (title != null && !title.getString().isBlank()) return title;
+                    if (title != null && !title.getString().isBlank() && !isMissingWinKey(title)) return title;
                 }
             } catch (RuntimeException ignored) { }
         }
         if (result != null) {
-            if (result.CustomWinnerTitle != null && !result.CustomWinnerTitle.getString().isBlank()) {
-                return result.CustomWinnerTitle;
-            }
             if (result.CustomWinnerID != null && !result.CustomWinnerID.isBlank()) {
-                return Component.translatable("announcement.star.win." + result.CustomWinnerID.toLowerCase(Locale.ROOT));
+                // 自定义胜利 ID 来自职业/模式/脚本（含自定义职业的英文 id），语言表里常常没有条目，
+                // 缺键时退回通用文案，不把 announcement.star.win.xxx 这样的键名送进结算演出。
+                String key = "announcement.star.win." + result.CustomWinnerID.toLowerCase(Locale.ROOT);
+                if (isMissingWinKey(Component.translatable(key))) {
+                    return Component.translatable("announcement.star.win.generic", result.getCustomWinners());
+                }
+                return Component.translatable(key);
             }
             if (result.getWinStatus() != null && result.getWinStatus() != GameUtils.WinStatus.NONE
                     && result.getWinStatus() != GameUtils.WinStatus.NO_PLAYER) {
@@ -183,6 +196,31 @@ public final class SettlementManager {
             }
         }
         return Component.translatable("settlement.starrailexpress.comic.chapter");
+    }
+
+    /**
+     * 判断标题是不是「语言表里没有的翻译键」。
+     *
+     * <p>服务端的 {@code Component#getString()} 在缺键时会原样返回键名，无脑采用就会把
+     * {@code announcement.star.win.xxx} 这类键名送进结算演出。这里先用语言表确认键存在；
+     * 只有能确认本模组的胜利文案键可用时才做这项判断——专用服务器若没安装合并语言表，
+     * 语言表对所有键都回答「没有」，那时宁可维持原样，也不能把正常的状态键误退成通用文案。
+     */
+    private static boolean isMissingWinKey(Component title) {
+        if (title == null) return false;
+        if (!(title.getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents contents))
+            return false;
+        try {
+            if (!canCheckWinKeys()) return false;
+            return !net.minecraft.locale.Language.getInstance().has(contents.getKey());
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /** 服务端当前语言表是否包含本模组的胜利文案键（供 {@link #isMissingWinKey} 判断可否校验）。 */
+    private static boolean canCheckWinKeys() {
+        return net.minecraft.locale.Language.getInstance().has("announcement.star.win.passengers");
     }
 
     /**

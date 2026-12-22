@@ -592,6 +592,13 @@ public class CustomRoleData {
     @SerializedName("pickupBlacklistItems")
     public List<String> pickupBlacklistItems = new ArrayList<>();
 
+    /**
+     * 可拾取左轮分支的附加限制：自身物品栏中持有下列任意物品时，禁止拾取左轮（枪械）。
+     * 条目格式与拾取黑名单一致：自定义物品短 id、{@code namespace:path} 或仅物品路径。
+     */
+    @SerializedName("revolverPickupBlockItems")
+    public List<String> revolverPickupBlockItems = new ArrayList<>();
+
     @SerializedName("roundEventChance")
     public int roundEventChance = 0;
 
@@ -627,6 +634,21 @@ public class CustomRoleData {
 
     @SerializedName("opposingJobs")
     public List<String> opposingJobs = new ArrayList<>();
+
+    /**
+     * 互斥修饰符（修饰符 id，可填多个）：拥有本职业的玩家不会获得这些修饰符。
+     *
+     * <p>
+     * 与修饰符侧的职业排除（{@code SREModifier#cannotBeAppliedTo}）是同一套机制：
+     * 加载时把本职业写进每个列出的修饰符的 {@code cannotBeAppliedTo}，因此开局随机分配、
+     * 强制修饰符（{@code ForcedModifierPlanner}）、换职业清理（{@code RoleUtils#isModifierApplicable}）
+     * 全都自动生效，与内置写法（如鬼祟与魔术师互斥）口径一致。
+     *
+     * <p>
+     * 内置修饰符与自定义修饰符都可以填（完整 id 优先，也接受只写路径）。
+     */
+    @SerializedName("opposingModifiers")
+    public List<String> opposingModifiers = new ArrayList<>();
 
     @SerializedName("bindWithRoles")
     public List<String> bindWithRoles = new ArrayList<>();
@@ -727,6 +749,14 @@ public class CustomRoleData {
 
     @SerializedName("enableRareChance")
     public int enableRareChance = 100;
+
+    /**
+     * 是否启用低概率补偿：刷新概率越低的职业，在被概率摇中后参与同阵营抽签的权重越高。
+     *
+     * <p>{@code null} = 不设置（跟随 {@code SRERole} 默认值：开启）。
+     */
+    @SerializedName("lowChanceCompensation")
+    public Boolean lowChanceCompensation = null;
 
     @SerializedName("enableNeededPlayerCount")
     public int enableNeededPlayerCount = -1;
@@ -1307,6 +1337,12 @@ public class CustomRoleData {
 
     /** 数值边界收敛与空字段兜底。 */
     public void sanitize() {
+        // 只填写杀手标志时，默认的平民标志会让两个分配池都拒绝该职业。
+        if (canUseKiller && !Boolean.TRUE.equals(setVigilanteTeam) && !Boolean.TRUE.equals(setNeutrals)
+                && !Boolean.TRUE.equals(setNeutralForKiller) && !Boolean.TRUE.equals(neutralForInnocent)
+                && !Boolean.TRUE.equals(specialNeutral)) {
+            isInnocent = false;
+        }
         englishId = englishId == null ? "" : englishId.trim().toLowerCase(java.util.Locale.ROOT);
         sourcePack = sourcePack == null ? "" : sourcePack.trim();
         displayName = displayName == null ? "" : displayName;
@@ -1343,6 +1379,7 @@ public class CustomRoleData {
         tags = tags == null ? new ArrayList<>() : tags;
         initialEffects = initialEffects == null ? new ArrayList<>() : initialEffects;
         initialItems = initialItems == null ? new ArrayList<>() : initialItems;
+        opposingModifiers = opposingModifiers == null ? new ArrayList<>() : opposingModifiers;
         instinctModes = instinctModes == null ? new ArrayList<>() : instinctModes;
         abilitySkillCommands = abilitySkillCommands == null ? new ArrayList<>() : abilitySkillCommands;
         abilityDelayedCommands = abilityDelayedCommands == null ? new ArrayList<>() : abilityDelayedCommands;
@@ -1363,6 +1400,11 @@ public class CustomRoleData {
         leftClickPlayerCommands = leftClickPlayerCommands == null ? new ArrayList<>() : leftClickPlayerCommands;
         pickupWhitelistItems = pickupWhitelistItems == null ? new ArrayList<>() : pickupWhitelistItems;
         pickupBlacklistItems = pickupBlacklistItems == null ? new ArrayList<>() : pickupBlacklistItems;
+        revolverPickupBlockItems = revolverPickupBlockItems == null ? new ArrayList<>() : revolverPickupBlockItems;
+        revolverPickupBlockItems.removeIf(s -> s == null || s.isBlank());
+        for (int i = 0; i < revolverPickupBlockItems.size(); i++) {
+            revolverPickupBlockItems.set(i, revolverPickupBlockItems.get(i).trim());
+        }
         roundEventStartCommands = roundEventStartCommands == null ? new ArrayList<>() : roundEventStartCommands;
         roundEventEndCommands = roundEventEndCommands == null ? new ArrayList<>() : roundEventEndCommands;
         passiveModules = passiveModules == null ? new ArrayList<>() : passiveModules;

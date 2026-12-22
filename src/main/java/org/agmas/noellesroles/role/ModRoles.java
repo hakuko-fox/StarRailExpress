@@ -31,6 +31,9 @@ import org.agmas.noellesroles.game.roles.innocence.adventurer.AdventurerRole;
 import org.agmas.noellesroles.game.roles.innocence.assault.AssaultTrooperRole;
 import org.agmas.noellesroles.game.roles.innocence.auto_mechanic.AutoMechanicRole;
 import org.agmas.noellesroles.game.roles.innocence.central_control.CentralControlRole;
+import org.agmas.noellesroles.game.roles.innocence.spirit_walker.SpiritWalkerRole;
+import org.agmas.noellesroles.game.roles.innocence.planner.PlannerRole;
+import org.agmas.noellesroles.game.roles.killer.serial_killer.SerialKillerRole;
 import org.agmas.noellesroles.game.roles.innocence.cake_maker.CakeMakerRole;
 import org.agmas.noellesroles.game.roles.innocence.great_detective.GreatDetectiveRole;
 import org.agmas.noellesroles.role.vtuber.*;
@@ -120,6 +123,7 @@ import io.wifi.starrailexpress.api.TMMRoles;
 import io.wifi.starrailexpress.api.NormalRole.RoleType;
 import io.wifi.starrailexpress.api.SRERole.MoodType;
 import io.wifi.starrailexpress.api.data.RoleData;
+import org.agmas.noellesroles.init.TaskWeaponRewards;
 import io.wifi.starrailexpress.cca.SREArmorPlayerComponent;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import io.wifi.starrailexpress.cca.SREPlayerMoodComponent;
@@ -133,6 +137,7 @@ import io.wifi.starrailexpress.game.GameUtils;
 import io.wifi.starrailexpress.game.data.MapStatusBarType;
 import io.wifi.starrailexpress.index.TMMItems;
 import io.wifi.starrailexpress.index.tag.TMMItemTags;
+import io.wifi.starrailexpress.util.SREItemUtils;
 import io.wifi.starrailexpress.util.TrueFalseResult;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentType;
@@ -190,6 +195,12 @@ import pro.fazeclan.river.stupid_express.constants.SERoles;
  * | 邪恶乘客 | true | true | 乘客阵营但有杀手能力（特殊） |
  */
 public class ModRoles {
+    public static final SRERole DRAGON_BOY = TMMRoles.registerRole(
+            new org.agmas.noellesroles.game.dragon.DragonRole(Noellesroles.id("dragon_boy"), true));
+    public static final SRERole EVIL_DRAGON = TMMRoles.registerRole(
+            new org.agmas.noellesroles.game.dragon.DragonRole(Noellesroles.id("evil_dragon"), false));
+
+
     @SuppressWarnings("deprecation")
     public static final AttachmentType<String> ENTITY_NOTE_MAKER = AttachmentRegistry.<String>builder()
             .persistent(Codec.STRING)
@@ -369,6 +380,12 @@ public class ModRoles {
     public static final ResourceLocation MONITOR_ID = Noellesroles.id("monitor");
     /** 中控员：平民阵营，可改造监控摄像头。 */
     public static final ResourceLocation CENTRAL_CONTROL_ID = Noellesroles.id("central_control");
+    /** 灵界行者（Spark 联动职业）：平民阵营，灵魂离体。 */
+    public static final ResourceLocation SPIRIT_WALKER_ID = Noellesroles.id("spirit_walker");
+    /** 连环杀手（Spark 联动职业）：杀手阵营，随机锁定本能透视目标。 */
+    public static final ResourceLocation SERIAL_KILLER_ID = Noellesroles.id("serial_killer");
+    /** 规划大师（Spark 联动职业）：平民阵营，预知并推荐任务。 */
+    public static final ResourceLocation PLANNER_ID = Noellesroles.id("planner");
     public static final ResourceLocation COMMANDER_ID = Noellesroles.id("commander");
     public static final ResourceLocation RECORDER_ID = Noellesroles.id("recorder");
     public static ResourceLocation VULTURE_ID = Noellesroles.id("vulture");
@@ -771,7 +788,7 @@ public class ModRoles {
             new org.agmas.noellesroles.game.roles.killer.ma_chen_xu.SackGhostRole())
             .setRoleData(MaChenXuRoleData::new).setCanSeeCoin(true).setOccupiedRoleCount(2)
             .setCanBeRandomedByOtherRoles(false).setSpecialMapRole(MapSpecialFeatures.QIYUCUN)
-            .setDefaultMax(1).setToggledOnInstinctType(
+            .setDefaultMax(1).setDefaultEnableNeededPlayerCount(18).setToggledOnInstinctType(
                     InstinctType.customWithFunction((self, target, selfRole, targetRole) -> {
                         MaChenXuRoleData macComp = RoleData.getNullable(MaChenXuRoleData.class,
                                 self);
@@ -949,6 +966,8 @@ public class ModRoles {
             .setNeutralForInnocent(true)
             .setCanXiaonao(false)
             .setCanBeXiaonao(true)
+            // 其它独立胜利中立无需击杀幻灵即可完成结算（与黑白、轮盘恶魔一致）
+            .setNotCountedInOtherRoleVictory(true)
             .setDefaultMax(1)
             .setDefaultEnableChance(2000)
             .setAddedVersion("4.4");
@@ -1173,7 +1192,7 @@ public class ModRoles {
      * - 属于警长阵营 (isInnocent = true, setVigilanteTeam = true)
      * - 不能使用杀手能力 (canUseKiller = false)
      * - 真实心情系统
-     * - 技能：完成两个任务后可获得一把左轮手枪（单局仅触发一次）
+     * - 首次任务有一半概率获得左轮手枪，第二次保底。
      * - 商店：可花费150金币购买手铐
      */
     public static SRERole SHERIFF = TMMRoles.registerRole(
@@ -1187,15 +1206,13 @@ public class ModRoles {
                     super.onDeath(victim, spawnBody, killer, deathReason, forceDeath);
                 }
             })
-            .setVigilanteTeam(true).setCanPickUpRevolver(true).setCanAutoAddMoney(true)
-            .setTaskReward(2, 1, io.wifi.starrailexpress.index.TMMItems.REVOLVER.getDefaultInstance())
-            .setTaskRewardMessage("message.noellesroles.sheriff.revolver_received");
+            .setVigilanteTeam(true).setCanPickUpRevolver(true).setCanAutoAddMoney(true);
 
     /**
-     * 鬼眼·杨间（警长阵营）。完成两个任务后获得左轮手枪。
+     * 鬼眼·杨间（警长阵营）。通过警长任务奖励获得左轮手枪。
      * - 被动·鬼眼：每隔 16 秒自动扫描周身 20 格，短暂（2 秒）以白色直觉显示所有玩家轮廓。
-     * - 主动·诡域（冷却 70 秒）：在脚下展开半径 12 格、持续 6 秒的领域。领域内所有人减速（缓慢 II）；
-     * 领域内杀手无法开启透视；除杨间外所有人失明并陷入黑暗。
+     * - 主动·诡域（冷却 70 秒）：半径 8 格，随杨间移动 6 秒，内外玩家互不可见。
+     * 杨间以直觉看见域内玩家；其他人无法走出，失去直觉，受到缓慢 II、黑暗和失明。
      */
     public static SRERole GHOST_EYE = TMMRoles.registerRole(
             new EggRole(GHOST_EYE_ID, new Color(132, 196, 200).getRGB(),
@@ -1212,24 +1229,21 @@ public class ModRoles {
             .setVigilanteTeam(true).setCanPickUpRevolver(true).setCanAutoAddMoney(true)
             .setRoleData(GhostEyeRoleData::new)
             .setSpecialVigilante(true).setDefaultMax(1).setDefaultEnableChance(5000)
-            .setDefaultEnableNeededPlayerCount(8)
-            .setTaskReward(2, 1, io.wifi.starrailexpress.index.TMMItems.REVOLVER.getDefaultInstance())
-            .setTaskRewardMessage("message.noellesroles.ghost_eye.revolver_received");
+            .setDefaultEnableNeededPlayerCount(8);
 
     /**
-     * 警长 / 鬼眼·杨间 共用：在尚未通过完成两个任务解锁左轮手枪、且身上也没有左轮手枪时死亡，
+     * 警卫 / 鬼眼·杨间 共用：在尚未通过任务解锁左轮手枪、且身上也没有左轮手枪时死亡，
      * 于死亡位置掉落一把左轮手枪。
      */
     public static void dropUnearnedRevolverOnDeath(Player victim, SRERole role) {
         if (!(victim instanceof ServerPlayer sp))
             return;
-        if (role.hasReceivedTaskReward(sp.getUUID()))
+        // 回光返照等待期间不补枪，实际结算死亡时再检查任务奖励和背包。
+        if (TraitorAndModifiers.DELAYED_DEATHS.active(sp.getUUID()) || TaskWeaponRewards.received(sp, role))
             return;
-        for (ItemStack stack : sp.getInventory().items) {
-            if (stack.is(io.wifi.starrailexpress.index.TMMItems.REVOLVER))
-                return;
-        }
-        sp.drop(io.wifi.starrailexpress.index.TMMItems.REVOLVER.getDefaultInstance().copy(), false);
+        if (SREItemUtils.countItem(sp, TMMItems.REVOLVER) > 0)
+            return;
+        sp.drop(TMMItems.REVOLVER.getDefaultInstance(), false);
     }
 
     public static SRERole WIND_YAOSE = TMMRoles.registerRole(
@@ -1361,12 +1375,12 @@ public class ModRoles {
      * - 主题色：棕褐 #7F421D；假心情；体力无限；开局金币 0，不能靠被动收入赚钱
      * - 三个技能：扑倒吸金（吸取金币长体型）、怯懦（体型 0.10 解锁）、产卵（死亡时孵化重生）
      * - 特殊中立（setSpecialNeutral）：只参与个人结算，不主动结束对局，文案写「依附任意一方获胜」
-     * - 投票池 10% 概率刷新，最多 1 人，不能被其它职业随机转换
+     * - 投票池 11.5% 概率刷新，最多 1 人，不能被其它职业随机转换
      */
     public static final SRERole SOUTHERN_COCKROACH = TMMRoles.registerRole(
             new org.agmas.noellesroles.game.roles.neutral.cockroach.CockroachRole())
             .setCanBeRandomedByOtherRoles(false).setDefaultMax(1)
-            .setDefaultEnableChance(1000).setAddedVersion("4.5");
+            .setDefaultEnableChance(1150).setAddedVersion("4.5");
     /**
      * 雪傀儡 —— 好人方中立，只在「有保暖值状态栏」的地图刷新。
      *
@@ -1523,6 +1537,48 @@ public class ModRoles {
             .setCanPickUpRevolver(true).setSpecialVigilante(true).setDefaultMax(1)
             .setDefaultEnableChance(8000)
             .setRefreshableSpecialVigilante(2000, true);
+
+    /**
+     * 民警（警长阵营 · 特殊警长，4.5 版本新增）
+     * - 警长阵营 + 特殊警长 + 被动收入；最大 1 人；生成概率 65%
+     * - 仅 12 人及以上对局、且仅大图（BIGMAP）刷新；不能被其它职业随机成其它身份
+     * - 完成 2 个任务后获得一把消音左轮（沿用警长的任务奖励链）
+     * - 目睹凶杀案获得警车、商店、逮捕 / 释放技能与 20 秒自动放人全部集中在
+     * {@link org.agmas.noellesroles.role.vigilante.CivilPoliceRole}
+     */
+    public static final ResourceLocation CIVIL_POLICE_ID = Noellesroles.id("civil_police");
+    public static SRERole CIVIL_POLICE = TMMRoles.registerRole(
+            new org.agmas.noellesroles.role.vigilante.CivilPoliceRole(
+                    CIVIL_POLICE_ID, new Color(52, 110, 208).getRGB(), true, false,
+                    SRERole.MoodType.REAL, TMMRoles.CIVILIAN.getMaxSprintTime(), false)
+                    .setRoleData(org.agmas.noellesroles.role_data.vigilante.CivilPoliceRoleData::new))
+            .setVigilanteTeam(true).setSpecialVigilante(true)
+            .setCanPickUpRevolver(true).setCanAutoAddMoney(true)
+            .setCanBeRandomedByOtherRoles(false)
+            .setDefaultMax(1).setDefaultEnableChance(6500)
+            .setDefaultEnableNeededPlayerCount(12)
+            .setSpecialMapRolesCondition((t) -> t.contains(MapSpecialFeatures.BIGMAP))
+            .setAddedVersion("4.5");
+
+    /**
+     * 空军（警长阵营 · 特殊警长，4.5 版本新增）
+     * - 警长阵营 + 特殊警长 + 被动收入；最大 1 人；生成概率 65%
+     * - 仅 18 人及以上对局、且仅飞行地图（FLY，即配置里的直升机地图）刷新
+     * - 开局自带一架直升机（血量 180）；商店与枪械集中在
+     * {@link org.agmas.noellesroles.role.vigilante.AirForceRole}
+     */
+    public static final ResourceLocation AIR_FORCE_ID = Noellesroles.id("air_force");
+    public static SRERole AIR_FORCE = TMMRoles.registerRole(
+            new org.agmas.noellesroles.role.vigilante.AirForceRole(
+                    AIR_FORCE_ID, new Color(96, 152, 224).getRGB(), true, false,
+                    SRERole.MoodType.REAL, TMMRoles.CIVILIAN.getMaxSprintTime(), false))
+            .setVigilanteTeam(true).setSpecialVigilante(true)
+            .setCanPickUpRevolver(true).setCanAutoAddMoney(true)
+            .setCanBeRandomedByOtherRoles(false)
+            .setDefaultMax(1).setDefaultEnableChance(6500)
+            .setDefaultEnableNeededPlayerCount(18)
+            .setSpecialMapRolesCondition((t) -> t.contains(MapSpecialFeatures.FLY))
+            .setAddedVersion("4.5");
 
     /**
      * 里昂（警长阵营）。
@@ -1703,7 +1759,7 @@ public class ModRoles {
     /**
      * 特警角色
      * - 属于警长阵营 (isInnocent = true, setVigilanteTeam = true)
-     * - 仅在特定地图生成（areas1/areas3/areas4/areas7/areas10）
+     * - 仅在特警地图（SWAST，由配置 swastMaps 指定）或大图（BIGMAP，由地图自身声明）生成
      * - 不能使用杀手能力 (canUseKiller = false)
      * - 真实心情系统
      * - 标准冲刺时间
@@ -1725,7 +1781,10 @@ public class ModRoles {
             .setServerGameTickEvent((player, gameComponent) -> {
                 org.agmas.noellesroles.game.roles.vigilante.swast.SwastTickHandler.serverTick(player,
                         gameComponent);
-            }).setSpecialVigilante(true).setSpecialMapRole(MapSpecialFeatures.BIGMAP)
+            }).setSpecialVigilante(true)
+            // 特警地图（SWAST，配置 swastMaps）与大图（BIGMAP，地图自身声明）都能刷新特警
+            .setSpecialMapRolesCondition((features) -> features.contains(MapSpecialFeatures.SWAST)
+                    || features.contains(MapSpecialFeatures.BIGMAP))
             .setDefaultMax(1).setDefaultEnableChance(7000);
 
     /**
@@ -3398,6 +3457,79 @@ public class ModRoles {
             .setAddedVersion("4.5");
 
     /**
+     * 灵界行者角色（Spark 联动职业）
+     * - 平民阵营（isInnocent = true），没有杀手能力
+     * - 真实心情、标准冲刺时间
+     * - 技能：灵魂离体（持续 15 秒，冷却 40 秒），原地留下玩家傀儡（玩家傀儡本体死亡则直接死亡）
+     * - 灵魂态：隐身、无敌、里世界滤镜、里世界视野、耳聋、本能隐匿；可以飞行、穿墙，最远离开本体 30 格
+     * - 第二次按技能键返回本体，并清理重置一切灵魂态附加内容
+     * - 职业相关规则全部集中在 SpiritWalkerRoleData 里
+     */
+    public static SRERole SPIRIT_WALKER = TMMRoles.registerRole(new SpiritWalkerRole(
+            SPIRIT_WALKER_ID,
+            new Color(160, 100, 220).getRGB(), // 灵魂紫 - 代表灵魂离体
+            true, // isInnocent = 平民阵营
+            false, // canUseKiller = 没有杀手能力
+            SRERole.MoodType.REAL,
+            TMMRoles.CIVILIAN.getMaxSprintTime(),
+            false // 不隐藏计分板
+    ).setRoleData(SpiritWalkerRoleData::new))
+            .setCanSeeCoin(true)
+            .setCanUseInstinctAndNightVision(false)
+            .setDefaultMax(1)
+            .addFlag("spark_link")
+            .setAddedVersion("4.5");
+
+    /**
+     * 连环杀手角色（Spark 联动职业）
+     * - 杀手阵营（isInnocent = false, canUseKiller = true）
+     * - 假心情、无限冲刺、显示计分板
+     * - 开局随机锁定一名非杀手阵营的目标（优先排除拥有无敌 / 隐身效果的玩家），目标中途获得无敌或隐身时自动更换
+     * - 目标在本能透视中显示为蓝色框
+     * - 亲手击杀目标额外获得 50 金币；若用刀 / 左轮手枪击杀，对应武器冷却减少 50%
+     * - 商店沿用杀手默认商店
+     * - 职业相关规则全部集中在 SerialKillerRoleData 里
+     */
+    public static SRERole SERIAL_KILLER = TMMRoles.registerRole(new SerialKillerRole(
+            SERIAL_KILLER_ID,
+            new Color(102, 34, 34).getRGB(), // 暗红 - 连环杀手的血色
+            false, // isInnocent = 杀手阵营
+            true, // canUseKiller = 有杀手能力
+            SRERole.MoodType.FAKE,
+            Integer.MAX_VALUE,
+            true
+    ).setRoleData(SerialKillerRoleData::new))
+            .setDefaultMax(1)
+            .addFlag("spark_link")
+            .setAddedVersion("4.5");
+
+    /**
+     * 规划大师角色（Spark 联动职业）
+     * - 平民阵营（isInnocent = true），没有杀手能力
+     * - 真实心情、标准冲刺时间
+     * - 被动「预知」：随时知道自身下一个任务的种类与刷新时间（显示在规划大师 HUD，与统一技能 HUD 结合）
+     * - 技能「推荐任务」：花费 25 金币，为准星下 32 格内、视线可及的玩家添加一项任务（不会与已有任务重复），
+     *   准星下没有人时推荐给自己；平民阵营完成后额外获得 15 金币并额外回复 25% 理智，其它阵营额外获得 5 金币；冷却 35 秒
+     * - 专属道具「任务单」（75 金币，手持时不可见）：右键 5 格内指针指向的玩家刷新其全部任务，对着空气右键刷新自己
+     * - 职业相关规则全部集中在 PlannerRoleData / PlannerRole 里
+     */
+    public static SRERole PLANNER = TMMRoles.registerRole(new PlannerRole(
+            PLANNER_ID,
+            new Color(80, 170, 255).getRGB(), // 规划蓝 - 代表规划与安排
+            true, // isInnocent = 平民阵营
+            false, // canUseKiller = 没有杀手能力
+            SRERole.MoodType.REAL,
+            TMMRoles.CIVILIAN.getMaxSprintTime(),
+            false // 不隐藏计分板
+    ).setRoleData(PlannerRoleData::new))
+            .setCanSeeCoin(true)
+            .setCanUseInstinctAndNightVision(false)
+            .setDefaultMax(1)
+            .addFlag("spark_link")
+            .setAddedVersion("4.5");
+
+
+    /**
      * 记录员角色
      * - 中立阵营 (isInnocent = false, canUseKiller = false)
      * - 假心情系统
@@ -3546,6 +3678,7 @@ public class ModRoles {
      * - 距胜利还剩1个任务时全程发光并播放音效，直至游戏结束；死亡返还所有逐日时刻并恢复正常流速
      * - 商店：200金币购买「跳过任务」
      * - 无法在命令方块事件中出现
+     * - 与迪奥（DIO）互斥生成（见 ModRoles#init 的双向互斥声明）
      */
     public static SRERole DAYWALKER = TMMRoles.registerRole(new DaywalkerRole(
             DAYWALKER_ID,
@@ -3686,10 +3819,13 @@ public class ModRoles {
     /**
      * 宿命的罪人 —— 中立独立胜利角色。
      * - 中立独立胜利（setNeutrals(true)，杀手视角不视为队友）
-     * - 通过以不同死因死去累积胜利进度（人数越多需要越多，最低 5 最高 10）
+     * - 通过以不同死因死去累积胜利进度（人数越多需要越多，区间由
+     *   {@code NoellesRolesConfig.doomedSinnerMinReasons / doomedSinnerMaxReasons} 决定）
      * - 每次非彻底死亡后在自己的房间复活，尸体数秒后消失
-     * - 同一死因死去 3 次则彻底死亡
+     * - 同一死因死去 3 次则彻底死亡；退出游戏（掉入后室）与挂机死亡直接彻底死亡且不推进进度
      * - 技能 1「命运的启示」近距离查看目标杀人方式；技能 2「重启」死亡脱离
+     * - 本能透视只能看到 30 格内的其他玩家（渲染见 RoleInstinctRegister）
+     * - 不计入其它职业的独立胜利人数结算
      * 胜利条件在 CustomWinnerClass 判定，技能在 ModRolesInitialEventRegister 注册。
      */
     public static SRERole DOOMED_SINNER = TMMRoles.registerRole(new EggRole(
@@ -3719,6 +3855,7 @@ public class ModRoles {
             .setNeutrals(true).setCanSeeTeammateKillerRole(false)
             .setCanUseInstinctAndNightVision(true)
             .setCanSeeCoin(true)
+            .setNotCountedInOtherRoleVictory(true)
             .setDefaultMax(1)
             .setDefaultEnableNeededPlayerCount(12)
             .setDefaultEnableChance(5000);
@@ -3945,7 +4082,9 @@ public class ModRoles {
             .setDefaultEnableChance(3000)
             .setDefaultMax(1)
             .setAddedVersion("4.5")
-            .addFlag("player_voted");
+            .addFlag("player_voted")
+            // 迷航者不在职业轮选模式中出现（参考游侠 ELF）
+            .setHiddenForRoleRotation(true);
 
     public static SRERole BLOOD_FEUDIST = TMMRoles.registerRole(new NormalRole(
             BLOOD_FEUDIST_ID, // 角色 ID
@@ -4325,6 +4464,7 @@ public class ModRoles {
         INVESTOR.addTwoWayOpposingRole(LENDER);
         org.agmas.noellesroles.game.roles.neutral.roulette_devil.RouletteDevilRole.register();
         org.agmas.noellesroles.game.roles.vigilante.returnvigilante.ReturnVigilanteRole.register();
+        io.wifi.starrailexpress.api.ExtendedPlayerSight.register(SWAST_ID);
         StrikerRole.register();
         org.agmas.noellesroles.game.roles.neutral.rival_blades.RivalBladesRole.register();
         // 「对立双刃锦标赛」模式注册（SREGameModes 自身标注禁止修改，故在此处登记）
@@ -4404,6 +4544,8 @@ public class ModRoles {
         // 迷航者与船长单向互斥（移除自然生成的船长）且绑定生成一个船长
         ModRoles.NAVIGATOR.addOpposingRole(ModRoles.CONDUCTOR);
         ModRoles.NAVIGATOR.addOccupationRole(ModRoles.CONDUCTOR);
+        // 迪奥与逐日者互斥生成
+        ModRoles.DIO.addTwoWayOpposingRole(ModRoles.DAYWALKER);
 
         // 粉笔大师不与其他职业互斥生成：可以与画家、记者、作家、厨师等同时出现在一局。
 

@@ -1,10 +1,13 @@
 package org.agmas.noellesroles.wheelchair;
 
+import io.wifi.starrailexpress.game.GameUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.level.GameType;
 import org.agmas.noellesroles.ModDataComponentTypes;
 import org.agmas.noellesroles.Noellesroles;
 import org.agmas.noellesroles.content.entity.WheelchairEntity;
@@ -15,10 +18,12 @@ import java.util.List;
 import java.util.Map;
 
 public final class ModularChairItem extends Item {
-    private final boolean fourWheel;
-    public ModularChairItem() { this(false); }
-    public ModularChairItem(boolean fourWheel) { super(new Properties().stacksTo(1)); this.fourWheel=fourWheel; }
-    public boolean isFourWheel() { return fourWheel; }
+    private final ChairFrame frame;
+    public ModularChairItem() { this(ChairFrame.STANDARD); }
+    public ModularChairItem(boolean fourWheel) { this(fourWheel ? ChairFrame.FOUR_WHEEL : ChairFrame.STANDARD); }
+    public ModularChairItem(ChairFrame frame) { super(new Properties().stacksTo(1)); this.frame = frame; }
+    public ChairFrame frame() { return frame; }
+    public boolean isFourWheel() { return frame == ChairFrame.FOUR_WHEEL; }
 
     public static boolean convert(WheelchairEntity original) {
         if (!(original.level() instanceof ServerLevel level) || !original.isAlive()
@@ -57,9 +62,13 @@ public final class ModularChairItem extends Item {
     @Override public void appendHoverText(net.minecraft.world.item.ItemStack stack, TooltipContext ctx,
             java.util.List<net.minecraft.network.chat.Component> tips, net.minecraft.world.item.TooltipFlag flag) {
         var assembly = stack.get(ModDataComponentTypes.CHAIR_ASSEMBLY);
-        var slots = assembly != null ? assembly.slots() : fourWheel ? ChairGuide.client.fourWheelSlots() : ChairGuide.client.slots();
+        var slots = assembly != null ? assembly.slots() : switch (frame) {
+            case BICYCLE -> ChairGuide.client.bicycleSlots();
+            case FOUR_WHEEL -> ChairGuide.client.fourWheelSlots();
+            case STANDARD -> ChairGuide.client.slots();
+        };
         tips.add(net.minecraft.network.chat.Component.translatable("chair.tip.chassis",
-            assembly != null ? assembly.modules().size() : fourWheel ? 0 : ChairGuide.client.installed(), slots.size()));
+            assembly != null ? assembly.modules().size() : frame == ChairFrame.STANDARD ? ChairGuide.client.installed() : 0, slots.size()));
         slots.values().stream().sorted(java.util.Comparator.comparing(ChairData.SlotSpec::name)).forEach(slot ->
             tips.add(net.minecraft.network.chat.Component.translatable("chair.tip.slot", ChairGuide.name(slot.name()), slot.load())));
         tips.add(net.minecraft.network.chat.Component.translatable("chair.tip.open_gunsmith").withStyle(net.minecraft.ChatFormatting.GOLD));
@@ -68,18 +77,31 @@ public final class ModularChairItem extends Item {
         var player = ctx.getPlayer();
         var level = ctx.getLevel();
         if (player == null || player.isSpectator()) return InteractionResult.PASS;
+        // 禁止右键交互（交互封印）：不允许放置轮椅。
+        if (player.hasEffect(org.agmas.noellesroles.init.ModEffects.INTERACT_BANED)) return InteractionResult.CONSUME;
         if (level.isClientSide) return InteractionResult.SUCCESS;
         var lockId = ctx.getItemInHand().get(ModDataComponentTypes.WHEELCHAIR_LOCK);
         if (!WheelchairLockItem.requireAccess(player, lockId)) return InteractionResult.FAIL;
         var chair = ModEntities.MODULAR_CHAIR.create(level);
         if (chair == null) return InteractionResult.FAIL;
-        BlockPos pos = ctx.getClickedPos().relative(ctx.getClickedFace());
-        chair.moveTo(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, player.getYRot(), 0);
+        if (player instanceof ServerPlayer serverPlayer
+                && serverPlayer.gameMode.getGameModeForPlayer() == GameType.ADVENTURE
+                && GameUtils.isGameRunning(serverPlayer)) {
+            chair.moveTo(player.getX(), player.getY(), player.getZ(), player.getYRot(), 0);
+            // 玩家与轮椅共享生成位置，只检查轮椅碰撞箱是否与方块重叠。
+            if (level.getBlockCollisions(chair, chair.getBoundingBox()).iterator().hasNext()) {
+                return InteractionResult.FAIL;
+            }
+        } else {
+            BlockPos pos = ctx.getClickedPos().relative(ctx.getClickedFace());
+            chair.moveTo(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, player.getYRot(), 0);
+            if (!level.noCollision(chair)) return InteractionResult.FAIL;
+        }
         chair.yBodyRot = chair.yBodyRotO = chair.yHeadRot = chair.yHeadRotO = chair.getYRot();
-        if (!level.noCollision(chair)) return InteractionResult.FAIL;
-        chair.setFourWheel(fourWheel);
+        chair.setFrame(frame);
         chair.restore(ctx.getItemInHand().getOrDefault(ModDataComponentTypes.CHAIR_ASSEMBLY,
-            fourWheel ? ChairCatalog.INSTANCE.fourWheel : ChairCatalog.INSTANCE.chassis));
+            frame.template()));
+        chair.restoreBearingAngles(ctx.getItemInHand());
         chair.setVehicleLock(lockId);
         if (!level.addFreshEntity(chair)) return InteractionResult.FAIL;
         ctx.getItemInHand().consume(1, player);

@@ -29,10 +29,10 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.item.ItemStack;
-import org.agmas.noellesroles.client.gunfx.GunTracers;
 import org.agmas.noellesroles.content.entity.UndeadEntity;
 import org.agmas.noellesroles.init.ModEffects;
 import org.agmas.noellesroles.init.ModItems;
+import org.agmas.noellesroles.vehicle.VehicleGunfire;
 import org.jetbrains.annotations.NotNull;
 
 public record ZeroOneFiveShootPayload(int target) implements CustomPacketPayload {
@@ -69,7 +69,9 @@ public record ZeroOneFiveShootPayload(int target) implements CustomPacketPayload
                 return;
             }
 
-            var aimed = player.serverLevel().getEntity(payload.target());
+            var shot = VehicleGunfire.resolve(player, player.serverLevel().getEntity(payload.target()), 30.0D, false);
+            shot.damageHandgun(player, mainHandStack);
+            var aimed = shot.target();
             if (aimed instanceof ServerPlayer target
                     && GameUtils.isPlayerAliveAndSurvival(target)
                     && target.distanceToSqr(player) < 30 * 30) {
@@ -80,7 +82,8 @@ public record ZeroOneFiveShootPayload(int target) implements CustomPacketPayload
                 ZeroOneFiveGunItem.onHitDummy(player, dummy);
             } else if (aimed instanceof UndeadEntity undead
                     && undead.distanceToSqr(player) < 30 * 30) {
-                if (undead.shotByGun(player) && !undead.isLordSummoned()) {
+                // 打掉亡灵不算「打中人」：这一枪不消耗枪械冷却（含客户端本地写入的冷却），可以接着开枪。
+                if (undead.shotByGun(player)) {
                     player.getCooldowns().removeCooldown(mainHandStack.getItem());
                 }
             }
@@ -92,8 +95,7 @@ public record ZeroOneFiveShootPayload(int target) implements CustomPacketPayload
                     TMMSounds.ITEM_REVOLVER_SHOOT, SoundSource.PLAYERS, 5f,
                     0.7f + player.getRandom().nextFloat() * .1f - .05f);
 
-            GunTracers.broadcast(player,
-                    payload.target() >= 0 ? player.serverLevel().getEntity(payload.target()) : null, 30.0D);
+            shot.trace(player, 30.0D);
 
             for (ServerPlayer tracking : PlayerLookup.tracking(player)) {
                 PacketTracker.sendToClient(tracking, new ShootMuzzleS2CPayload(player.getId()));

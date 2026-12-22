@@ -114,6 +114,7 @@ import org.agmas.noellesroles.content.block_entity.SupplyCrateBlockEntity;
 import org.agmas.noellesroles.content.block_entity.VendingMachinesBlockEntity;
 import org.agmas.noellesroles.content.effects.TimeStopEffect;
 import org.agmas.noellesroles.content.entity.LockEntity;
+import org.agmas.noellesroles.client.intro.IntroMarkup;
 import org.agmas.noellesroles.content.entity.SREMinecart;
 import org.agmas.noellesroles.content.entity.WheelchairEntityModel;
 import org.agmas.noellesroles.content.entity.WheelchairEntityRenderer;
@@ -250,6 +251,8 @@ public class NoellesrolesClient implements ClientModInitializer {
                     var player = Minecraft.getInstance().player;
                     return player == null || !player.hasEffect(ModEffects.UNSTABLE_SHIFT);
                 });
+        org.agmas.noellesroles.client.dragon.DragonClient.register();
+        org.agmas.noellesroles.vehicle.client.VehicleClient.register();
         // 思索扩展：必须在 PondererLib 场景注册之前完成，供职业教程使用自定义步骤
         io.wifi.starrailexpress.client.ponder.PonderSreRegistration.register();
         org.agmas.noellesroles.client.roulette.RouletteClient.register();
@@ -367,6 +370,12 @@ public class NoellesrolesClient implements ClientModInitializer {
                 minecraft.screen.onClose();
             }
         });
+        // 神父「天堂制造」：退出世界 / 重新进服也要清掉客户端残留（顶视相机、移动锁、滤镜、时钟 HUD）。
+        // 只挂游戏结束事件不够：玩家在加速 / 终章阶段退出再进，静态状态会跨存档、跨服务器带到下一局。
+        ClientPlayConnectionEvents.DISCONNECT.register(
+                (handler, client) -> client.execute(PriestHeavenClient::reset));
+        ClientPlayConnectionEvents.JOIN.register(
+                (handler, sender, client) -> client.execute(PriestHeavenClient::reset));
         // 注册HUD渲染
         org.agmas.noellesroles.client.RefugeeDesperadoClientFx.register();
         org.agmas.noellesroles.client.LegendRingClientFx.register();
@@ -643,7 +652,8 @@ public class NoellesrolesClient implements ClientModInitializer {
         EntityRendererRegistry.register(ModEntities.STAR,
                 org.agmas.noellesroles.client.renderer.StarProjectileRenderer::new);
         EntityRendererRegistry.register(ModEntities.NIAOSHOU_SHOU_MISSILE,
-                net.minecraft.client.renderer.entity.ThrownItemRenderer::new);
+                org.agmas.noellesroles.vehicle.client.TankShellRenderer::new);
+        org.agmas.noellesroles.client.renderer.LauncherAnimation.register();
         EntityRendererRegistry.register(ModEntities.PORTABLE_CAMERA,
                 org.agmas.noellesroles.client.renderer.PortableCameraRenderer::new);
 
@@ -700,6 +710,7 @@ public class NoellesrolesClient implements ClientModInitializer {
         org.agmas.noellesroles.client.chalk.ChalkClientManager.register();
         org.agmas.noellesroles.client.chalk.ChalkMarkWorldRenderer.register();
         org.agmas.noellesroles.client.chalk.ChalkMarkAimHud.register();
+        org.agmas.noellesroles.client.hud.HeldItemInspectionHud.register();
         CommonClientHudRenderer.registerRenderersEvent();
         WorldRenderEvents.AFTER_TRANSLUCENT.register((renderContext) -> {
             TaskBlockOverlayRenderer.render(renderContext);
@@ -717,6 +728,8 @@ public class NoellesrolesClient implements ClientModInitializer {
             TaskBlockOverlayRenderer.flushLines();
         });
         RoleInstinctRegister.registerInstinctEvents();
+        DistantInstinctClient.register();
+        org.agmas.noellesroles.game.instinct.ExtendedSightClient.register();
         BeeFamilyClientManager.registerEvents();
         // 怨灵：接收附身状态同步，供屏幕中央下方 HUD 提示使用
         org.agmas.noellesroles.game.modifier.vengeful_spirit.client.VengefulSpiritClientState.register();
@@ -928,6 +941,8 @@ public class NoellesrolesClient implements ClientModInitializer {
         });
         // 幽露自由摄像机：每 tick 推进（相机移动/位置上报/ESC 取消/球烟内缓存）
         ClientTickEvents.END_CLIENT_TICK.register(YouluFreeCamClient::tick);
+        // 灵界行者：灵魂离体期间关闭本地玩家碰撞（穿墙）
+        ClientTickEvents.END_CLIENT_TICK.register(SpiritWalkerClient::tick);
         // 幽露自由摄像机进入/退出
         ClientPlayNetworking.registerGlobalReceiver(
                 org.agmas.noellesroles.packet.YouluFreeCamS2CPacket.ID,
@@ -1835,6 +1850,11 @@ public class NoellesrolesClient implements ClientModInitializer {
         // 4. 设置物品回调
         setupItemCallbacks();
 
+        net.minecraft.client.renderer.item.ItemProperties.register(ModItems.CHAIR_ENGINE_BAY, Noellesroles.id("hood_open"),
+                (stack, world, entity, seed) -> {
+                    var bay = stack.get(org.agmas.noellesroles.ModDataComponentTypes.CHAIR_MODULE);
+                    return bay != null && bay.enabled() ? 1f : 0f;
+                });
         net.minecraft.client.renderer.item.ItemProperties.register(ModItems.ANGLER_ROD,
                 ResourceLocation.withDefaultNamespace("cast"), (stack, world, entity, seed) -> {
                     if (entity == null) {
@@ -2179,11 +2199,12 @@ public class NoellesrolesClient implements ClientModInitializer {
 
     public void tooltipHelper(Item item, ItemStack itemStack, List<Component> list) {
         if (itemStack.is(item)) {
-            list.addAll(
-                    TextUtils.getTooltipForItem(item, Style.EMPTY.withColor(TMMItemTooltips.REGULAR_TOOLTIP_COLOR)));
+            for (Component line : TextUtils.getTooltipForItem(item,
+                    Style.EMPTY.withColor(TMMItemTooltips.REGULAR_TOOLTIP_COLOR))) {
+                list.add(IntroMarkup.readable(line, item));
+            }
         }
     }
-
     public static boolean isPlayerInAdventureMode(net.minecraft.world.entity.player.Player targetPlayer) {
         if (targetPlayer == null) {
             return false;

@@ -63,6 +63,7 @@ import net.minecraft.world.item.enchantment.Enchantments;
 import org.agmas.noellesroles.commands.BroadcastCommand;
 import org.agmas.noellesroles.config.NoellesRolesConfig;
 import org.agmas.noellesroles.content.item.TimeStopClock;
+import org.agmas.noellesroles.content.item.ConspiracyPageShopEntry;
 import org.agmas.noellesroles.content.item.ToxinShopEntry;
 import org.agmas.noellesroles.role_data.innocence.AccountantRoleData;
 import org.agmas.noellesroles.role_data.innocence.SingerRoleData;
@@ -108,6 +109,8 @@ public class RoleShopHandler {
     /** 破法者商店：破法药剂的价格（金币） */
     private static final int SPELLBREAKER_POTION_PRICE = 35;
 
+    /** 散相核心的注册名只在首次用到时解析一次；原先每 tick 都 toString 生成新字符串。 */
+    private static String scattererCoreItemKey;
     private static void registerScattererCorePrice() {
         // 付款前解析动态价的兜底；无玩家的静态价格表继续使用 0 人时的基价。
         ShopEvents.MODIFY_ENTRIES.register((role, player, entries) -> {
@@ -124,11 +127,21 @@ public class RoleShopHandler {
         int size = ScattererRoleData.matchSize(player);
         if (size <= 0) return;
         DynamicShopComponent shop = DynamicShopComponent.KEY.get(player);
-        String item = BuiltInRegistries.ITEM.getKey(ModItems.SCATTER_CORE).toString();
+        String item = scattererCoreKey();
         if (!shop.hasModifier(item)) {
             int basePrice = ScattererRoleData.corePrice(0);
             shop.setMultiplier(item, ScattererRoleData.corePrice(size) / (double) basePrice);
         }
+    }
+
+    /** 懒解析散相核心的物品注册名；原先每次同步都要重新拼一遍字符串。 */
+    private static String scattererCoreKey() {
+        String key = scattererCoreItemKey;
+        if (key == null) {
+            key = BuiltInRegistries.ITEM.getKey(ModItems.SCATTER_CORE).toString();
+            scattererCoreItemKey = key;
+        }
+        return key;
     }
 
     private static boolean hasNetCopDreamWeapon(Player player) {
@@ -576,10 +589,8 @@ public class RoleShopHandler {
 
         // 阴谋家商店
         {
-            CONSPIRATOR_SHOP.add(new ShopEntry(
-                    ModItems.CONSPIRACY_PAGE.getDefaultInstance(),
-                    100,
-                    ShopEntry.Type.TOOL));
+            // 阴谋书页：基础价 100，每次购买后降价 10，第 3 次购买起停在最低价 80
+            CONSPIRATOR_SHOP.add(new ConspiracyPageShopEntry());
 
             CONSPIRATOR_SHOP.add(new KillerKnifeShopEntry(
                     SREConfig.instance().knifePrice));
@@ -1408,7 +1419,7 @@ public class RoleShopHandler {
             // 绳索（拉人）
             SUPER_LOOSE_END_SHOP.add(new ShopEntry(
                     ModItems.ROPE.getDefaultInstance(),
-                    125,
+                    200,
                     ShopEntry.Type.TOOL));
             // 鞘翅
             SUPER_LOOSE_END_SHOP.add(new ShopEntry(
@@ -1442,7 +1453,7 @@ public class RoleShopHandler {
             // 绳索（拉人）
             GHOST_LOOSE_END_SHOP.add(new ShopEntry(
                     ModItems.ROPE.getDefaultInstance(),
-                    125,
+                    300,
                     ShopEntry.Type.TOOL));
             // 鞘翅
             GHOST_LOOSE_END_SHOP.add(new ShopEntry(
@@ -3003,8 +3014,8 @@ public class RoleShopHandler {
                     List.of(
                             new ShopEntry(TMMItems.NOTE.getDefaultInstance(), 10, ShopEntry.Type.TOOL),
                             new ShopEntry(ModItems.GIANT_NOTE.getDefaultInstance(), 50, ShopEntry.Type.TOOL),
-                            new ShopEntry(ModItems.CAMERA_HELMET.getDefaultInstance(), 100, ShopEntry.Type.TOOL),
-                            new ShopEntry(ModItems.REPORTER_TERMINAL.getDefaultInstance(), 150,
+                            new ShopEntry(ModItems.CAMERA_HELMET.getDefaultInstance(), 75, ShopEntry.Type.TOOL),
+                            new ShopEntry(ModItems.REPORTER_TERMINAL.getDefaultInstance(), 112,
                                     ShopEntry.Type.TOOL) {
                                 @Override
                                 public boolean canBuy(@NotNull Player player) {

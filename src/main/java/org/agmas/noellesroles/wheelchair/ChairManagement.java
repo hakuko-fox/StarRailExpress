@@ -19,6 +19,7 @@ import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import org.agmas.noellesroles.ModDataComponentTypes;
 import org.agmas.noellesroles.Noellesroles;
+import org.agmas.noellesroles.init.ModEffects;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.*;
@@ -153,10 +154,10 @@ public final class ChairManagement {
             return chair == null ? WheelchairAssembly.DEFAULT_SLOT_LIMIT : chair.slotLimit();
         }
 
-        boolean fourWheel(ServerPlayer p) {
-            if (isItemMode()) return itemState.isFourWheel();
+        ChairFrame frame(ServerPlayer p) {
+            if (isItemMode()) return itemState.frame();
             var chair = resolveEntity(p);
-            return chair != null && chair.isFourWheel();
+            return chair == null ? ChairFrame.STANDARD : chair.frame();
         }
 
         long weight(ServerPlayer p, String path) {
@@ -287,7 +288,8 @@ public final class ChairManagement {
             Session s = entry.getValue();
             if (p.server != server || s.work == null) continue;
             GuiWork w = s.work;
-            if (!s.isValid(p) || !s.isEditable(p) || !hasRequiredTool(p, w.gate)) {
+            if (!s.isValid(p) || !s.isEditable(p) || !hasRequiredTool(p, w.gate)
+                    || p.hasEffect(ModEffects.INTERACT_BANED)) {
                 cancelWork(p, s, true);
                 continue;
             }
@@ -383,9 +385,17 @@ public final class ChairManagement {
     }
 
     private static void handle(ServerPlayer p, Request req) {
-        if ("bearing_hold".equals(req.action)) {
+        // 禁止右键交互（交互封印）：管理界面（小键盘 8 与背包内右键轮椅物品）、
+        // 模块开火、轴承切换都走自定义包与屏幕点击，客户端左右键封印拦不到，必须服务端拒绝。
+        if (p.hasEffect(ModEffects.INTERACT_BANED)) {
+            // 回一个空视图，让客户端收起管理界面并清掉 ChairClient 的 opening 状态。
+            ServerPlayNetworking.send(p, new View(req.entity, -1, false, ""));
+            ModularWheelchairEntity.tell(p, "interact_baned");
+            return;
+        }
+        if ("bearing_toggle".equals(req.action)) {
             if (p.getVehicle() instanceof ModularWheelchairEntity chair && chair.getId() == req.entity)
-                chair.holdBearing(p, "1".equals(req.value));
+                chair.toggleBearing(p);
             return;
         }
         if (req.action.equals("fire") || req.action.equals("leave_aim")) {
@@ -523,6 +533,7 @@ public final class ChairManagement {
                 entry.addProperty("charge", m.charge());
                 entry.addProperty("cargo", m.cargo().size());
                 entry.addProperty("enabled", m.enabled());
+                entry.addProperty("connected", m.connected());
                 var definition = ChairCatalog.INSTANCE.definitions.get(m.type());
                 if (definition != null) entry.add("properties", new Gson().toJsonTree(m.properties(definition)));
                 if (definition != null && definition.behavior().equals("cargo")) entry.addProperty("capacity", m.capacity(definition));
@@ -530,7 +541,7 @@ public final class ChairManagement {
             slots.add(key, entry);
         });
         data.addProperty("slotLimit", session.slotLimit(p));
-        data.addProperty("fourWheel", session.fourWheel(p));
+        data.addProperty("frame", session.frame(p).name());
         data.addProperty("creative", p.isCreative());
         data.addProperty("fromInventory", session.isItemMode());
         data.add("slots", slots);
@@ -563,7 +574,8 @@ public final class ChairManagement {
                 mObj.addProperty("cargo", mod.cargo().size());
                 mObj.addProperty("enabled", mod.enabled());
                 mObj.addProperty("rotation", mod.rotation());
-                if (def != null) mObj.addProperty("drive", mod.drive(def));
+                mObj.addProperty("connected", mod.connected());
+                if (def != null) mObj.add("properties", new Gson().toJsonTree(mod.properties(def)));
                 mObj.addProperty("hasTree", stack.has(ModDataComponentTypes.CHAIR_ASSEMBLY));
                 invModules.add(mObj);
             }

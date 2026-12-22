@@ -65,6 +65,7 @@
     "world.ServerLevelParticleMixin",
     "server.ChunkMapInvoker",
     "server.ArenaViewerChunkMapMixin",
+    "server.PlayerChunkSenderMixin",
     "server.ArenaViewerEntityTrackingMixin"
   ],
   "injectors": {
@@ -169,6 +170,8 @@
     "client.ui.TooltipBackgroundRendererMixin",
     "client.vc.BetterVoiceChatVolumeManageMixin",
     "client.vc.DoubleConfigEntryMixin",
+    "client.audio.SREClientAudioSoundEngineMixin",
+    "client.audio.SREClientAudioOptionsMixin",
     "compat.iris.IrisWorldTextBatchingSourceMixin",
     "compat.iris.IrisShaderPackFogMixin",
     "compat.lightspeed.GlobalCacheMixin",

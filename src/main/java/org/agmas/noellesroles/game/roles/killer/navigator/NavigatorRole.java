@@ -11,6 +11,7 @@ import io.wifi.starrailexpress.cca.SREWorldBlackoutComponent;
 import io.wifi.starrailexpress.event.AllowGameEnd;
 import io.wifi.starrailexpress.event.AllowPlayerWin;
 import io.wifi.starrailexpress.event.GameplayExtensionEvents;
+import io.wifi.starrailexpress.event.SurvivingCountEvents;
 import io.wifi.starrailexpress.event.OnKillPlayerTriggered;
 import io.wifi.starrailexpress.event.OnPlayerDeathWithKiller;
 import io.wifi.starrailexpress.game.GameUtils;
@@ -58,7 +59,9 @@ import pro.fazeclan.river.stupid_express.StupidExpress;
 import java.awt.Color;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
 
 /**
  * 迷航者（Navigator）- 杀手阵营。
@@ -244,14 +247,7 @@ public class NavigatorRole extends NormalRole {
             if (roleAssignments == null || roleAssignments.isEmpty()) {
                 return;
             }
-            for (var entry : roleAssignments.entrySet()) {
-                if (ModRoles.NAVIGATOR.equals(entry.getValue())) {
-                    entry.setValue(ModRoles.CONDUCTOR);
-                    Harpymodloader.FORCED_MODDED_MODIFIER
-                            .computeIfAbsent(entry.getKey().getUUID(), k -> new ArrayList<>())
-                            .add(NRModifiers.LOST_WAY);
-                }
-            }
+            applyLostWayDisguiseForPlayers(roleAssignments);
         });
 
         // 迷途修饰符：阻止随平民/时间获胜，随杀手一同获胜
@@ -267,6 +263,20 @@ public class NavigatorRole extends NormalRole {
                 return TrueFalseResult.TRUE;
             }
             return TrueFalseResult.PASS;
+        });
+
+        // 迷途修饰符：存活人数结算时一律计入杀手一侧，不计入好人一侧
+        // （否则迷途船长会被当成最后一名好人，既判不出杀手胜、又拦下平民/时间胜，直接锁局）
+        SurvivingCountEvents.SURVIVING_COUNT.register((player, team) -> {
+            WorldModifierComponent modifiers = WorldModifierComponent.KEY.maybeGet(player.level()).orElse(null);
+            if (modifiers == null || !modifiers.isModifier(player, NRModifiers.LOST_WAY)) {
+                return null;
+            }
+            return switch (team) {
+                case INNOCENT -> Boolean.FALSE;
+                case KILLER -> Boolean.TRUE;
+                default -> null;
+            };
         });
 
         // 防止最后一名杀手阵亡时迷途船长还没来得及转职就被直接判负
@@ -353,6 +363,73 @@ public class NavigatorRole extends NormalRole {
         });
     }
 
+    // ────────────────────────────── 迷航者的潜伏落位 ──────────────────────────────
+
+    /**
+     * 单个玩家的迷航者落位：把「迷航者」换成潜伏船长，并为其登记强制的「迷途」修饰符。
+     *
+     * <p>随机模式在 {@code OnGamePlayerRolesConfirm} 事件里统一处理；自选 / 轮选 / 海选这类不走该事件的
+     * 选角模式（它们直接把玩家选择的职业发下去）要在发职业之前逐个调用本方法，否则选到迷航者的玩家
+     * 会直接以迷航者本体开局，跳过潜伏与觉醒流程。
+     *
+     * @param role     玩家选到的职业
+     * @param playerId 该玩家的 UUID
+     * @return 应当真正发放的职业（迷航者 → 船长，其余原样返回）
+     */
+    public static SRERole resolveLostWayDisguise(SRERole role, UUID playerId) {
+        if (!ModRoles.NAVIGATOR.equals(role)) {
+            return role;
+        }
+        queueLostWayModifier(playerId);
+        return ModRoles.CONDUCTOR;
+    }
+
+    /**
+     * 把分配结果里的迷航者落成「潜伏船长 + 迷途修饰符」。
+     *
+     * <p>「迷途」修饰符登记进 {@code Harpymodloader.FORCED_MODDED_MODIFIER}，由随后的
+     * {@code assignModifiers} 像随机模式一样强制发放。
+     *
+     * @param roleAssignments 玩家 UUID → 职业，会被就地修改（迷航者 → 船长）
+     * @return 是否发生了替换
+     */
+    public static boolean applyLostWayDisguise(Map<UUID, SRERole> roleAssignments) {
+        return applyLostWayDisguise(roleAssignments, id -> id);
+    }
+
+    /**
+     * 与 {@link #applyLostWayDisguise(Map)} 相同，键为 {@code Player}（供 {@code OnGamePlayerRolesConfirm} 使用）。
+     */
+    public static boolean applyLostWayDisguiseForPlayers(Map<Player, SRERole> roleAssignments) {
+        return applyLostWayDisguise(roleAssignments, player -> player == null ? null : player.getUUID());
+    }
+
+    private static <K> boolean applyLostWayDisguise(Map<K, SRERole> roleAssignments, Function<K, UUID> idOf) {
+        if (roleAssignments == null || roleAssignments.isEmpty()) {
+            return false;
+        }
+        boolean changed = false;
+        for (var entry : roleAssignments.entrySet()) {
+            SRERole original = entry.getValue();
+            SRERole replaced = resolveLostWayDisguise(original, idOf.apply(entry.getKey()));
+            if (replaced != original) {
+                entry.setValue(replaced);
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    /** 为指定玩家登记强制的「迷途」修饰符。 */
+    private static void queueLostWayModifier(UUID playerId) {
+        if (playerId == null) {
+            return;
+        }
+        Harpymodloader.FORCED_MODDED_MODIFIER
+                .computeIfAbsent(playerId, k -> new ArrayList<>())
+                .add(NRModifiers.LOST_WAY);
+    }
+
     private static List<RoleInstance> ensureSingleConductorWithNavigator(List<RoleInstance> original) {
         if (original == null || original.isEmpty()) {
             return original;
@@ -423,8 +500,12 @@ public class NavigatorRole extends NormalRole {
         }
         List<ServerPlayer> candidates = new ArrayList<>();
         int aliveKillers = 0;
+        // 觉醒判定的「存活杀手数」按真实杀手口径统计：迷途船长在结算中已计为杀手（见存活人数覆盖），
+        // 这里若把他们也算进去，觉醒门槛会平白抬高一名杀手，故显式排除迷途修饰符持有者。
+        WorldModifierComponent modifiers = WorldModifierComponent.KEY.maybeGet(level).orElse(null);
         for (ServerPlayer sp : level.getPlayers(GameUtils::isPlayerAliveAndSurvival)) {
-            if (game.canIncreaseSurvivingKillers(sp)) {
+            boolean lostWay = modifiers != null && modifiers.isModifier(sp, NRModifiers.LOST_WAY);
+            if (!lostWay && game.canIncreaseSurvivingKillers(sp)) {
                 aliveKillers++;
             }
             if (isLostWayConductor(sp)) {

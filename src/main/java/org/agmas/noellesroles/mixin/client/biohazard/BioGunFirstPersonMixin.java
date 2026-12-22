@@ -37,19 +37,17 @@ public class BioGunFirstPersonMixin {
             MultiBufferSource buffer,
             int packedLight,
             CallbackInfo ci) {
-        if (player == null || !(stack.getItem() instanceof BioGunItem gunItem)) {
-            return;
-        }
+        if (player == null || !(stack.getItem() instanceof BioGunItem gunItem)) return;
+        int side = (hand == InteractionHand.MAIN_HAND) == (player.getMainArm() == HumanoidArm.RIGHT) ? 1 : -1;
         BiohazardGunSpec spec = gunItem.spec();
-        if (hand == InteractionHand.MAIN_HAND) {
+        if (hand == InteractionHand.MAIN_HAND || !(player.getMainHandItem().getItem() instanceof BioGunItem)) {
             BioGunClientAnimState.updateLocalPose(player, spec);
         }
-        int side = hand == InteractionHand.MAIN_HAND
-                ? (player.getMainArm() == HumanoidArm.RIGHT ? 1 : -1)
-                : (player.getMainArm() == HumanoidArm.RIGHT ? -1 : 1);
 
         BioGunClientAnimState.SampledAnim anim = BioGunClientAnimState.sample(player.getUUID());
-        float ads = anim.reloading ? 0.0F : (1.0F - (1.0F - anim.adsProgress) * (1.0F - anim.adsProgress) * (1.0F - anim.adsProgress));
+        float invAim = 1.0F - anim.poseAim;
+        float ads = 1.0F - invAim * invAim * invAim;
+        boolean breach = org.agmas.noellesroles.game.modes.breach.client.BreachClient.active();
         float hipScale = 1.0F - ads;
         float tx = (anim.swayX * 0.7F + anim.walkBobX) * hipScale;
         float ty = (anim.swayY * 0.7F + anim.walkBobY + anim.verticalInertia) * hipScale;
@@ -57,6 +55,11 @@ public class BioGunFirstPersonMixin {
         float rx = 0.0F;
         float ry = 0.0F;
         float rz = anim.swayRoll * hipScale;
+        if (breach) {
+            tx *= .42f;
+            ty *= .44f;
+            rz *= .28f;
+        }
 
         // 切枪上提过渡
         if (anim.equipProgress < 0.999F) {
@@ -69,9 +72,9 @@ public class BioGunFirstPersonMixin {
 
         // 呼吸轻微浮动 + 蹲姿侧倾战术据枪
         float breath = (player.tickCount + partialTicks) * 0.09F;
-        ty += Mth.sin(breath) * 0.004F * (1.0F - anim.braceProgress * 0.7F) * hipScale;
-        if (anim.braceProgress > 0.005F && !anim.reloading && ads < 0.85F) {
-            float b = anim.braceProgress * (1.0F - ads);
+        if (!breach) ty += Mth.sin(breath) * 0.004F * (1.0F - anim.braceProgress * 0.7F) * hipScale;
+        if (anim.braceProgress > 0) {
+            float b = anim.braceProgress * (1.0F - ads) * (breach ? .25f : 1f);
             tx -= 0.072F * b * side;
             ty += 0.022F * b;
             rz += 14.0F * b * side;
@@ -89,12 +92,13 @@ public class BioGunFirstPersonMixin {
         ry += (compact ? 10 : 8) * hipScale * side;
         rz -= (compact ? 4 : light ? 3 : 1.5F) * hipScale * side;
 
-        if (player.isSprinting() && ads < 0.05F) {
+        float run = anim.runProgress * hipScale * (breach ? .65f : 1f);
+        if (run > 0) {
             float t = (player.tickCount + partialTicks) * 0.45F;
-            tx += -0.055F * side + Mth.sin(t) * 0.022F * side;
-            ty -= 0.045F + Math.abs(Mth.cos(t)) * 0.018F;
-            ry += 20.0F * side;
-            rx -= 12.0F;
+            tx += (-0.055F + Mth.sin(t) * 0.022F) * side * run;
+            ty -= (0.045F + Math.abs(Mth.cos(t)) * 0.018F) * run;
+            ry += 20.0F * side * run;
+            rx -= 12.0F * run;
         }
 
         // 欠阻尼弹簧后坐（按枪械后坐力等级缩放，开镜时略微收敛保持视野）
@@ -102,7 +106,7 @@ public class BioGunFirstPersonMixin {
             float kick = anim.recoil;
             float kickScale = Math.min(1.75F, 0.96F + spec.recoilPitch * 0.36F);
             float adsKickDamp = 1.0F - 0.42F * ads;
-            float k = kick * kickScale * adsKickDamp;
+            float k = kick * kickScale * adsKickDamp * (breach ? .68f : 1f);
             tz += (heavy ? 0.083F : 0.064F) * k;
             ty += 0.014F * k;
             rx += (compact ? 9.6F : heavy ? 5.2F : 6.9F) * k;
@@ -111,10 +115,10 @@ public class BioGunFirstPersonMixin {
         }
 
         // 四段式战术换弹（抬枪露出弹仓 -> 退弹匣 -> 拍入新弹匣 -> 拉栓锁定）
-        if (anim.reloading) {
+        if (anim.reloadWeight > 0) {
             float p = anim.reloadProgress;
             float lift = p < 0.18F ? p / 0.18F : (p > 0.84F ? (1.0F - p) / 0.16F : 1.0F);
-            lift = lift * lift * (3 - 2 * lift);
+            lift = lift * lift * (3 - 2 * lift) * anim.reloadWeight;
             ty -= (compact ? 0.045F : 0.066F) * lift;
             tx -= 0.055F * lift * side;
             rx -= (heavy ? 9 : 14) * lift;
@@ -122,19 +126,20 @@ public class BioGunFirstPersonMixin {
             rz -= (spec.hasRevolvingCylinder() ? 49 : heavy ? 15 : 26) * lift * side;
 
             if (p >= 0.56F && p <= 0.70F) {
-                float slap = Mth.sin(((p - 0.56F) / 0.14F) * (float) Math.PI);
+                float slap = Mth.sin(((p - 0.56F) / 0.14F) * (float) Math.PI) * anim.reloadWeight;
                 ty += 0.040F * slap;
                 rx += 5.0F * slap;
             }
             if (p > 0.72F && p < 0.94F) {
-                float rack = Mth.sin(((p - 0.72F) / 0.22F) * (float) Math.PI);
+                float rack = Mth.sin(((p - 0.72F) / 0.22F) * (float) Math.PI) * anim.reloadWeight;
                 tz += 0.048F * rack;
                 rz += 7.0F * rack * side;
             }
-        } else if (anim.inspectProgress > 0.002F) {
+        }
+        if (anim.inspectWeight > 0) {
             float p = anim.inspectProgress;
             float env = p < 0.22F ? (p / 0.22F) : (p > 0.78F ? (1.0F - p) / 0.22F : 1.0F);
-            float ease = env * env * (3.0F - 2.0F * env);
+            float ease = env * env * (3.0F - 2.0F * env) * anim.inspectWeight;
             tx -= 0.085F * ease * side;
             ty += 0.038F * ease;
             tz += 0.045F * ease;
@@ -142,7 +147,7 @@ public class BioGunFirstPersonMixin {
             ry += (compact ? 58 : heavy ? 33 : 43) * ease * side;
             rz -= 24.0F * ease * side;
             if (p >= 0.35F && p <= 0.70F) {
-                float flip = Mth.sin(((p - 0.35F) / 0.35F) * (float) Math.PI);
+                float flip = Mth.sin(((p - 0.35F) / 0.35F) * (float) Math.PI) * anim.inspectWeight;
                 rz += 18.0F * flip * side;
             }
         }

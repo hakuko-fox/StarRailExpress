@@ -15,10 +15,12 @@
 
 package org.agmas.noellesroles.content.item;
 
+import io.wifi.starrailexpress.game.GameUtils;
 import io.wifi.starrailexpress.index.TMMBlocks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.stats.Stats;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -29,13 +31,16 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.gameevent.GameEvent;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 import org.agmas.noellesroles.ModDataComponentTypes;
 import org.agmas.noellesroles.content.entity.WheelchairEntity;
 import org.agmas.noellesroles.init.ModEntities;
+import org.agmas.noellesroles.init.ModEffects;
 import org.agmas.noellesroles.init.ModItems;
 import org.agmas.noellesroles.wheelchair.WheelchairLockItem;
 
@@ -77,34 +82,49 @@ public class WheelchairItem extends Item {
       if (player == null || player.getCooldowns().isOnCooldown(ModItems.WHEELCHAIR)) {
          return InteractionResult.PASS;
       }
-      if (!(level instanceof ServerLevel)) {
+      // 禁止右键交互（交互封印）：有该药水效果的玩家不允许放置轮椅。
+      if (player.hasEffect(ModEffects.INTERACT_BANED)) {
+         return InteractionResult.CONSUME;
+      }
+      if (!(level instanceof ServerLevel serverLevel)) {
          return InteractionResult.SUCCESS;
       } else {
          ItemStack itemStack = useOnContext.getItemInHand();
          var lockId = itemStack.get(ModDataComponentTypes.WHEELCHAIR_LOCK);
          if (!WheelchairLockItem.requireAccess(player, lockId)) return InteractionResult.FAIL;
 
-         BlockPos blockPos = useOnContext.getClickedPos();
-         Direction direction = useOnContext.getClickedFace();
-         BlockState blockState = level.getBlockState(blockPos);
-
-         BlockPos blockPos2;
-         if (blockState.getCollisionShape(level, blockPos).isEmpty()) {
-            blockPos2 = blockPos;
+         WheelchairEntity wheelchair;
+         Vec3 eventPos;
+         if (player instanceof ServerPlayer serverPlayer
+               && serverPlayer.gameMode.getGameModeForPlayer() == GameType.ADVENTURE
+               && GameUtils.isGameRunning(serverPlayer)) {
+            wheelchair = ModEntities.WHEELCHAIR.create(serverLevel);
+            if (wheelchair == null) return InteractionResult.FAIL;
+            wheelchair.moveTo(player.getX(), player.getY(), player.getZ(), player.getYRot(), 0);
+            // 玩家与轮椅共享生成位置，只检查轮椅碰撞箱是否与方块重叠。
+            if (level.getBlockCollisions(wheelchair, wheelchair.getBoundingBox()).iterator().hasNext()) {
+               return InteractionResult.FAIL;
+            }
+            if (!serverLevel.addFreshEntity(wheelchair)) return InteractionResult.FAIL;
+            eventPos = wheelchair.position();
          } else {
-            blockPos2 = blockPos.relative(direction);
+            BlockPos blockPos = useOnContext.getClickedPos();
+            Direction direction = useOnContext.getClickedFace();
+            BlockState blockState = level.getBlockState(blockPos);
+            BlockPos spawnPos = blockState.getCollisionShape(level, blockPos).isEmpty()
+                  ? blockPos : blockPos.relative(direction);
+            wheelchair = ModEntities.WHEELCHAIR.spawn(serverLevel, itemStack, player, spawnPos,
+                  MobSpawnType.SPAWN_EGG, true, !Objects.equals(blockPos, spawnPos) && direction == Direction.UP);
+            eventPos = Vec3.atCenterOf(blockPos);
          }
-         var we = ModEntities.WHEELCHAIR.spawn((ServerLevel) level, itemStack, useOnContext.getPlayer(), blockPos2,
-               MobSpawnType.SPAWN_EGG, true,
-               !Objects.equals(blockPos, blockPos2) && direction == Direction.UP);
-         useOnContext.getPlayer().getCooldowns().addCooldown(ModItems.WHEELCHAIR, 40);
-         if (we != null) {
-            we.setVehicleLock(lockId);
-            we.setYRot(useOnContext.getPlayer().getYRot());
+         player.getCooldowns().addCooldown(ModItems.WHEELCHAIR, 40);
+         if (wheelchair != null) {
+            wheelchair.setVehicleLock(lockId);
+            wheelchair.setYRot(player.getYRot());
 
-            we.durability = (itemStack.getMaxDamage() - itemStack.getDamageValue()) * 20;
-            itemStack.consume(1, useOnContext.getPlayer());
-            level.gameEvent(useOnContext.getPlayer(), GameEvent.ENTITY_PLACE, blockPos);
+            wheelchair.durability = (itemStack.getMaxDamage() - itemStack.getDamageValue()) * 20;
+            itemStack.consume(1, player);
+            level.gameEvent(player, GameEvent.ENTITY_PLACE, eventPos);
          }
 
          return InteractionResult.CONSUME;
@@ -115,6 +135,10 @@ public class WheelchairItem extends Item {
    public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand interactionHand) {
 
       ItemStack itemStack = player.getItemInHand(interactionHand);
+      // 禁止右键交互（交互封印）：有该药水效果的玩家不允许放置 / 骑上轮椅。
+      if (player.hasEffect(ModEffects.INTERACT_BANED)) {
+         return InteractionResultHolder.fail(itemStack);
+      }
       if (player.getCooldowns().isOnCooldown(ModItems.WHEELCHAIR)) {
          return InteractionResultHolder.pass(itemStack);
       }
@@ -150,7 +174,9 @@ public class WheelchairItem extends Item {
          player.awardStat(Stats.ITEM_USED.get(this));
          level.gameEvent(player, GameEvent.ENTITY_PLACE, entity.position());
          player.stopRiding();
-         player.startRiding(entity);
+         // 禁止右键交互（交互封印）：有该药水效果的玩家不能骑上轮椅。
+         if (!player.hasEffect(ModEffects.INTERACT_BANED))
+            player.startRiding(entity);
          player.getCooldowns().addCooldown(TMMBlocks.ACACIA_BRANCH.asItem(), 10);
 
          return InteractionResultHolder.consume(itemStack);

@@ -21,6 +21,8 @@ import io.wifi.starrailexpress.game.modes.SREMurderGameMode;
 import io.wifi.starrailexpress.game.utils.RoleInstance;
 import net.minecraft.resources.ResourceLocation;
 import org.agmas.harpymodloader.Harpymodloader;
+import org.agmas.noellesroles.game.dragon.link.DragonDraw;
+import org.agmas.noellesroles.game.roles.innocence.nurse.NurseRole;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -230,6 +232,9 @@ public class RoleAssignmentManager {
                     pairedYorus--;
                     continue;
                 }
+                // 爆炸狂与恶龙少年都需要护士；已有护士时不要再挤掉一名平民。
+                if (companion instanceof NurseRole && (companionRoles.contains(companion)
+                        || expandedRoles.stream().anyMatch(instance -> instance.role() == companion))) continue;
                 int slotsToFree = Math.max(1, companion.getOccupiedRoleCount());
                 int freed = removeRolesForCompanion(companion, expandedRoles, companionRoles, companedRoles,
                         safeProtected);
@@ -319,12 +324,10 @@ public class RoleAssignmentManager {
         for (var r : new_all_roles) {
             all_role_instances.add(new RoleInstance(UUID.randomUUID(), r));
         }
-        if (maxDepth <= 0) {
-            return all_role_instances;
-        }
         int all = killer + civilian + neutrals + neturals_for_killer + vigilante;
-        if (all == 0)
-            return all_role_instances;
+        if (maxDepth <= 0 || all == 0) {
+            return DragonDraw.balance(all_role_instances, killerPool, neutralsPool);
+        }
         List<RoleInstance> redrawn = SREMurderGameMode.getAllRoles(killer, vigilante, neutrals + neturals_for_killer, all,
                 0, killerPool, neutralsPool, vigilantePool, civilianPool, haveOccupationRoles, List.of(),
                 maxDepth - 1);
@@ -343,10 +346,10 @@ public class RoleAssignmentManager {
                 new_all_roles.add(replacement);
             }
         }
-        return all_role_instances;
+        return DragonDraw.balance(all_role_instances, killerPool, neutralsPool);
     }
 
-    private static boolean conflictsWithExisting(SRERole candidate, Collection<SRERole> existing) {
+    public static boolean conflictsWithExisting(SRERole candidate, Collection<SRERole> existing) {
         if (candidate == null || existing == null || existing.isEmpty()) {
             return false;
         }

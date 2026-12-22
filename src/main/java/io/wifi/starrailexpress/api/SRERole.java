@@ -86,6 +86,14 @@ public abstract class SRERole extends SREAbstractInfoClass {
 
     protected ResourceLocation identifier;
     protected boolean canSetSpawnInfoInConfig = true;
+    /** 是否参与低概率补偿（见 {@link LowChanceCompensation}），默认全部职业开启。 */
+    protected boolean lowChanceCompensation = true;
+    /**
+     * 低概率补偿的内部状态：最近一次拿到补偿的局序号（{@link Integer#MIN_VALUE} = 从未发放）。
+     * 一个职业只有这一个 int，不额外占用堆对象；服务器重启 / 停服时由
+     * {@link LowChanceCompensation#resetAll()} 重置。
+     */
+    private int lowChanceGrantedRound = Integer.MIN_VALUE;
     protected boolean canSeeCoin = true;
     protected boolean canSeeBodyItems = false;
     protected boolean canGetBodyItems = false;
@@ -492,6 +500,40 @@ public abstract class SRERole extends SREAbstractInfoClass {
 
     public boolean canSetSpawnInfoInConfig() {
         return this.canSetSpawnInfoInConfig;
+    }
+
+    /**
+     * 是否启用「低概率补偿」。
+     *
+     * <p>
+     * 开启时：本职业在{@code spawnInfo.enableChance} 摇中（本局真的启用）后，参与本阵营池内加权抽签的
+     * 权重会按概率高低被放大 —— 概率越小权重越高，且发放后按概率大小冷却若干局，避免连续多局拿到补偿。
+     * 详见 {@link LowChanceCompensation}。默认所有职业开启。
+     */
+    public boolean isLowChanceCompensationEnabled() {
+        return this.lowChanceCompensation;
+    }
+
+    /** 关闭（或重新开启）本职业的低概率补偿。 */
+    public SRERole setLowChanceCompensation(boolean enabled) {
+        this.lowChanceCompensation = enabled;
+        return this;
+    }
+
+    /**
+     * 低概率补偿的内部状态：该职业最近一次拿到补偿的局序号（{@link Integer#MIN_VALUE} 表示从未发放）。
+     *
+     * <p>
+     * 只由 {@link LowChanceCompensation} 读写；直接放在职业对象上而不是放进集合，是为了让这份记录
+     * 不占用任何额外的集合 / 包装对象内存。
+     */
+    int lowChanceGrantedRound() {
+        return this.lowChanceGrantedRound;
+    }
+
+    /** 写入最近一次拿到低概率补偿的局序号，仅供 {@link LowChanceCompensation} 使用。 */
+    void setLowChanceGrantedRound(int round) {
+        this.lowChanceGrantedRound = round;
     }
 
     /**
@@ -2455,14 +2497,46 @@ public abstract class SRERole extends SREAbstractInfoClass {
             return false;
         }
         var features = getMapFeatures(mapId, areasSettings);
-        if (specialMapRole != null && !specialMapRole.equals(MapSpecialFeatures.ALL)
-                && !features.contains(specialMapRole)) {
+        return matchesSpecialMapFeatures(features);
+    }
+
+    /**
+     * <b>通用判定：本职业的地图特色生成限制是否成立</b>。
+     * <p>
+     * 同时校验 {@link #specialMapRole}（单一地图特性）与
+     * {@link #specialMapRolesPredicate}（多个地图特性的组合条件）；两者都没有声明时不做限制（返回 true）。
+     * 判定口径与 {@link #canSpawnInMap(String, AreasSettings)} 一致（后者额外叠加
+     * {@link #setCanSpawnInMap} 写入的自定义地图条件）。
+     *
+     * @param features 地图特性集合（null 视为空集合）
+     * @return 是否满足本职业的地图特色限制
+     */
+    public boolean matchesSpecialMapFeatures(Set<MapSpecialFeatures> features) {
+        Set<MapSpecialFeatures> safe = features == null ? Set.of() : features;
+        if (specialMapRole != null && !MapSpecialFeatures.ALL.equals(specialMapRole)
+                && !safe.contains(specialMapRole)) {
             return false;
         }
-        if (specialMapRolesPredicate != null && !specialMapRolesPredicate.test(features)) {
+        return specialMapRolesPredicate == null || specialMapRolesPredicate.test(safe);
+    }
+
+    /**
+     * <b>通用判定：本职业是否应展示在指定地图特色分类下</b>（如「特警地图」「大图」）。
+     * <p>
+     * 仅用于地图介绍页的职业列举：把地图特性收敛成只含 {@code feature} 一个元素的集合后再做
+     * {@link #matchesSpecialMapFeatures} 判定；本身没有声明任何地图特色限制的职业返回 false
+     * （通用职业不属于任何特色分类）。
+     *
+     * @param feature 地图特色分类
+     * @return 是否属于该特色分类
+     */
+    public boolean isSpecialMapCategoryRole(MapSpecialFeatures feature) {
+        if (feature == null) {
             return false;
         }
-        return true;
+        boolean restricted = (specialMapRole != null && !MapSpecialFeatures.ALL.equals(specialMapRole))
+                || specialMapRolesPredicate != null;
+        return restricted && matchesSpecialMapFeatures(Set.of(feature));
     }
 
     public static Set<MapSpecialFeatures> getMapFeatures(String id, AreasSettings settings) {
@@ -2492,8 +2566,9 @@ public abstract class SRERole extends SREAbstractInfoClass {
         if (config.siegeRolesMaps != null && config.siegeRolesMaps.contains(id)) {
             result.add(MapSpecialFeatures.SIEGE);
         }
+        // 特警地图：只包含特警（大图特性 BIGMAP 由地图自身在 customMapFeatures 里声明，不再由本配置决定）
         if (config.swastMaps != null && config.swastMaps.contains(id)) {
-            result.add(MapSpecialFeatures.BIGMAP);
+            result.add(MapSpecialFeatures.SWAST);
         }
         if (settings.canJump) {
             result.add(MapSpecialFeatures.CAN_JUMP);

@@ -59,9 +59,12 @@
   "effect.noellesroles.move_baned.desc": "Cannot move. Often used together with turn/key seals for immobilization.",
   "effect.noellesroles.turn_baned.desc": "Cannot rotate your view.",
   "effect.noellesroles.used_baned.desc": "Cannot use items or most key interactions.",
+  "effect.noellesroles.interact_baned.desc": "Interaction key (right click) is fully disabled: you cannot use items or interact with blocks or entities.",
+  "effect.noellesroles.attack_baned.desc": "Attack key (left click) is fully disabled: you cannot attack or mine with left click.",
   "effect.noellesroles.mouse_upside_down.desc": "Mouse up/down direction is inverted.",
   "effect.noellesroles.weapon_pass.desc": "Grants extra weapon permissions based on the potion level while active.\nLevel I: can use special vanilla weapons to cut down other players' virtual health and kill them.\nLevel II: adds bows and crossbows on top of level I.\nLevel III: adds tridents on top of level II.\nThe permissions are lost the moment the effect ends.",
   "effect.noellesroles.climb.desc": "While active, right-click a wall you are hugging with an empty hand to start climbing.\nClimbing moves you along your view direction and keeps draining stamina; you let go automatically when stamina runs out.\nPress jump or sneak to let go; when the wall in front of you ends you automatically grab the next adjacent wall.\nThe climb ends the moment the effect ends.",
+  "effect.noellesroles.door_pass.desc": "Door Pass: while active, walk straight through door panels without a key, a lockpick, or opening them first.\nLocked, reinforced, alarmed, or jammed doors can be passed just as easily.\nDoor Pass only applies to door blocks; walls and other solid blocks still block you.\nWhen the effect ends, any door that is not open blocks you again.",
   "effect.noellesroles.move_upside_down.desc": "Movement forward/backward and left/right directions are inverted.",
   "effect.noellesroles.upside_down.desc": "All other entities you see are upside down.",
   "effect.noellesroles.gravity_flip.desc": "Gravity Flip: gravity along the vertical axis is reversed. You fall towards the sky and only land when you hit a block above your head (you can stand on ceilings); jumping kicks you downwards instead. Only the vertical axis changes - forward/backward, left/right and mouse look are unaffected. Spectators and creative-mode players are immune.",
@@ -182,6 +185,7 @@
   "effect.noellesroles.domain_sanctuary.desc": "You cannot be pulled into any domain.",
   "effect.noellesroles.dreadlord_dread.desc": "Your sanity steadily drains, your appearance keeps scrambling, your name tag shows ????, and other players are forced to look at you.",
   "effect.noellesroles.roulette_devil_dread.desc": "Players you look at steadily lose sanity if they are close enough and nothing blocks your view; those with locked or immune sanity are unaffected.",
+  "effect.noellesroles.no_dismount.desc": "While you ride any vehicle or mount, sneaking cannot get you out; players held in the back seat of a police car keep this effect for as long as they are held.",
   "effect.stupid_express.extinguisher_immunity.desc": "For a short time you cannot be doused in gasoline or ignited, and existing fire stops burning.",
   "effect.noellesroles.true_dream.desc": "True Dream: Periodically pulls the holder into a hidden dream lasting up to 90 seconds with no visible timer while their real body sleeps on a bed or the floor. Shocking stimuli or spotting and clicking anomalies inside the dream accelerate waking; right before shattering, tinnitus and progressive blur set in until you gasp awake in bed."
 }

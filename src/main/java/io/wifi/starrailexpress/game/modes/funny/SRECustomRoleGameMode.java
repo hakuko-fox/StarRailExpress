@@ -27,6 +27,7 @@ import io.wifi.starrailexpress.cca.SREPlayerShopComponent;
 import io.wifi.starrailexpress.cca.SRERoleWorldComponent;
 import io.wifi.starrailexpress.cca.gamemode.CustomRoleGameModeTeamsPlayerComponent;
 import io.wifi.starrailexpress.cca.gamemode.CustomRoleGameModeWorldComponent;
+import io.wifi.starrailexpress.cca.AreasWorldComponent;
 import io.wifi.starrailexpress.event.OnGameTrueStarted;
 import io.wifi.starrailexpress.game.GameConstants;
 import io.wifi.starrailexpress.game.GameUtils;
@@ -50,7 +51,9 @@ import org.agmas.harpymodloader.config.HarpyModLoaderConfig;
 import org.agmas.harpymodloader.events.ModdedRoleAssigned;
 import org.agmas.harpymodloader.modded_murder.LunaYoruAssignments;
 import org.agmas.harpymodloader.modded_murder.PlayerRoleWeightManager;
+import org.agmas.harpymodloader.modded_murder.ForcedRolePlanner;
 import org.agmas.harpymodloader.modded_murder.ForceTeamInfo.ForceTeamType;
+import org.agmas.noellesroles.game.roles.killer.navigator.NavigatorRole;
 import org.agmas.noellesroles.init.ModEffects;
 import org.agmas.noellesroles.utils.RoleUtils;
 import pro.fazeclan.river.stupid_express.role.avaricious.AvariciousGoldHandler;
@@ -119,13 +122,19 @@ public class SRECustomRoleGameMode extends SREMurderGameMode {
     /**
      * 修饰符分配时机。
      *
-     * <p>默认在开局就分配（此时玩家还是占位职业）。职业要等选择阶段结束才落定的模式
-     * （如黑暗自选）覆盖为 {@code true}，改为等职业全部确定后再分配，
-     * 这样「仅限某职业 / 互斥 / 阵营限制 / 绑定职业」这些判定才会基于玩家真正的职业，
-     * 与职业轮选模式 {@code completeRoleSelection} 的时机一致。
+     * <p>
+     * 默认<b>延后</b>到职业全部落定后再分配（{@code trueStartAfterSelectedRoles}）：
+     * 开局时玩家身上还是占位职业 {@code CUSTOM_PENDING}，此时去判「仅作用于特定职业 / 不作用于
+     * 特定职业 / 阵营限制 / 杀手·平民专属 / 警长除外 / 绑定职业」只能拿占位职业当依据——
+     * 白名单会把所有人都挡掉、黑名单与阵营限制又全部失效，玩家选完真正职业后也不会重新判定，
+     * 等于限制被绕过。延后分配的依据才是玩家真正的职业，与职业轮选模式
+     * {@code completeRoleSelection}、黑暗自选模式的时机一致。
+     *
+     * <p>
+     * 只有在「开局就能确定全员最终职业」的模式才应覆盖为 {@code false}。
      */
     protected boolean deferModifiersUntilRoleSelected() {
-        return false;
+        return true;
     }
 
     /** 按配置的修饰符倍率给在场玩家分配修饰符。 */
@@ -145,38 +154,63 @@ public class SRECustomRoleGameMode extends SREMurderGameMode {
         ArrayList<ServerPlayer> unassignedPlayers = new ArrayList<>(players);
         // 第一步：处理强制分配的角色
 
-        int killerCount = RoleCountManager.getKillerCount(players.size());
-        int vigilanteCount = RoleCountManager.getVigilanteCount(players.size());
-        int neutralsCount = RoleCountManager.getNeutralCount(players.size());
+        // 强制职业解析：与谋杀模式一致（展开绑定生成链、按 occupiedRoleCount 扣减阵营名额、
+        // 剔除互斥职业、safe 校验），自定义/暗职模式不再忽略 /forceRole。
+        Map<UUID, SRERole> applicableForcedRoles = new LinkedHashMap<>();
+        for (var entry : Harpymodloader.FORCED_MODDED_ROLE.entrySet()) {
+            if (players.stream().noneMatch(p -> p.getUUID().equals(entry.getKey())))
+                continue;
+            SRERole role = entry.getValue();
+            if (role != null)
+                applicableForcedRoles.put(entry.getKey(), role);
+        }
+        AreasWorldComponent areas = AreasWorldComponent.KEY.get(serverWorld);
+        ForcedRolePlanner.ForcedSet forcedSet = ForcedRolePlanner.resolve(applicableForcedRoles,
+                areas != null ? areas.mapName : null,
+                areas != null ? areas.areasSettings : null,
+                players.size());
+        for (SRERole dropped : forcedSet.dropped()) {
+            SRE.LOGGER.warn("[ForceRole] 强制职业 {} 在本局地图/条件下不满足，已忽略（safe 模式）",
+                    dropped.identifier().toString());
+        }
 
-        // 确保数量不为负数
-        killerCount = Math.max(0, killerCount);
-        vigilanteCount = Math.max(0, vigilanteCount);
-        neutralsCount = Math.max(0, neutralsCount);
+        int killerCount = Math.max(0, RoleCountManager.getKillerCount(players.size()) - forcedSet.killerSlots());
+        int vigilanteCount = Math.max(0,
+                RoleCountManager.getVigilanteCount(players.size()) - forcedSet.vigilanteSlots());
+        int neutralsCount = Math.max(0, RoleCountManager.getNeutralCount(players.size()) - forcedSet.neutralSlots());
 
-        List<SRERole> reserved = new ArrayList<>();
-        unassignedPlayers.removeIf(player -> {
-            SRERole role = io.wifi.starrailexpress.backpack.BackpackManager.reservedRoleChoice(player.getUUID());
-            if (role == null) return false;
-            reserved.add(role);
-            gameWorldComponent.addRole(player, role, false);
-            var selection = CustomRoleGameModeTeamsPlayerComponent.KEY.get(player);
-            selection.setTeam(role.getRoleType());
-            selection.setSelectedAndSync(true);
-            return true;
-        });
-        List<RoleInstance> expandedRoles = getAllRoles(
-                remainingFactionSlots(killerCount, reserved, 4),
-                remainingFactionSlots(vigilanteCount, reserved, 5),
-                remainingFactionSlots(neutralsCount, reserved, 2),
-                players.size(), reserved.size(), reserved, unassignedPlayers);
+        List<RoleInstance> expandedRoles = SREMurderGameMode.getAllRoles(killerCount, vigilanteCount, neutralsCount,
+                players.size(), forcedSet.memberCount(), forcedSet, players);
         List<RoleInstance> remainingInstances = new ArrayList<>(expandedRoles);
-        List<SRERole> roster = expandedRoles.stream().map(RoleInstance::role).toList();
+        if (!forcedSet.voided().isEmpty()) {
+            remainingInstances.removeIf(ri -> ri != null && ri.role() != null && forcedSet.isVoided(ri.role()));
+        }
+        List<SRERole> roster = remainingInstances.stream().map(RoleInstance::role).toList();
         HashMap<Integer, Integer> roleTypesCount = new HashMap<>();
 
         var crgmwc = CustomRoleGameModeWorldComponent.KEY.get(serverWorld);
         crgmwc.getRoles().clear();
 
+        // 强制主职业直接落位给被强制玩家（safe 作废的除外），他们不再参与卡牌 / 队伍 / 选角分配
+        for (var entry : forcedSet.applied().entrySet()) {
+            UUID pid = entry.getKey();
+            SRERole role = entry.getValue();
+            if (role == null || forcedSet.isVoided(role))
+                continue;
+            ServerPlayer forcedPlayer = players.stream()
+                    .filter(p -> p.getUUID().equals(pid)).findFirst().orElse(null);
+            if (forcedPlayer == null)
+                continue;
+            int roleType = PlayerRoleWeightManager.getRoleType(role);
+            var ccca = CustomRoleGameModeTeamsPlayerComponent.KEY.get(forcedPlayer);
+            ccca.setTeamAndSync(roleType);
+            crgmwc.changeRoleButNoEvents(forcedPlayer, role);
+            forcedPlayer.displayClientMessage(Component
+                    .translatable("gui.noellesroles.gambler.selected",
+                            RoleUtils.getRoleOrModifierNameWithColor(role))
+                    .withStyle(ChatFormatting.GOLD), true);
+            unassignedPlayers.remove(forcedPlayer);
+        }
         List<ServerPlayer> shuffledForCards = new ArrayList<>(unassignedPlayers);
         Collections.shuffle(shuffledForCards);
         for (ServerPlayer player : shuffledForCards) {
@@ -344,6 +378,16 @@ public class SRECustomRoleGameMode extends SREMurderGameMode {
         }
         SRERoleWorldComponent roleWorldComponent = SRERoleWorldComponent.KEY.get(serverWorld);
         LunaYoruAssignments.finishCustom(serverWorld, roleWorldComponent);
+        // 自定义 / 黑暗自选不由 OnGamePlayerRolesConfirm 派发职业，这里补上迷航者的潜伏落位：
+        // 选到迷航者的玩家先以带「迷途」修饰符的船长身份潜伏（与随机模式一致）。
+        // 黑暗自选已在 applyRoles 里换过职业（此时是船长），这里不会重复处理。
+        for (ServerPlayer p : serverWorld.getPlayers(GameUtils::isPlayerAliveAndSurvivalIgnoreShitSplit)) {
+            SRERole selected = roleWorldComponent.getRole(p);
+            SRERole finalRole = NavigatorRole.resolveLostWayDisguise(selected, p.getUUID());
+            if (finalRole != selected) {
+                CustomRoleGameModeWorldComponent.KEY.get(serverWorld).changeRoleButNoEvents(p, finalRole);
+            }
+        }
         roleWorldComponent.sync();
         List<ServerPlayer> players = serverWorld
                 .getPlayers((p) -> GameUtils.isPlayerAliveAndSurvivalIgnoreShitSplit(p));

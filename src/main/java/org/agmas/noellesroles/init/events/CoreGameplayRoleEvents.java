@@ -2,12 +2,14 @@ package org.agmas.noellesroles.init.events;
 
 import com.mojang.brigadier.context.CommandContext;
 import io.wifi.starrailexpress.SRE;
+import io.wifi.starrailexpress.api.SREGameModes;
 import io.wifi.starrailexpress.api.SRERole;
 import io.wifi.starrailexpress.api.TMMRoles;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import io.wifi.starrailexpress.cca.SREGameTimeComponent;
 import io.wifi.starrailexpress.cca.SREPlayerShopComponent;
 import io.wifi.starrailexpress.cca.SREPlayerTaskComponent;
+import io.wifi.starrailexpress.content.block.SmallDoorBlock;
 import io.wifi.starrailexpress.content.block_entity.DoorBlockEntity;
 import io.wifi.starrailexpress.content.block_entity.PlateTrayBlockEntity;
 import io.wifi.starrailexpress.content.entity.NoteEntity;
@@ -18,7 +20,6 @@ import io.wifi.starrailexpress.index.TMMItems;
 import io.wifi.starrailexpress.network.original.AnnounceWelcomePayload;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
-import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -49,7 +50,10 @@ import org.agmas.noellesroles.game.halloween.HalloweenRuntime;
 import org.agmas.noellesroles.game.halloween.HalloweenSoulLinks;
 import org.agmas.noellesroles.game.halloween.HalloweenTaskRewards;
 import org.agmas.noellesroles.game.halloween.pumpkin.PumpkinSpiritHandler;
+import org.agmas.noellesroles.init.ModEffects;
 import org.agmas.noellesroles.init.ModItems;
+import org.agmas.noellesroles.init.TaskWeaponRewards;
+import org.agmas.noellesroles.game.roles.vtuber.VtuberV21Rules;
 import org.agmas.noellesroles.role.ModRoles;
 import org.agmas.noellesroles.role.TraitorAndModifiers;
 import org.agmas.noellesroles.role.touhou.THRedHouseRoles;
@@ -90,6 +94,12 @@ public final class CoreGameplayRoleEvents {
         ALLOW_KILLER_RESOLUTION.register((victim, body, killer, reason, forced) ->
                 !PumpkinSpiritHandler.isSuppressionDeath(victim));
         ALLOW_KILL_AFTER_ATTRIBUTION.register((victim, body, killer, reason, forced) -> {
+            // 完成击杀归因后再检查保护期，保留自伤和环境死亡。
+            var game = SREGameWorldComponent.KEY.get(victim.level());
+            var mode = game.getGameMode();
+            if (game.isRunning() && (mode == SREGameModes.VTUBER_MODE || mode == SREGameModes.HK_VTUBER_MODE)
+                    && VtuberV21Rules.openingBlocksKill(SREGameTimeComponent.KEY.get(victim.level()).getTicksFromGameStart(),
+                            killer != null && killer != victim)) return false;
             if (!PumpkinSpiritHandler.preventsKill(victim, killer)) return true;
             if (killer instanceof ServerPlayer actor && victim instanceof ServerPlayer target) {
                 PumpkinSpiritHandler.tryPumpkinAttack(actor, target);
@@ -128,7 +138,12 @@ public final class CoreGameplayRoleEvents {
         ALLOW_ABILITY_TICK.register(player -> !(HalloweenRuntime.isEnabled(player.level())
                 && PumpkinSpiritHandler.isSpirit(player) && SREGameTimeComponent.KEY.get(player.level()).isTimeFrozen()));
         BEFORE_TASK_TIMER_DECREMENT.register(CoreGameplayRoleEvents::onWorkaholicTaskRefresh);
-        MINIGAME_COMPLETED.register((player, pos, reward, id) -> TwinChildrenTaskShare.onTaskCompleted(player));
+        MINIGAME_COMPLETED.register((player, pos, reward, id) -> {
+            TwinChildrenTaskShare.onTaskCompleted(player);
+            var mode = SREGameWorldComponent.KEY.get(player.level()).getGameMode();
+            // 替代普通任务的模式已通过等价任务回调计数。
+            if (mode == null || !mode.minigameReplacesMoodTasks()) TaskWeaponRewards.complete(player);
+        });
         PSYCHO_STOPPED.register(player -> {
             var game = SREGameWorldComponent.KEY.get(player.level());
             var magicianRole = TMMRoles.ROLES.get(ModRoles.MAGICIAN_ID);
@@ -170,6 +185,10 @@ public final class CoreGameplayRoleEvents {
         });
         DOOR_COLLISION.register((state, world, pos, context) -> {
             if (context instanceof EntityCollisionContext entityContext && entityContext.getEntity() instanceof Player player) {
+                // 「穿门」药水效果：服务端与本机玩家都会走到这里，直接穿过门板。
+                if (player.hasEffect(ModEffects.DOOR_PASS)) {
+                    return Shapes.empty();
+                }
                 var game = SREGameWorldComponent.KEY.maybeGet(player.level()).orElse(null);
                 if (game != null && (game.isRole(player, ModRoles.PRIEST) || game.isRole(player, ModRoles.RIVAL_BLADES))) {
                     return Shapes.empty();
@@ -185,6 +204,11 @@ public final class CoreGameplayRoleEvents {
 
     private static void afterQuest(Player player, String quest, int streak, boolean parallel) {
         if (player instanceof ServerPlayer serverPlayer) {
+            // 轮换小游戏同时触发两个完成事件，统一交给小游戏事件处理。
+            var mode = SREGameWorldComponent.KEY.get(player.level()).getGameMode();
+            if (!"minigame".equals(quest) || (mode != null && mode.minigameReplacesMoodTasks())) {
+                TaskWeaponRewards.complete(serverPlayer);
+            }
             HalloweenCombat.onTaskCompleted(serverPlayer);
             HalloweenTaskRewards.onTaskCompleted(serverPlayer);
             PumpkinSpiritHandler.onTaskCompleted(serverPlayer);
@@ -277,17 +301,17 @@ public final class CoreGameplayRoleEvents {
     private static InteractionResult handleReinforcedDoor(UseOnContext context) {
         Level world = context.getLevel();
         Player player = context.getPlayer();
-        if (player == null) return null;
-        BlockEntity entity = world.getBlockEntity(context.getClickedPos());
-        if (!(entity instanceof DoorBlockEntity)) entity = world.getBlockEntity(context.getClickedPos().below());
+        if (player == null || world.isClientSide) return null;
+        var pos = context.getClickedPos();
+        var state = world.getBlockState(pos);
+        if (state.getBlock() instanceof SmallDoorBlock block) pos = block.getLowerHalfPos(state, pos);
+        BlockEntity entity = world.getBlockEntity(pos);
         if (entity instanceof DoorBlockEntity door && !door.isBlasted()) {
             AlarmTrapItem.triggerAlarmTrap(door, world);
             if (ReinforcementItem.consumeReinforcement(door)) {
-                if (!world.isClientSide) {
-                    world.playSound(null, context.getClickedPos(), SoundEvents.ANVIL_LAND, SoundSource.BLOCKS, 1.0f, 0.8f);
-                    player.displayClientMessage(Component.translatable("message.noellesroles.engineer.reinforcement_broken")
-                            .withStyle(ChatFormatting.YELLOW), true);
-                }
+                world.playSound(null, context.getClickedPos(), SoundEvents.ANVIL_LAND, SoundSource.BLOCKS, 1.0f, 0.8f);
+                player.displayClientMessage(Component.translatable("message.noellesroles.engineer.reinforcement_broken")
+                        .withStyle(ChatFormatting.YELLOW), true);
                 if (!player.isCreative()) {
                     int baseCooldown = GameConstants.ITEM_COOLDOWNS.getOrDefault(TMMItems.CROWBAR, 45 * 20);
                     var game = SREGameWorldComponent.KEY.get(world);
@@ -298,13 +322,8 @@ public final class CoreGameplayRoleEvents {
                     player.getCooldowns().addCooldown(context.getItemInHand().getItem(), cooldown);
                 }
                 return InteractionResult.SUCCESS;
-            } else if (!world.isClientSide) {
-                BlockPos lock = LockEntityManager.getInstance().getNearByLockPos(door.getBlockPos().above(), world);
-                if (lock != null) {
-                    LockEntityManager.getInstance().removeLockEntity(lock);
-                    LockEntityManager.setDoorLocked(world, door, false);
-                }
             }
+            LockEntityManager.getInstance().breakPlayerLock(world, door);
         }
         return null;
     }

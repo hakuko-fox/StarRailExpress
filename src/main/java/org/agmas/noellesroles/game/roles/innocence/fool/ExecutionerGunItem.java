@@ -41,6 +41,7 @@ import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import org.agmas.noellesroles.content.entity.UndeadEntity;
 import org.agmas.noellesroles.init.ModItems;
+import org.agmas.noellesroles.init.TaskWeaponRewards;
 import org.agmas.noellesroles.role.ModRoles;
 import org.agmas.noellesroles.role_data.innocence.FoolRoleData;
 import org.jetbrains.annotations.NotNull;
@@ -136,12 +137,13 @@ public class ExecutionerGunItem extends Item {
     }
 
     public static HitResult getGunTarget(Player user) {
-        return ProjectileUtil.getHitResultOnViewVector(user, entity -> {
+        HitResult hit = ProjectileUtil.getHitResultOnViewVector(user, entity -> {
             if (entity instanceof Player player) {
                 return GameUtils.isPlayerAliveAndSurvival(player);
             }
             return UndeadEntity.isGunTarget(entity);
         }, 15.0);
+        return org.agmas.noellesroles.vehicle.VehicleGunfire.prefer(user, hit, 15.0D, false);
     }
 
     public static boolean hasExecutionerGun(Player player) {
@@ -159,6 +161,8 @@ public class ExecutionerGunItem extends Item {
     }
 
     public static void ensureExecutionerGun(ServerPlayer player) {
+        // 塔罗会只能补回已经通过任务解锁的手枪。
+        if (!TaskWeaponRewards.received(player, ModRoles.THE_FOOL)) return;
         if (!hasExecutionerGun(player)) {
             player.getInventory().add(new ItemStack(ModItems.EXECUTIONER_GUN));
         }

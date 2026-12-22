@@ -47,10 +47,8 @@ public final class DoorCombatManager {
                 // 这是放行事件，返回 true 会绕过其他模式的默认近战限制。
                 return false;
             }
-            if (DoorKillerRoles.isDoorKiller(game.getRole(player))) {
-                return doorMode.getKillerDirector().isManifested(player.getUUID());
-            }
-            return true;
+            // 杀手的接触与技能伤害均由导演结算，不叠加普通拳击。
+            return !DoorKillerRoles.isDoorKiller(game.getRole(player));
         });
     }
 
@@ -207,7 +205,8 @@ public final class DoorCombatManager {
                 }
             }
         }
-        String attackerName = attacker != null ? attacker.getName().getString() : SreI18n.tr("sre.auto.cdb66b35d449");
+        Component attackerName = attacker != null ? Component.literal(attacker.getName().getString())
+                : Component.translatable("sre.auto.cdb66b35d449");
         Component notice = Component.translatable("message.sre.door_mode.core_broken",
                 attackerName, killer.getName(), remain).withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD);
         for (ServerPlayer p : level.players()) {

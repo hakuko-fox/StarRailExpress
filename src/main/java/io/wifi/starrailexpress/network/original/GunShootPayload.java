@@ -55,6 +55,7 @@ import org.agmas.noellesroles.content.item.SheriffRevolverItem;
 import org.agmas.noellesroles.init.ModEffects;
 import org.agmas.noellesroles.init.ModItems;
 import org.agmas.noellesroles.role.vtuber.VtuberWeaponCooldowns;
+import org.agmas.noellesroles.vehicle.VehicleGunfire;
 import org.jetbrains.annotations.NotNull;
 
 public record GunShootPayload(int target) implements CustomPacketPayload {
@@ -121,7 +122,8 @@ public record GunShootPayload(int target) implements CustomPacketPayload {
                 }
             }
             SREGameWorldComponent game = SREGameWorldComponent.KEY.get(player.level());
-            Entity hitEntity = player.serverLevel().getEntity(targetId);
+            var shot = VehicleGunfire.handgun(player, player.serverLevel().getEntity(targetId));
+            Entity hitEntity = shot.target();
             // 亡灵被枪械命中即消散；不触发打中玩家的惩罚和常规冷却。
             boolean killedUndead = UndeadEntity.destroyByGun(hitEntity, player, 30.0D);
             if (killedUndead) {
@@ -332,6 +334,7 @@ public record GunShootPayload(int target) implements CustomPacketPayload {
             VtuberWeaponCooldowns.afterHit(player.getUUID(), hitHalicDecoy, () -> {
                 OnRevolverUsed.EVENT.invoker().onPlayerShoot(player, eventTarget);
                 if (eventTarget == null && !hitHalicDecoy) {
+                    shot.damageHandgun(player, mainHandStack);
                     HorseDamageUtil.tryDamageHorse(otherTarget, player, 8.0F, 30.0);
                 }
                 finishShot(player, mainHandStack, killedUndead);

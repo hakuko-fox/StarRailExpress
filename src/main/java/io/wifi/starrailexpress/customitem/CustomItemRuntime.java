@@ -89,6 +89,7 @@ import org.agmas.noellesroles.game.roles.killer.dream.DreamHealthComponent;
 import org.agmas.noellesroles.client.gunfx.GunTracers;
 import org.agmas.noellesroles.init.ModItems;
 import org.agmas.noellesroles.utils.RoleUtils;
+import org.agmas.noellesroles.vehicle.VehicleGunfire;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -135,7 +136,6 @@ public final class CustomItemRuntime {
         int fired;
         int total;
         long nextShotTick;
-        boolean killedLordUndead;
     }
 
     private static String key(UUID uuid, String itemId) {
@@ -906,11 +906,13 @@ public final class CustomItemRuntime {
         state.nextShotTick = player.level().getGameTime() + Math.max(1, data.autoShotIntervalTicks);
         if (victim != null && state.fired >= Math.max(1, data.autoShotsToFinal)) {
             triggerFinalEffect(player, victim, stack, data);
+            if (data.finalCooldownTicks > 0) {
+                // 触发最终效果后枪械已经进入最终冷却，本次连发必须立即终止，否则后续 shot 会绕过冷却
+                AUTO_FIRES.remove(key(player.getUUID(), data.id));
+                return true;
+            }
         }
-        if (state.killedLordUndead) {
-            applyCooldown(player, stack, UndeadEntity.LORD_SHOT_COOLDOWN_TICKS);
-        }
-        if (state.killedLordUndead || state.fired >= state.total) {
+        if (state.fired >= state.total) {
             AUTO_FIRES.remove(key(player.getUUID(), data.id));
         }
         return true;
@@ -966,7 +968,7 @@ public final class CustomItemRuntime {
             }
 
             ServerPlayer victim = fireGun(shooter, stack, data, state);
-            if (!state.killedLordUndead && victim == null && !canFire(shooter, stack, data)) {
+            if (victim == null && !canFire(shooter, stack, data)) {
                 // 打不出来（冷却 / 没子弹）：结束本次自动射击
                 iterator.remove();
                 continue;
@@ -976,11 +978,13 @@ public final class CustomItemRuntime {
             state.nextShotTick = now + Math.max(1, data.autoShotIntervalTicks);
             if (victim != null && state.fired >= Math.max(1, data.autoShotsToFinal)) {
                 triggerFinalEffect(shooter, victim, stack, data);
+                if (data.finalCooldownTicks > 0) {
+                    // 触发最终效果后进入最终冷却：终止本次连发，避免后续射击绕过冷却
+                    iterator.remove();
+                    continue;
+                }
             }
-            if (state.killedLordUndead) {
-                applyCooldown(shooter, stack, UndeadEntity.LORD_SHOT_COOLDOWN_TICKS);
-            }
-            if (state.killedLordUndead || state.fired >= state.total) {
+            if (state.fired >= state.total) {
                 iterator.remove();
             }
         }
@@ -1028,7 +1032,7 @@ public final class CustomItemRuntime {
         Set<Integer> hitEntityIds = new java.util.HashSet<>();
         ServerPlayer victim = null;
         boolean killedUndead = false;
-        boolean killedLordUndead = false;
+        boolean finalTriggered = false;
         for (int pierce = 0; pierce < maxPierce; pierce++) {
             java.util.function.Predicate<Entity> gunTargets = entity -> !hitEntityIds.contains(entity.getId())
                     && (isValidTarget(shooter, entity)
@@ -1037,6 +1041,7 @@ public final class CustomItemRuntime {
             HitResult hit = data.tracerThroughBarrier
                     ? io.wifi.starrailexpress.util.SniperProjectileUtil.getSniperHitResult(shooter, gunTargets, data.gunRange)
                     : ProjectileUtil.getHitResultOnViewVector(shooter, gunTargets, data.gunRange);
+            if (VehicleGunfire.interceptCustom(shooter, hit, data, gunTargets, autoMode, pierce == 0)) break;
 
             if (pierce == 0 && data.showTracer) {
                 Entity hitEntity = hit instanceof EntityHitResult entityHit ? entityHit.getEntity() : null;
@@ -1056,7 +1061,9 @@ public final class CustomItemRuntime {
                 if (victim == null) {
                     victim = target;
                 }
-                handleGunHit(shooter, target, stack, data, autoMode);
+                if (handleGunHit(shooter, target, stack, data, autoMode)) {
+                    finalTriggered = true;
+                }
                 applyDistanceRules(shooter, target, data);
             } else if (targetEntity instanceof io.wifi.starrailexpress.traindummy.TrainDummyEntity dummy
                     && dummy.canReceiveHits()) {
@@ -1080,24 +1087,23 @@ public final class CustomItemRuntime {
                     npc.killByWeapon(shooter, parseDeathReason(data.lethalDeathReason, GameConstants.DeathReasons.REVOLVER));
                 }
             } else if (targetEntity instanceof UndeadEntity undead) {
+                // 自定义枪械同样能摧毁亡灵；打掉亡灵不算「打中人」，不写入射击冷却。
                 if (undead.shotByCustomGun()) {
                     killedUndead = true;
-                    killedLordUndead |= undead.isLordSummoned();
                 }
             }
         }
 
-        if (autoMode) {
-            autoFire.killedLordUndead = killedLordUndead;
-        } else if (killedLordUndead) {
-            applyCooldown(shooter, stack, UndeadEntity.LORD_SHOT_COOLDOWN_TICKS);
-        } else if (!killedUndead) {
+        // 最终效果已触发的这一枪：triggerFinalEffect 已经写入最终冷却，
+        // 这里绝不能再写入 shotCooldownTicks 把最终冷却顶掉（否则弹药枪打完最终效果等于没冷却）。
+        if (!autoMode && !killedUndead && !finalTriggered) {
             applyCooldown(shooter, stack, data.shotCooldownTicks);
         }
         return victim;
     }
 
-    private static void handleGunHit(ServerPlayer shooter, ServerPlayer victim, ItemStack stack, CustomItemData data,
+    /** 结算一次命中；返回本次命中是否触发了最终效果（触发后由调用方跳过射击冷却，保留最终冷却）。 */
+    private static boolean handleGunHit(ServerPlayer shooter, ServerPlayer victim, ItemStack stack, CustomItemData data,
             boolean autoMode) {
         // 被枪械击中的玩家执行的指令（<attacker> = 开枪的玩家）
         CustomItemLoader.executeCommands(data.hitCommands, victim, shooter);
@@ -1119,7 +1125,7 @@ public final class CustomItemRuntime {
         // 射线命中即致死：这一枪就把目标打死，不再累计命中次数（也就不会有最终效果）
         if (data.lethalOnRayHit) {
             applyLethal(shooter, victim, data);
-            return;
+            return false;
         }
 
         // 非自动枪械：按「被第几次命中」触发最终效果。
@@ -1130,8 +1136,10 @@ public final class CustomItemRuntime {
             if (hits >= Math.max(1, data.hitsToFinal)) {
                 hitMarkers.clearMarker(data.id);
                 triggerFinalEffect(shooter, victim, stack, data);
+                return true;
             }
         }
+        return false;
     }
 
     /**

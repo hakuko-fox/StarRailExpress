@@ -1096,6 +1096,10 @@ public class CustomRoleScreen extends CustomEditorScreen {
                 PREFIX + ".hint.role_list", value -> replaceList(data.twoWayOpposingJobs, value));
         r = textRow(r, PREFIX + ".label.opposing", String.join(",", data.opposingJobs), LIMIT_TEXT,
                 PREFIX + ".hint.role_list", value -> replaceList(data.opposingJobs, value));
+        // 与修饰符互斥：填修饰符 id（逗号分隔，可填多个），写进修饰符侧的「不作用于特定职业」
+        r = textRow(r, PREFIX + ".label.opposing_modifiers", String.join(",", data.opposingModifiers), LIMIT_TEXT,
+                PREFIX + ".hint.modifier_list", value -> replaceList(data.opposingModifiers, value));
+        r = note(r, PREFIX + ".hint.opposing_modifiers_intro", SREPanelStyle.BLUE);
         r = textRow(r, PREFIX + ".label.bind_with", String.join(",", data.bindWithRoles), LIMIT_TEXT,
                 PREFIX + ".hint.role_list", value -> replaceList(data.bindWithRoles, value));
 
@@ -1161,6 +1165,10 @@ public class CustomRoleScreen extends CustomEditorScreen {
                         }
                     });
         }
+        // 是否启用低概率补偿（三态：是 / 否 / 未设置；未设置跟随职业默认 = 开启）
+        r = cluster(r, null,
+                triCell(PREFIX + ".low_chance_compensation", data.lowChanceCompensation,
+                        value -> data.lowChanceCompensation = value, false));
         r = numRow(r, PREFIX + ".label.min_players", String.valueOf(data.enableNeededPlayerCount), 80,
                 PREFIX + ".hint.minus_one_no_threshold", value -> {
                     try {

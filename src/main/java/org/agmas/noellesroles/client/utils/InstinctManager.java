@@ -20,10 +20,14 @@ import java.util.OptionalInt;
 
 import org.agmas.noellesroles.content.entity.PuppeteerBodyEntity;
 import org.agmas.noellesroles.content.entity.YouluAnchorEntity;
+import org.agmas.noellesroles.game.modes.biohazard.client.BiohazardClient;
 import org.agmas.noellesroles.game.modifier.NRModifiers;
 import io.wifi.starrailexpress.api.data.RoleData;
+import org.agmas.noellesroles.init.ModEffects;
 import org.agmas.noellesroles.role_data.innocence.MagicianRoleData;
 import org.agmas.noellesroles.role_data.killer.MaChenXuRoleData;
+import org.agmas.noellesroles.role_data.vigilante.GhostEyeRoleData;
+import org.agmas.noellesroles.role_data.vigilante.GhostEyeDomain;
 import org.agmas.noellesroles.role.ModRoles;
 import org.agmas.noellesroles.role.touhou.THRedHouseRoles;
 import org.agmas.noellesroles.role.touhou.THLostForestRoles;
@@ -75,6 +79,20 @@ public class InstinctManager {
     public static OptionalInt getInstinctHighlight(Entity target) {
         Minecraft client = Minecraft.getInstance();
         if (client == null || client.player == null || SREClient.gameComponent == null) {
+            return OptionalInt.empty();
+        }
+        // 生化局的隐身优先于死亡惩罚的白框、旁观直觉和终局追踪。
+        if (target instanceof Player player && BiohazardClient.hiddenFromInstinct(player)) {
+            return OptionalInt.empty();
+        }
+        // 服务端只保留同域玩家的跟踪。域内直觉优先于被动扫描、职业隐藏及终局追踪，不点亮物品。
+        if (ModEffects.getDomainMarkLevel(client.player) == GhostEyeDomain.MARK_LEVEL) {
+            if (target instanceof Player other && other != client.player && other.isAlive() && !other.isSpectator()
+                    && client.level != null && client.level.getEntity(other.getId()) == other
+                    && !client.player.hasEffect(ModEffects.EERIE_DOMAIN)
+                    && GhostEyeRoleData.isGhostEyeRole(SREClient.gameComponent, client.player)) {
+                return OptionalInt.of(Color.WHITE.getRGB());
+            }
             return OptionalInt.empty();
         }
         boolean instinctEnabled = SREClient.isInstinctEnabled();

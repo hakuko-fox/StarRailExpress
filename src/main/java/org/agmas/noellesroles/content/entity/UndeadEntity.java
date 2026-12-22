@@ -53,8 +53,12 @@ import org.agmas.noellesroles.game.night.NightUndeadRules.Source;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Comparator;
+import java.util.HashSet;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 亡灵实体：领主召唤保留远程追击与感染；活动及无主亡灵只在出生区域近距警戒。
@@ -64,7 +68,7 @@ import java.util.UUID;
  * <ul>
  * <li>使用死者生前的皮肤外观，周身环绕淡紫色雾气。</li>
  * <li>领主亡灵发现 40 格内活人后穿墙追击；非领主亡灵只攻击 12 格内玩家，平时在出生点 8 格内游荡。</li>
- * <li>领主亡灵每 1.5 秒注入感染并结算配置伤害；非领主亡灵沿用活动简单近战。</li>
+ * <li>领主亡灵每 2.2 秒注入感染并结算配置伤害，追上玩家后的首次攻击也要先等满这个间隔；非领主亡灵沿用活动简单近战。</li>
  * <li>持续 90 秒后化为紫色烟雾消散；剩余 30 秒减速、剩余 10 秒闪烁示警。</li>
  * <li>无实体碰撞（穿墙、无重力悬浮），无法开门、无法使用道具。</li>
  * <li>任何枪械射中即消散：统一走 {@link IsTargetObject} 瞄准 / 命中入口，不限于左轮。</li>
@@ -83,15 +87,21 @@ public class UndeadEntity extends PathfinderMob implements IsTargetObject {
             UndeadEntity.class, EntityDataSerializers.INT);
 
     public static final int DEFAULT_LIFETIME = 90 * 20;
-    public static final int LORD_SHOT_COOLDOWN_TICKS = 5 * 20;
+    /**
+     * 每个玩家最近一次「用枪打掉亡灵」的游戏刻，供同一 tick 内随后的枪械冷却写入入口跳过冷却。
+     * 只记 UUID 与刻数，刻数不再相等即自动失效，无需清理。
+     */
+    private static final Map<UUID, Long> UNDEAD_GUN_KILL_TICK = new ConcurrentHashMap<>();
     private static final int WARNING_FADE_TICKS = 30 * 20;
     private static final int WARNING_FLICKER_TICKS = 10 * 20;
     private static final double PERCEPTION_RANGE = 40.0D;
-    private static final int ATTACK_INTERVAL = 30; // 1.5 秒
+    /** 攻击间隔 2.2 秒（44 刻）；追上玩家后的首次攻击同样先等满该间隔。 */
+    private static final int ATTACK_INTERVAL = 44;
     private static final double TOUCH_RANGE = 1.6D;
     /** 亡灵每次攻击注入的感染值（在原 10.35 基础上提高 60%）。 */
     private static final float INFECTION_PER_HIT = 16.56f;
-    private static final double BASE_SPEED = 0.22D;
+    /** 基础移动速度：在当前 0.22 的基础上再减少 35%。 */
+    private static final double BASE_SPEED = 0.143D;
     /** 幽灵直线穿墙时的移动速度系数（相对 MOVEMENT_SPEED，避免无视墙壁后追击过强）。 */
     private static final double GHOST_SPEED_FACTOR = 0.55;
     /** 重新选择目标的间隔（节流处理）。 */
@@ -103,6 +113,8 @@ public class UndeadEntity extends PathfinderMob implements IsTargetObject {
 
     private int remainingLifetime = DEFAULT_LIFETIME;
     private int attackCooldown = 0;
+    /** 已为哪些玩家执行过「首次攻击等待」；每名玩家首次追上时先等一个攻击间隔再出手。 */
+    private final Set<UUID> firstAttackDelayed = new HashSet<>();
     private boolean slowedNearEnd = false;
     /** 当前追踪目标 UUID；周期性重新评估（优先可抵达目标）。 */
     private UUID currentTargetUuid = null;
@@ -376,8 +388,13 @@ public class UndeadEntity extends PathfinderMob implements IsTargetObject {
             // 幽灵穿墙：无视寻路，直线朝目标飞行。
             ghostChase(victim);
 
-            if (attackCooldown <= 0 && this.distanceToSqr(victim) <= TOUCH_RANGE * TOUCH_RANGE) {
-                performAttack(serverLevel, owner, victim);
+            // 追到玩家时首次攻击不立即出手：先等满一个攻击间隔（2.2 秒），之后每 2.2 秒攻击一次。
+            if (this.distanceToSqr(victim) <= TOUCH_RANGE * TOUCH_RANGE) {
+                if (firstAttackDelayed.add(victim.getUUID())) {
+                    attackCooldown = Math.max(attackCooldown, ATTACK_INTERVAL);
+                } else if (attackCooldown <= 0) {
+                    performAttack(serverLevel, owner, victim);
+                }
             }
         } else {
             setTarget(null);
@@ -529,24 +546,37 @@ public class UndeadEntity extends PathfinderMob implements IsTargetObject {
     }
 
     /**
-     * 被任意枪械命中：直接摧毁该亡灵（任意持枪玩家均可击杀）。
+     * 被任意枪械命中：直接摧毁该亡灵（任意持枪玩家均可击杀），并标记这一枪不写入枪械冷却。
      * 由各射击入口（{@code GunShootPayload}、狙击枪、强盗左轮等）调用，绕过常规伤害免疫。
      *
      * @return 是否确实摧毁了一只亡灵
      */
     public boolean shotByGun(ServerPlayer shooter) {
         if (!isRemoved() && level() instanceof ServerLevel serverLevel) {
-            if (isLordSummoned()) {
-                shooter.getCooldowns().addCooldown(shooter.getMainHandItem().getItem(), LORD_SHOT_COOLDOWN_TICKS);
-            }
+            // 打掉亡灵不算「打中人」：任何来源（含领主召唤）的亡灵被枪打掉都不消耗枪械冷却。
+            markUndeadGunKill(shooter);
             return destroyByGun(serverLevel);
         }
         return false;
     }
 
+    /** 记录「这一枪打掉了亡灵」，供同一 tick 内随后执行的枪械冷却写入入口判断是否跳过。 */
+    private static void markUndeadGunKill(ServerPlayer shooter) {
+        UNDEAD_GUN_KILL_TICK.put(shooter.getUUID(), shooter.level().getGameTime());
+    }
+
+    /** 该玩家在本次开枪（同一游戏刻）是否刚刚用枪打掉一只亡灵。 */
+    public static boolean wasUndeadGunKill(ServerPlayer shooter) {
+        Long tick = UNDEAD_GUN_KILL_TICK.get(shooter.getUUID());
+        return tick != null && tick == shooter.level().getGameTime();
+    }
+
     /** 自定义枪械使用独立冷却键，由射击流程在该发结算完毕后写入。 */
     public boolean shotByCustomGun() {
-        return !isRemoved() && level() instanceof ServerLevel serverLevel && destroyByGun(serverLevel);
+        if (!isRemoved() && level() instanceof ServerLevel serverLevel) {
+            return destroyByGun(serverLevel);
+        }
+        return false;
     }
 
     private boolean destroyByGun(ServerLevel serverLevel) {

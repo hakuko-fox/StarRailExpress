@@ -55,6 +55,7 @@ public class ModPackets {
 
     public static void registerPackets() {
         PayloadTypeRegistry.playC2S().register(VtuberRoleMenuC2SPacket.ID, VtuberRoleMenuC2SPacket.CODEC);
+        org.agmas.noellesroles.game.instinct.DistantInstinctSync.register();
         PayloadTypeRegistry.playC2S().register(RivalWeaponSelectC2SPacket.ID, RivalWeaponSelectC2SPacket.CODEC);
         ServerPlayNetworking.registerGlobalReceiver(RivalWeaponSelectC2SPacket.ID,
                 (payload, context) -> context.server().execute(() ->
@@ -384,7 +385,6 @@ public class ModPackets {
 
         // 注册零一五枪射击网络包
         PayloadTypeRegistry.playC2S().register(ZeroOneFiveShootPayload.ID, ZeroOneFiveShootPayload.CODEC);
-
         // 注册枪械射击轨迹网络包
         PayloadTypeRegistry.playS2C().register(GunTracerS2CPacket.ID,
                 GunTracerS2CPacket.CODEC);

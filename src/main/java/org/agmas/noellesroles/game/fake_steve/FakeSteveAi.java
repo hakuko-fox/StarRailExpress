@@ -66,6 +66,7 @@ import java.util.List;
 import java.util.UUID;
 import org.agmas.noellesroles.content.entity.LockEntityManager;
 import org.agmas.noellesroles.config.NoellesRolesConfig;
+import org.agmas.noellesroles.vehicle.VehicleGunfire;
 import io.wifi.starrailexpress.content.item.GrenadeItem;
 
 /** Server-side controller for a replaced player body. */
@@ -947,9 +948,10 @@ public class FakeSteveAi {
         }
         boolean derringer = gun && org.agmas.noellesroles.content.item.DesperadoGunItem
                 .isDerringerWeapon(attacker.getMainHandItem());
+        var car = gun ? VehicleGunfire.between(attacker, target) : null;
         if (requireOriginalRolePermission && role != null
                 && !(gun ? (derringer ? role.onUseDerringer(attacker) : role.onUseGun(attacker))
-                        && role.onGunHit(attacker, target)
+                        && (car != null || role.onGunHit(attacker, target))
                 : role.onUseKnife(attacker) && role.onUseKnifeHit(attacker, target)))
             return false;
         if (gun) {
@@ -961,6 +963,11 @@ public class FakeSteveAi {
                             GameConstants.ITEM_COOLDOWNS.getOrDefault(TMMItems.REVOLVER, 600)));
             if (derringer) {
                 firedGun.set(SREDataComponentTypes.USED, true);
+            }
+            if (car != null) {
+                car.damageHandgun(attacker, firedGun);
+                attacker.swing(InteractionHand.MAIN_HAND, true);
+                return false;
             }
             GameUtils.killPlayer(target, true, attacker, derringer
                     ? GameConstants.DeathReasons.DERRINGER : GameConstants.DeathReasons.REVOLVER);
@@ -1451,12 +1458,13 @@ public class FakeSteveAi {
             return;
         }
         int seed = body.getUUID().hashCode() ^ (int) now ^ level.getRandom().nextInt();
-        String line = state.directedReplyPending
+        Component line = state.directedReplyPending
                 ? FakeSteveDialogue.directedRoleReply(seed)
                 : FakeSteveDialogue.commonPhrase(seed);
         state.directedReplyPending = false;
+        // 只发送翻译键组件，由各客户端按自己的语言渲染；不要在这里拼成纯文本，否则会被服务端语言表固化。
         level.getServer().getPlayerList().broadcastSystemMessage(
-                Component.literal("<" + body.getGameProfile().getName() + "> " + line), false);
+                Component.literal("<" + body.getGameProfile().getName() + "> ").append(line), false);
     }
 
     private static int findMatchingKey(ServerPlayer body, String keyName) {

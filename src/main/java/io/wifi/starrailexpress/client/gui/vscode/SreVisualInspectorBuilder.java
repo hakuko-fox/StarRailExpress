@@ -589,6 +589,8 @@ public final class SreVisualInspectorBuilder {
         out.add(new BoolRow(s4, "Can See Time", "canSeeTime", () -> r.canSeeTime, v -> { r.canSeeTime = v; changed(); }));
         out.add(new BoolRow(s4, "Can Use Instinct", "canUseInstinct", () -> r.canUseInstinct, v -> { r.canUseInstinct = v; changed(); }));
         out.add(new TriBoolRow(s4, "Pick Up Revolver", "ableToPickUpRevolver", () -> r.ableToPickUpRevolver, v -> { r.ableToPickUpRevolver = v; changed(); }));
+        addStringList(out, s4, "Revolver Pickup Block Items", "revolverPickupBlockItems",
+                r.revolverPickupBlockItems, SreFieldAutocompleteOverlay.Kind.ITEM_ID);
         out.add(new TriBoolRow(s4, "Can Climb Walls", "canClimbWalls", () -> r.canClimbWalls, v -> { r.canClimbWalls = v; changed(); }));
         out.add(new TriBoolRow(s4, "Can Uncuff Others", "canUncuffOthers", () -> r.canUncuffOthers, v -> { r.canUncuffOthers = v; changed(); }));
         out.add(new TriBoolRow(s4, "Fall Damage Immune", "fallDamageImmune", () -> r.fallDamageImmune, v -> { r.fallDamageImmune = v; changed(); }));
@@ -596,6 +598,7 @@ public final class SreVisualInspectorBuilder {
         out.add(new TriBoolRow(s4, "Env Immune", "environmentalImmune", () -> r.environmentalImmune, v -> { r.environmentalImmune = v; changed(); }));
         out.add(intRow(s4, "Max Count", "maxCount", () -> r.maxCount, v -> { r.maxCount = Math.max(0, v); changed(); }));
         out.add(intRow(s4, "Enable Chance (%)", "enableChance", () -> r.enableChance, v -> { r.enableChance = Mth.clamp(v, 0, 100); changed(); }));
+        out.add(new TriBoolRow(s4, "Low Chance Compensation", "lowChanceCompensation", () -> r.lowChanceCompensation, v -> { r.lowChanceCompensation = v; changed(); }));
         addStringList(out, s4, "Opposing Role", "opposingJobs", r.opposingJobs, SreFieldAutocompleteOverlay.Kind.ROLE_ID);
         addStringList(out, s4, "Bind With Role", "bindWithRoles", r.bindWithRoles, SreFieldAutocompleteOverlay.Kind.ROLE_ID);
         addStringList(out, s4, "Tag", "tags", r.tags, null);

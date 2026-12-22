@@ -8,7 +8,8 @@
     "DynamicPonderPluginRoleMixin",
     "SceneItemBindingsRoleMixin",
     "RolePonderIconMixin",
-    "PondererSceneCreationBlockMixin"
+    "PondererSceneCreationBlockMixin",
+    "PondererBlueprintBlockMixin"
   ],
   "injectors": {
     "defaultRequire": 0

@@ -40,6 +40,7 @@ import java.io.FileWriter;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.List;
 
 public class MapResetManager {
     public static class CachedBlockPos {
@@ -85,27 +86,114 @@ public class MapResetManager {
 
     public static Gson gson = new Gson();
 
+    /**
+     * 解析本次区域扫描要遍历的方块范围。
+     *
+     * 正常情况与整区复制（模板区 → 粘贴区）保持同一套几何：以粘贴区最小角为起点、模板区尺寸为边长，
+     * 这样「重置点 / 任务点 / 航线 / 列车出发点」扫到的位置就是地图复制到粘贴区后真正占用的位置，
+     * 与「关灯」「单点重置」作用的位置一致。旧的实现只有这一条路径，模板区或粘贴区没配好时会算出一个
+     * 退化的小盒子导致什么都扫不到；这里补上回退：粘贴区 → 模板区 → 游玩区。
+     */
+    public static BoundingBox resolveScanBox(AreasWorldComponent areas) {
+        if (areas == null) {
+            return new BoundingBox(0, 0, 0, 0, 0, 0);
+        }
+        BoundingBox templateBox = toBox(areas.getResetTemplateArea());
+        BoundingBox pasteBox = toBox(areas.getResetPasteArea());
+        boolean templateUsable = isUsableBox(templateBox);
+        boolean pasteUsable = isUsableBox(pasteBox);
+        if (templateUsable && pasteUsable) {
+            BlockPos min = new BlockPos(pasteBox.minX(), pasteBox.minY(), pasteBox.minZ());
+            BlockPos max = min.offset(templateBox.getLength());
+            return BoundingBox.fromCorners(min, max);
+        }
+        if (pasteUsable) {
+            return pasteBox;
+        }
+        if (templateUsable) {
+            return templateBox;
+        }
+        return toBox(areas.getPlayArea());
+    }
+
+    /** 区域是否真的配置过（三维跨度都为 1 视作未配置或退化）。 */
+    private static boolean isUsableBox(BoundingBox box) {
+        return box != null && !(box.getXSpan() <= 1 && box.getYSpan() <= 1 && box.getZSpan() <= 1);
+    }
+
+    private static BoundingBox toBox(net.minecraft.world.phys.AABB area) {
+        if (area == null) {
+            return new BoundingBox(0, 0, 0, 0, 0, 0);
+        }
+        return BoundingBox.fromCorners(BlockPos.containing(area.getMinPosition()),
+                BlockPos.containing(area.getMaxPosition()));
+    }
+
+    /**
+     * 地图扫描（{@link #scanArea}）时的额外收集器。
+     *
+     * <p>
+     * 重置点是引擎自己的数据；其它模块（例如江南乌篷船航线方块）需要在同一趟方块遍历里
+     * 收集自己的点位时注册一个监听器即可，不必为各自的数据再把整张地图扫一遍 ——
+     * 逐方块 {@code getBlockState} 会同步加载海量区块，多扫一趟就多卡一次主线程。
+     * </p>
+     */
+    public interface AreaScanListener {
+        /** 一次区域扫描开始（清空上一轮的收集结果）。 */
+        default void onScanBegin(ServerLevel level, AreasWorldComponent areas) {
+        }
+
+        /** 遍历到某个方块（发生在重置点判定之前，与重置点共用同一次遍历）。 */
+        default void onBlockScanned(ServerLevel level, BlockPos pos, BlockState state) {
+        }
+
+        /** 一次区域扫描结束（在这里把收集结果落盘）。 */
+        default void onScanEnd(ServerLevel level, AreasWorldComponent areas) {
+        }
+    }
+
+    private static final List<AreaScanListener> areaScanListeners = new ArrayList<>();
+
+    /** 注册一个区域扫描监听器（重复注册同一个实例会被忽略）。 */
+    public static void registerAreaScanListener(AreaScanListener listener) {
+        if (listener != null && !areaScanListeners.contains(listener)) {
+            areaScanListeners.add(listener);
+        }
+    }
+
     public static void scanArea(ServerLevel serverWorld, AreasWorldComponent areas) {
         GameUtils.resetPoints.clear();
 
-        if (areas.areasSettings.noReset) {
+        boolean collectResetPoints = !areas.areasSettings.noReset;
+        if (!collectResetPoints) {
             SRE.LOGGER.info("No nedd to scan: no reset flag found. " + areas.toString());
-            return;
+            // 监听器（例如江南乌篷船航线缓存）有自己的点位要收集，仍需走完这一趟遍历
+            if (areaScanListeners.isEmpty()) {
+                return;
+            }
+        } else {
+            SRE.LOGGER.info("Scanning train " + areas.mapName);
         }
-        SRE.LOGGER.info("Scanning train " + areas.mapName);
 
-        BlockPos backupMinPos = BlockPos.containing(areas.getResetTemplateArea().getMinPosition());
-        BlockPos backupMaxPos = BlockPos.containing(areas.getResetTemplateArea().getMaxPosition());
-        BoundingBox backupTrainBox = BoundingBox.fromCorners(backupMinPos, backupMaxPos);
-        BlockPos trainMinPos = BlockPos.containing(areas.getResetPasteArea().getMinPosition());
-        BlockPos trainMaxPos = trainMinPos.offset(backupTrainBox.getLength());
-        BoundingBox trainBox = BoundingBox.fromCorners(trainMinPos, trainMaxPos);
-        for (int k = trainBox.minZ(); k <= trainBox.maxZ(); k++) {
-            for (int l = trainBox.minY(); l <= trainBox.maxY(); l++) {
-                for (int m = trainBox.minX(); m <= trainBox.maxX(); m++) {
+        AreaScanListener[] listeners = areaScanListeners.toArray(new AreaScanListener[0]);
+        for (AreaScanListener listener : listeners) {
+            listener.onScanBegin(serverWorld, areas);
+        }
+
+        BoundingBox scanBox = resolveScanBox(areas);
+        for (int k = scanBox.minZ(); k <= scanBox.maxZ(); k++) {
+            for (int l = scanBox.minY(); l <= scanBox.maxY(); l++) {
+                for (int m = scanBox.minX(); m <= scanBox.maxX(); m++) {
                     BlockPos blockPos6 = new BlockPos(m, l, k);
                     BlockState blockState = serverWorld.getBlockState(blockPos6);
-                    if (blockState.getBlock() instanceof ToiletBlock) {
+                    for (AreaScanListener listener : listeners) {
+                        listener.onBlockScanned(serverWorld, blockPos6, blockState);
+                    }
+                    if (!collectResetPoints) {
+                        continue;
+                    }
+                    if (blockState.getBlock() instanceof LockableButtonBlock
+                            || blockState.getBlock() instanceof ToiletBlock) {
                         GameUtils.resetPoints.add(blockPos6);
                     } else if (blockState.getBlock() instanceof SmallDoorBlock) {
                         GameUtils.resetPoints.add(blockPos6);
@@ -142,7 +230,9 @@ public class MapResetManager {
                 }
             }
         }
-
+        for (AreaScanListener listener : listeners) {
+            listener.onScanEnd(serverWorld, areas);
+        }
     }
 
     public static void saveArea(ServerLevel world) {

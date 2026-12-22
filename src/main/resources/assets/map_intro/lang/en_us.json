@@ -3,6 +3,7 @@
   "map_intro.title": "Map Introduction",
   "map_intro.search": "Search maps / blocks / dictionary",
   "map_intro.loading": "Waiting for server map config...",
+  "map_intro.show_all_maps": "Show all maps (including those not registered in the vote config)",
   "map_intro.hint": "Press ESC to go back",
   "map_intro.tab.map_properties": "Map Properties",
   "map_intro.tab.scene_blocks": "Scene Blocks",
@@ -43,6 +44,7 @@
   "map_intro.property.can_jump.false": "Jumping is not allowed on this map",
   "map_intro.property.snow": "It snows on this map",
   "map_intro.property.sand": "Dust storms occur on this map",
+  "map_intro.property.plane_crash": "This map has a plane-crash event: at the start a plane crashes into the center, buildings shake intermittently, and indoor areas may catch fire",
   "map_intro.property.no_fog": "No fog on this map",
   "map_intro.property.fog_end": "Visibility range: %s blocks",
   "map_intro.property.weather": "Default map weather: %s",
@@ -137,7 +139,5 @@
   "map_intro.mechanic.train_target.title": "Train Target / Target",
   "map_intro.mechanic.train_target.body": "Train target: triggers a redstone mechanism when hit by a pistol / sniper rifle. Target: triggers a redstone mechanism when hit by a projectile.",
   "map_intro.mechanic.special_roles.title": "Roles That Spawn on Specific Maps",
-  "map_intro.mechanic.special_roles.body": "The following roles only appear on specific maps\nBag Ghost map: Ma chen xu, Wraith Guest\nLarge map: SWAT\nUnderwater map: Sea King, Water Ghost, Diver\nSky map: Shadow Falcon, Pilot\nMechanism map: Adventurer\nHorseback map: Tamer, Hunter\nMeeting map: Canadian Goose\nMeeting-vote map: Dummy Bird, Politician, Missionary",
-  "map_intro.show_all_maps": "Show all maps (including those not registered in the vote config)",
-  "map_intro.property.plane_crash": "This map has a plane-crash event: at the start a plane crashes into the center, buildings shake intermittently, and indoor areas may catch fire"
+  "map_intro.mechanic.special_roles.body": "The following roles only appear on specific maps\nBag Ghost map: Ma chen xu, Wraith Guest\nSWAT map: SWAT\nLarge map: SWAT, Metal Monster, Police Officer, Dragon Rider, Evil Dragon\nUnderwater map: Sea King, Water Ghost, Diver\nSky map: Shadow Falcon, Pilot\nMechanism map: Adventurer\nHorseback map: Tamer, Hunter\nMeeting map: Canadian Goose\nMeeting-vote map: Dummy Bird, Politician, Missionary"
 }

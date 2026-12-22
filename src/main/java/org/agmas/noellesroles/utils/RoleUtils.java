@@ -374,6 +374,11 @@ public class RoleUtils extends MCItemsUtils {
         if (modifier == null || role == null) {
             return false;
         }
+        // 显式职业白名单（含「白名单填了却解析不出职业」的 fail-closed 处理）：统一走 SREModifier 的判定，
+        // 别在这里再写一份口径，免得与绑定职业补发 / 强制修饰符的判定跑偏
+        if (!modifier.allowsRoleByExplicitWhitelist(role)) {
+            return false;
+        }
         // 修饰符的阵营判断统一走真实阵营（RoleTeam，不看隐藏身份）；
         // killerOnly 只给真实杀手阵营，不含杀手方中立。
         if (modifier.civilianOnly && !RoleTeam.isInnocentCamp(role)) {
@@ -382,11 +387,13 @@ public class RoleUtils extends MCItemsUtils {
         if (modifier.killerOnly && !RoleTeam.isKiller(role)) {
             return false;
         }
-        if (modifier.cannotBeAppliedTo != null && modifier.cannotBeAppliedTo.contains(role)) {
+        // 「警长除外」：随机分配（SREMurderGameMode#canAssignModifierToPlayer）里本来就判了，
+        // 这里也要判，否则换职业 / 换阵营后的清理（removeInapplicableModifiers）会把这个修饰符
+        // 留在警长身上，等于限制被绕过
+        if (modifier.notVigilante && RoleTeam.isSheriff(role)) {
             return false;
         }
-        if (modifier.canOnlyBeAppliedTo != null && !modifier.canOnlyBeAppliedTo.isEmpty()
-                && !modifier.canOnlyBeAppliedTo.contains(role)) {
+        if (modifier.cannotBeAppliedTo != null && modifier.cannotBeAppliedTo.contains(role)) {
             return false;
         }
         return modifier.isTeamApplicable(role);
@@ -970,6 +977,29 @@ public class RoleUtils extends MCItemsUtils {
         }
         return teamName;
     }
+    /** 服务端悬停与聊天无法使用客户端组件时，保留文字内容并移除排版标记。 */
+    public static MutableComponent plainIntroText(Component source) {
+        if (source == null) {
+            return Component.empty();
+        }
+        String readable = source.getString()
+                .replaceAll("\\[([^\\[\\]]*)\\]\\((?:role|modifier|mod|item|skill|effect|term|mode|icon|key):[a-z0-9_./:-]+\\)", "$1")
+                .replaceAll("\\[(?:role|modifier|mod|item|skill|effect|term|mode|icon|key):[a-z0-9_./:-]+\\]", "")
+                .replace("**", "").replace("__", "").replace("~~", "").replace("==", "").replace("`", "");
+        StringBuilder out = new StringBuilder();
+        for (String line : readable.split("\n", -1)) {
+            String clean = line.replaceFirst(
+                    "^\\s*(?:#{1,6}\\s+|>\\s?|[-*+•·]\\s+|\\d{1,3}\\s*(?:[、)）]|[.](?!\\d))\\s*)", "");
+            if (!clean.isBlank()) {
+                if (!out.isEmpty()) {
+                    out.append('\n');
+                }
+                out.append(clean);
+            }
+        }
+        return Component.literal(out.toString()).withStyle(source.getStyle());
+    }
+
 
     public static int getRoleType(SRERole role) {
         return PlayerRoleWeightManager.getRoleType(role);

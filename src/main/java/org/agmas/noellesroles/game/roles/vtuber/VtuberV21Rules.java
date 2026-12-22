@@ -34,6 +34,10 @@ public final class VtuberV21Rules {
     public static int taskReward(String role, int base) { return isCat(role) ? base + base / 2 : base; }
     public static boolean isKnifeDeath(String path) { return path.contains("knife") || path.equals("katana"); }
 
+    public static boolean openingBlocksKill(long elapsedTicks, boolean otherPlayer) {
+        return otherPlayer && elapsedTicks < 30 * 20;
+    }
+
     public static int stoneEnergy(int energy, boolean petrified, int ticks) {
         return (int) Math.max(0L, Math.min(MAX_STONE_ENERGY, (long) energy + (petrified ? -4L : 1L) * ticks));
     }

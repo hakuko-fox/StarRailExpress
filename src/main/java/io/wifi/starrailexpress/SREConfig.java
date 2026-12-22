@@ -169,10 +169,12 @@ public class SREConfig implements ConfigData {
     public int mirrorReunionEndEggTime = 5 * 20;
 
     // 结算舞台专用区域：地板中心。内部 33×31×15 会程序化重建，请勿指向建筑。
+    // 落点必须遵守程序化地图规范（很远的负 X + Z 避开 ±5000，避免盖到普通游玩地图），
+    // 默认值与 ProceduralMapPlacement.SETTLEMENT_STAGE_CENTER 保持一致，详见 docs/程序化地图落点规范.md。
     public boolean enableSettlementStage = true;
     public int settlementStageX = -100000;
     public int settlementStageY = 0;
-    public int settlementStageZ = 0;
+    public int settlementStageZ = 24000;
 
     // 随机地图设置
 
@@ -726,6 +728,16 @@ public class SREConfig implements ConfigData {
     @ConfigEntry.BoundedDiscrete(min = 0, max = 32)
     public int trafficViewDistance = 0;
 
+    /** 为开启直觉的玩家和常驻远视职业补发远处位置，不改变区块或实体跟踪距离。 */
+    @ConfigEntry.Category(value = "network")
+    @Tooltip(count = 1)
+    public boolean widerEntityRange = true;
+
+    /** 直觉和常驻远视共用的服务端视距倍率。 */
+    @ConfigEntry.Category(value = "network")
+    @Tooltip(count = 1)
+    public double widerEntityRangeMultiplier = 1.5D;
+
     /** 服务端模拟距离（区块）。0 表示完全不干预。 */
     @ConfigEntry.Category(value = "network")
     @Tooltip(count = 2)
@@ -778,6 +790,11 @@ public class SREConfig implements ConfigData {
     @ConfigEntry.Category(value = "ponderer")
     @Tooltip
     public boolean blockPondererItemPonder = true;
+
+    /** 是否静默禁用 Ponderer 蓝图工具（默认用原版纸右键选角、划定范围、保存结构）。 */
+    @ConfigEntry.Category(value = "ponderer")
+    @Tooltip
+    public boolean blockPondererBlueprint = true;
 
     public static boolean isUltraPerfMode() {
         return SREClientConfig.instance().ultraPerfMode;

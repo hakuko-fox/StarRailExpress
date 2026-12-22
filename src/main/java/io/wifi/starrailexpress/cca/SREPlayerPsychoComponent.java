@@ -21,6 +21,7 @@ import io.wifi.starrailexpress.api.SRERole;
 import io.wifi.starrailexpress.game.GameConstants;
 import io.wifi.starrailexpress.game.GameUtils;
 import io.wifi.starrailexpress.index.TMMItems;
+import io.wifi.starrailexpress.network.PsychoVisualResetPayload;
 import io.wifi.starrailexpress.network.RemoveStatusBarPayload;
 import io.wifi.starrailexpress.network.TriggerStatusBarPayload;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
@@ -33,6 +34,8 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import org.agmas.noellesroles.game.dragon.DragonFlight;
+import org.agmas.noellesroles.game.dragon.DragonRole;
 import org.agmas.noellesroles.utils.MCItemsUtils;
 import org.agmas.noellesroles.utils.RoleUtils;
 import org.jetbrains.annotations.NotNull;
@@ -175,10 +178,24 @@ public class SREPlayerPsychoComponent implements RoleComponent, ServerTickingCom
 
         if (this.psychoTicks > 0)
             return false;
+        SRERole role = SRERoleWorldComponent.KEY.get(this.player.level()).getRole(this.player);
+        if (role instanceof DragonRole && player instanceof ServerPlayer sp) {
+            // 购买时只接受一次召唤并开始正常冷却。前摇结束才发武器、计时、加盾和广播疯魔。
+            if (!DragonFlight.canStartPsycho(sp)) return false;
+            var dragon = DragonFlight.distantPartner(sp);
+            if (dragon != null) {
+                if (!forceStart && !hasPsychoSupportedWeapon() && !RoleUtils.isPlayerHasFreeSlot(sp)) return false;
+                // 前摇中最后一个空槽可能被占用，此时沿用强制启动的暂存和归还逻辑。
+                DragonFlight.summonForPsycho(sp, dragon, () -> startPsychoNow(role, time, armour, true));
+                return true;
+            }
+        }
+        return startPsychoNow(role, time, armour, forceStart);
+    }
+
+    private boolean startPsychoNow(SRERole role, int time, int armour, boolean forceStart) {
         this.savedItemSlot0 = null;
         this.grantedPsychoWeapon = null;
-
-        SRERole role = SRERoleWorldComponent.KEY.get(this.player.level()).getRole(this.player);
         boolean success = equipExistingPsychoWeapon(role);
         if (!success) {
             success = givePsychoItem(role);
@@ -348,10 +365,14 @@ public class SREPlayerPsychoComponent implements RoleComponent, ServerTickingCom
     }
 
     public boolean stopPsycho(boolean refresh) {
+        DragonFlight.cancelSummon(this.player);
         SREGameWorldComponent gameWorldComponent = SREGameWorldComponent.KEY.get(this.player.level());
         this.psychoTicks = -1;
         if (this.player instanceof ServerPlayer serverPlayer) {
             ServerPlayNetworking.send(serverPlayer, new RemoveStatusBarPayload("Psycho"));
+            // 除了状态栏，还要让客户端把本地疯狂模式副本清零：滤镜/皮肤/HUD 都由客户端副本驱动，
+            // 强制收尾（鹈鹕吞人、野人魔了形态被打断）时不补这一下，离开了疯狂模式滤镜还会留着。
+            ServerPlayNetworking.send(serverPlayer, new PsychoVisualResetPayload());
         }
 
         SRERole role = SRERoleWorldComponent.KEY.get(this.player.level()).getRole(player);
@@ -382,6 +403,7 @@ public class SREPlayerPsychoComponent implements RoleComponent, ServerTickingCom
     }
 
     public void stopPsychoAndRefreshPsychoCount(boolean shouldSync) {
+        DragonFlight.cancelSummon(this.player);
         if (this.psychoTicks > 0)
             this.stopPsycho();
         if (shouldSync) {
@@ -390,6 +412,7 @@ public class SREPlayerPsychoComponent implements RoleComponent, ServerTickingCom
     }
 
     public void stopPsychoIfNeccessary() {
+        DragonFlight.cancelSummon(this.player);
         if (this.psychoTicks > 0) {
             this.stopPsycho();
             sync();
@@ -477,5 +500,19 @@ public class SREPlayerPsychoComponent implements RoleComponent, ServerTickingCom
 
     public boolean inPsycho() {
         return this.psychoTicks > 0;
+    }
+
+    /**
+     * 仅客户端使用：把本地疯狂模式副本直接清零。
+     *
+     * <p>由 {@link PsychoVisualResetPayload} 触发，用于服务端已强制结束疯狂模式、但客户端副本
+     * 仍为正数（滤镜 / 精神栏 / 疯魔皮肤会继续显示）的兜底场景。不改动服务端数据。
+     */
+    public void resetClientCopy() {
+        this.psychoTicks = -1;
+        this.armour = 1;
+        this.type = -1;
+        this.savedItemSlot0 = null;
+        this.grantedPsychoWeapon = null;
     }
 }

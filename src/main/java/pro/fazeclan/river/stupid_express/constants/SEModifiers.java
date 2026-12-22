@@ -267,12 +267,17 @@ public class SEModifiers {
         excludeReturnVigilante(LOVERS);
         excludeReturnVigilante(TWIN_CHILDREN);
         excludeReturnVigilante(SPLIT_PERSONALITY);
-        // 不屈原本只硬编码排除傀儡师，这里统一排除所有延续职业数据的特殊职业。
+        // 灵界行者灵魂离体时本体是原地留下的玩家傀儡，与配对、双身体类修饰符互斥
+        // （与返魂义警同一套写法：写进修饰符的 cannotBeAppliedTo，分配与换职清理共用这一份名单）。
+        excludeSpiritWalker(TWIN_CHILDREN);
+        excludeSpiritWalker(SPLIT_PERSONALITY);
+        // 依附杀手或好人的中立职业也可获得不屈；其余延续职业数据的特殊职业仍排除。
         if (UNYIELDING.cannotBeAppliedTo == null) {
             UNYIELDING.cannotBeAppliedTo = new HashSet<>();
         }
         for (SRERole role : TMMRoles.ROLES.values()) {
-            if (role != null && !role.isAutoReset()) {
+            if (role != null && !role.isAutoReset()
+                    && !RoleTeam.NEUTRAL_KILLER.matches(role) && !RoleTeam.NEUTRAL_INNOCENT.matches(role)) {
                 UNYIELDING.cannotBeAppliedTo.add(role);
             }
         }
@@ -318,12 +323,25 @@ public class SEModifiers {
         });
     }
 
-    /** 阻止指定修饰符出现在返魂义警身上，同时保留其已有的其他职业黑名单。 */
-    private static void excludeReturnVigilante(SREModifier modifier) {
+    /** 阻止指定修饰符出现在给定职业身上，同时保留其已有的其他职业黑名单。 */
+    private static void excludeRole(SREModifier modifier, SRERole role) {
+        if (modifier == null || role == null) {
+            return;
+        }
         if (modifier.cannotBeAppliedTo == null) {
             modifier.cannotBeAppliedTo = new HashSet<>();
         }
-        modifier.cannotBeAppliedTo.add(ModRoles.RETURN_VIGILANTE);
+        modifier.cannotBeAppliedTo.add(role);
+    }
+
+    /** 阻止指定修饰符出现在返魂义警身上（返魂义警以旁观状态开局，与复活、配对类修饰符互斥）。 */
+    private static void excludeReturnVigilante(SREModifier modifier) {
+        excludeRole(modifier, ModRoles.RETURN_VIGILANTE);
+    }
+
+    /** 阻止指定修饰符出现在灵界行者身上（灵魂离体时本体是原地留下的玩家傀儡，与配对、双身体类修饰符互斥）。 */
+    private static void excludeSpiritWalker(SREModifier modifier) {
+        excludeRole(modifier, ModRoles.SPIRIT_WALKER);
     }
 
     public static void assignModifierComponents() {

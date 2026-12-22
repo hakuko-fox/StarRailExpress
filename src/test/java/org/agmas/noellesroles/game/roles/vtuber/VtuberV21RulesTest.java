@@ -4,6 +4,13 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class VtuberV21RulesTest {
+    @Test void openingProtectsAgainstOtherPlayersForExactlyThirtySeconds() {
+        assertTrue(VtuberV21Rules.openingBlocksKill(0, true));
+        assertTrue(VtuberV21Rules.openingBlocksKill(599, true));
+        assertFalse(VtuberV21Rules.openingBlocksKill(600, true));
+        assertFalse(VtuberV21Rules.openingBlocksKill(0, false));
+    }
+
     @Test void stoneFormLastsTwentyFiveSecondsAtFullEnergy() {
         assertEquals(4, VtuberV21Rules.stoneEnergy(2000, true, 499));
         assertEquals(0, VtuberV21Rules.stoneEnergy(2000, true, 500));

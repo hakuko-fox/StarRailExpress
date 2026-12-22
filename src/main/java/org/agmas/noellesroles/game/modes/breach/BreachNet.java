@@ -16,8 +16,13 @@ public final class BreachNet {
     /** 仅追加到原有角色缩放后的头部，身体与原版碰撞宽高不再二次缩放。 */
     public static final float HEAD_SCALE = .70f;
     public static final int MAX_HP = 100;
-    public enum Action { FIRE, RELOAD, AIM, INTERACT, BUY, SELECT, SKILL, DROP, LOCK, BUY_SKILL, SELL_ARMOR, SWING, DROP_GEAR, CHANNEL }
-    public enum Phase { BUY, LIVE, ARMED, END, DRAFT, WAVE }
+    public static final int PLANT_TICKS = 80, DEFUSE_TICKS = 112, DEFUSE_CHECKPOINT = DEFUSE_TICKS / 2;
+    public enum Action { FIRE, RELOAD, AIM, INTERACT, BUY, SELECT, SKILL, DROP, LOCK, BUY_SKILL, SELL_ARMOR, SWING, DROP_GEAR, CHANNEL, SWAP, SELL_GUN, SELL_SKILL, PING, DEPLOY, HOLSTER }
+    public enum Phase {
+        BUY, LIVE, ARMED, END, DRAFT, WAVE;
+
+        public boolean allowsFollow() { return this == LIVE || this == ARMED || this == WAVE; }
+    }
     public static final int WAVE_TICKS = 60, CORE_RADIUS = 40;
     public static double waveRadius(int remaining) {
         return CORE_RADIUS * Math.clamp(1.0 - (double)remaining/WAVE_TICKS, 0, 1);
@@ -52,6 +57,11 @@ public final class BreachNet {
                 VOLT, BLOOM, PULSE, LATTICE, VORTEX);
     }
     public record Input(Action action, int value) implements CustomPacketPayload {
+        // FIRE 的低五位是枪号，高位是这次预测的流水号；不改变其他操作的编码。
+        public static Input fire(Arsenal gun, int serial) { return new Input(Action.FIRE, serial << 5 | gun.ordinal()); }
+        int weapon() { return value & 31; }
+        int serial() { return value >>> 5; }
+
         public static final Type<Input> ID = new Type<>(Noellesroles.id("breach_input"));
         static final StreamCodec<FriendlyByteBuf, Input> CODEC = StreamCodec.of(
                 (b, p) -> { b.writeEnum(p.action); b.writeInt(p.value); },

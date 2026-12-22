@@ -31,10 +31,12 @@ import net.minecraft.world.item.ItemStack;
 import org.agmas.harpymodloader.component.WorldModifierComponent;
 import org.agmas.noellesroles.ConfigWorldComponent;
 import org.agmas.noellesroles.config.NoellesRolesConfig;
+import org.agmas.noellesroles.content.entity.UndeadEntity;
 import org.agmas.noellesroles.content.item.katana.KatanaHandler;
 import org.agmas.noellesroles.role_data.killer.ExecutionerRoleData;
 import io.wifi.starrailexpress.api.data.RoleData;
 import org.agmas.noellesroles.role_data.neutral.RavenRoleData;
+import org.agmas.noellesroles.role_data.vtuber.NineMuiRoleData;
 import org.agmas.noellesroles.content.item.*;
 import org.agmas.noellesroles.game.roles.innocence.hoan_meirin.HoanMeirinFistPunchHandler;
 import org.agmas.noellesroles.game.roles.innocence.tailor.TailorClothesHandler;
@@ -82,8 +84,9 @@ public class NRCombatEvents {
     // --- AllowShootRevolverDrop ---
 
     private static void registerAllowShootRevolverDrop() {
-        // 代号47用消音左轮击杀平民时不掉枪；其他职业或击杀杀手时保持原规则
         AllowShootRevolverDrop.EVENT.register((player, target) -> {
+            // 掉枪判定早于死亡判定，命中石化中的玖璃时不处罚射手。
+            if (NineMuiRoleData.isPetrified(target)) return TrueFalseResult.FALSE;
             if (player.getMainHandItem().is(ModItems.SILENCED_REVOLVER)
                     && Agent47Role.isAgent47(player)
                     && SREGameWorldComponent.KEY.get(player.level()).isInnocent(target)) {
@@ -97,8 +100,8 @@ public class NRCombatEvents {
 
     private static void registerOnRevolverUsed() {
         OnRevolverUsed.EVENT.register((player, target) -> {
-            // 分身不触发共享冷却，也不能用零刻覆盖其他物品已有的冷却。
-            if (!VtuberWeaponCooldowns.hitDecoy(player.getUUID())) {
+            // 打掉亡灵的这一枪不算「打中人」：通用枪械冷却、JOJO 双倍冷却与黄油手随机冷却都不写入。
+            if (!VtuberWeaponCooldowns.hitDecoy(player.getUUID()) && !UndeadEntity.wasUndeadGunKill(player)) {
                 handleUniversalGunCooldown(player);
                 handleJojoDoubleCooldown(player);
                 handleButterFingersCooldown(player);

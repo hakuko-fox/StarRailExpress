@@ -44,6 +44,7 @@ import io.wifi.starrailexpress.api.RoleMethodDispatcher;
 import io.wifi.starrailexpress.api.SRERole;
 import io.wifi.starrailexpress.event.AllowGameInitialize;
 import io.wifi.starrailexpress.cca.AreasWorldComponent;
+import io.wifi.starrailexpress.cca.MapVotingComponent;
 import io.wifi.starrailexpress.cca.ParticipationComponent;
 import io.wifi.starrailexpress.cca.SREGameRoundEndComponent;
 import io.wifi.starrailexpress.cca.SREGameTimeComponent;
@@ -161,7 +162,7 @@ final class GameLifecycle {
         if (invalidReason != null) {
             SRE.LOGGER.error("地图 {} 配置不可用（{}），已取消开局", areas.mapName, invalidReason);
             world.getServer().getPlayerList().broadcastSystemMessage(
-                    Component.literal(SreI18n.tr("sre.auto.a6f908a80f4d", invalidReason))
+                    Component.translatable("sre.auto.a6f908a80f4d", invalidReason)
                             .withStyle(ChatFormatting.RED),
                     false);
             cancelStart(world, null);
@@ -282,9 +283,8 @@ final class GameLifecycle {
                 player.displayClientMessage(
                         Component.translatable("game.start_error.sre.not_enough_players", gameMode.minPlayerCount),
                         true);
-                // 无法发车：让客户端关闭地图投票结果页的铺黑，避免卡黑屏
-                ServerPlayNetworking.send(player, new MapDepartCancelPayload());
             }
+            MapVotingComponent.KEY.get(world).notifyDepartureCancelled();
             isStartingGame = false;
         }
     }
@@ -814,6 +814,7 @@ final class GameLifecycle {
         SREGameTimeComponent.KEY.get(world).reset();
         gameComponent.clearRoleMap(false);
         gameComponent.resetPerPlayerKills(); // 重置本局击杀数
+        io.wifi.starrailexpress.settlement.MvpScoreTracker.clear(); // 清空本局 MVP 评分用的击杀与购物统计
         SREGameWorldComponent.perPlayerDarknessTime.clear();
         gameComponent.setGameStatus(SREGameWorldComponent.GameStatus.INACTIVE);
         trainComponent.setTime(0);

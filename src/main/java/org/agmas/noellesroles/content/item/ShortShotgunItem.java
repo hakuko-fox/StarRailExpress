@@ -23,6 +23,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResultHolder;
@@ -38,12 +39,15 @@ import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
+import org.agmas.noellesroles.vehicle.VehicleEntity;
 import net.minecraft.world.phys.Vec3;
 import org.agmas.noellesroles.Noellesroles;
 import org.agmas.noellesroles.content.entity.PuppeteerBodyEntity;
 import org.agmas.noellesroles.role_data.vtuber.HakukoFoxRoleData;
 import org.agmas.noellesroles.init.ModItems;
 import org.agmas.noellesroles.init.NRSounds;
+import org.agmas.noellesroles.vehicle.VehicleCombat;
+import org.agmas.noellesroles.vehicle.VehicleGunfire;
 
 import java.util.HashSet;
 import java.util.List;
@@ -150,10 +154,20 @@ public class ShortShotgunItem extends io.wifi.starrailexpress.content.item.Skina
             Vec3 origin = player.getEyePosition();
             double cosHalfAngle = Math.cos(Math.toRadians(FAN_HALF_ANGLE_DEGREES)); // 70度锥角
 
-            applyFanEffect(world, player, origin, aim, cosHalfAngle, 0.0, killRange, true, hits);
+            double range = killRange >= KNOCKBACK_UNLOCK_RANGE ? killRange + KNOCKBACK_RANGE_EXTENSION : killRange;
+            var vehicleHits = VehicleGunfire.fan(player, origin, aim, getFanRight(aim), FAN_HALF_ANGLE_DEGREES,
+                    killRange, range);
+            java.util.Set<Integer> vehicleIds = new java.util.HashSet<>();
+            if (player instanceof ServerPlayer serverShooter) {
+                for (var hit : vehicleHits) {
+                    if (hit.target() instanceof VehicleEntity hitCar) vehicleIds.add(hitCar.getId());
+                    hit.damage(serverShooter, VehicleCombat.shotgunDamage(origin.distanceTo(hit.point()), killRange));
+                }
+            }
+            applyFanEffect(world, player, origin, aim, cosHalfAngle, 0.0, killRange, true, hits, vehicleIds);
             if (killRange >= KNOCKBACK_UNLOCK_RANGE) {
                 applyFanEffect(world, player, origin, aim, cosHalfAngle,
-                        killRange, killRange + KNOCKBACK_RANGE_EXTENSION, false, hits);
+                        killRange, killRange + KNOCKBACK_RANGE_EXTENSION, false, hits, vehicleIds);
             }
         }
 
@@ -200,7 +214,7 @@ public class ShortShotgunItem extends io.wifi.starrailexpress.content.item.Skina
      */
     private static void applyFanEffect(Level world, Player player, Vec3 origin, Vec3 aim, double cosHalfAngle,
                                        double minRange, double maxRange, boolean lethal,
-                                       FanHits hits) {
+                                       FanHits hits, java.util.Set<Integer> vehicleIds) {
         int pBlockX = player.blockPosition().getX();
         int pBlockY = player.blockPosition().getY();
         int pBlockZ = player.blockPosition().getZ();
@@ -233,6 +247,14 @@ public class ShortShotgunItem extends io.wifi.starrailexpress.content.item.Skina
                             p -> p != player && GameUtils.isPlayerAliveAndSurvival(p));
                     for (Player target : tilePlayers) {
                         if (!hits.claim(target.getId(), () -> canSeeTarget(world, player, target))) {
+                            continue;
+                        }
+                        if (player instanceof ServerPlayer shooter && target instanceof ServerPlayer rider
+                                && target.getRootVehicle() instanceof VehicleEntity car && car.isAlive() && car.fuse() == 0) {
+                            if (!vehicleIds.contains(car.getId())) {
+                                float absorbed = lethal ? VehicleCombat.shotgunDamage(origin.distanceTo(target.getBoundingBox().getCenter()), maxRange) : 1f;
+                                if (VehicleCombat.interceptRiderDamage(rider, shooter, absorbed)) vehicleIds.add(car.getId());
+                            }
                             continue;
                         }
                         // 防暴盾牌格挡：无论本次是致命扇形还是击退扇形，正举盾正面朝向枪口的目标
@@ -476,6 +498,9 @@ public class ShortShotgunItem extends io.wifi.starrailexpress.content.item.Skina
     private static boolean canSeeTarget(Level world, Player shooter, Entity target) {
         Vec3 from = shooter.getEyePosition(); // 射击者眼睛位置
         Vec3 to = target.getEyePosition(); // 目标眼睛位置
+        if (VehicleGunfire.between(shooter, target) != null) {
+            return false;
+        }
 
         // 执行方块碰撞射线检测（忽略流体，只考虑固体碰撞箱）
         BlockHitResult hit = world

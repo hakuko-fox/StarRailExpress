@@ -15,19 +15,23 @@
 
 package io.wifi.starrailexpress.client.gui;
 
+import io.wifi.starrailexpress.SRE;
 import io.wifi.starrailexpress.client.gui.screen.gamemode.custom_role.DarkPickScreen;
-
 import io.wifi.starrailexpress.client.gui.screen.MapSelectorScreen;
 import io.wifi.starrailexpress.client.gui.screen.MapVoteResultScreen;
 import io.wifi.starrailexpress.client.gui.screen.MapVoteScreen;
+import io.wifi.starrailexpress.client.gui.screen.WithParentScreenPauseScreen;
+import io.wifi.starrailexpress.client.gui.screen.gamemode.draft.SpecialDraftScreen;
 import io.wifi.starrailexpress.client.gui.screen.gamemode.role_rotation.RoleRotationScreen;
 import io.wifi.starrailexpress.client.gui.screen.gamemode.role_rotation.RoleSelectionScreenFactory;
+import io.wifi.starrailexpress.client.gui.screen.gamemode.role_rotation.VolunteerOpenSelectScreen;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import io.wifi.starrailexpress.client.gui.screen.mapui.MapIntroClientCache;
 import io.wifi.starrailexpress.cca.AreasWorldComponent;
 import io.wifi.starrailexpress.content.vote.client.RoleRotationCache;
 import io.wifi.utils.client.betterrender.FakeGuiGraphics;
 import net.exmo.sre.camera.client.AdvancedCameraDirector;
+import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
@@ -37,7 +41,7 @@ import net.minecraft.client.gui.screens.Screen;
  */
 public final class OpeningPresentationCoordinator {
     public enum State {
-        IDLE, WAITING_FOR_GAME, WAITING_FOR_PRESENTATION, SHOWING_RULES, COMPLETE
+        IDLE, WAITING_FOR_GAME, WAITING_FOR_PRESENTATION, WAITING_FOR_TRACK, SHOWING_RULES, COMPLETE
     }
 
     private static State state = State.IDLE;
@@ -45,6 +49,13 @@ public final class OpeningPresentationCoordinator {
     private static long eligibleAfter;
     private static int quietTicks;
     private static final DepartureCurtain departure = new DepartureCurtain();
+    private static final long RESULT_SCREEN_MS = 10_000L;
+    private static final long DEPARTURE_STALL_MS = 30_000L;
+    private static long resultScreenDeadline;
+    private static long departureDeadline;
+    private static int highestStartingFade;
+    private static int lowestRunningFade;
+    private static boolean suppressInterruptedFade;
 
     private OpeningPresentationCoordinator() {
     }
@@ -55,7 +66,45 @@ public final class OpeningPresentationCoordinator {
         eligibleAfter = 0L;
         quietTicks = 0;
         departure.clear();
+        // 结果页到点收起，黑幕仍等运镜、选职或世界淡入接管，不能一起掀开。
+        long now = Util.getMillis();
+        resultScreenDeadline = now + RESULT_SCREEN_MS;
+        departureDeadline = now + DEPARTURE_STALL_MS;
+        highestStartingFade = -1;
+        lowestRunningFade = Integer.MAX_VALUE;
+        suppressInterruptedFade = false;
         MapRuleIntroHud.clear();
+    }
+
+    /** 仅撤销投票过场。不要用 clear() 清掉已经收到的职业公布或接管画面的开场演出。 */
+    public static void cancelDeparture(Minecraft client) {
+        closeDeparture(client, false);
+    }
+
+    private static void closeDeparture(Minecraft client, boolean timedOut) {
+        if (departureDeadline != 0L || state == State.WAITING_FOR_TRACK) {
+            departureDeadline = 0L;
+            departure.clear();
+            suppressInterruptedFade = hasOpeningFade(client);
+            // 开局通知和运镜分开发送。若前者刚到，先恢复 HUD，留两秒给后续镜头显示规则卡。
+            if (timedOut && state == State.WAITING_FOR_PRESENTATION) {
+                state = State.WAITING_FOR_TRACK;
+            } else {
+                state = State.IDLE;
+                mapId = null;
+            }
+            eligibleAfter = 0L;
+            quietTicks = 0;
+        }
+        if (client.screen instanceof MapVoteScreen || client.screen instanceof MapSelectorScreen) {
+            client.setScreen(null);
+        }
+    }
+
+    private static boolean hasOpeningFade(Minecraft client) {
+        if (client.level == null) return false;
+        SREGameWorldComponent game = SREGameWorldComponent.KEY.get(client.level);
+        return game.getFade() > 0 && game.getGameStatus() != SREGameWorldComponent.GameStatus.STOPPING;
     }
 
     public static void onGameStarted() {
@@ -68,26 +117,80 @@ public final class OpeningPresentationCoordinator {
         }
         if (mapId == null)
             mapId = currentMapId(Minecraft.getInstance());
+        if (state == State.WAITING_FOR_GAME && departureDeadline != 0L) {
+            departureDeadline = Util.getMillis() + DEPARTURE_STALL_MS;
+        }
         state = State.WAITING_FOR_PRESENTATION;
         eligibleAfter = System.currentTimeMillis() + 500L;
         quietTicks = 0;
     }
 
+    /** STARTING 时渐黑、开局后逐步淡入。只认本轮的新进度，重复同步或来回跳动不能无限续期。 */
+    private static boolean departureStalled(SREGameWorldComponent game, long now) {
+        int fade = game.getFade();
+        if (game.getGameStatus() == SREGameWorldComponent.GameStatus.STARTING
+                && lowestRunningFade == Integer.MAX_VALUE && fade > highestStartingFade) {
+            highestStartingFade = fade;
+            departureDeadline = now + DEPARTURE_STALL_MS;
+        } else if (game.isRunning() && game.getGameStatus() != SREGameWorldComponent.GameStatus.STOPPING
+                && fade < lowestRunningFade) {
+            lowestRunningFade = fade;
+            departureDeadline = now + DEPARTURE_STALL_MS;
+        }
+        return now >= departureDeadline;
+    }
+
     public static void tick(Minecraft client) {
         if (client.level == null || client.player == null) {
-            clear();
+            if (state != State.IDLE || departure.isVisible() || suppressInterruptedFade) clear();
             return;
         }
+        // 回收黑幕后，不要让同一段尚未退完的世界淡入重新盖住画面。
+        if (suppressInterruptedFade && !hasOpeningFade(client)) suppressInterruptedFade = false;
         boolean voteGui = isVoteResultScreen(client.screen);
+        if (voteGui && departureDeadline == 0L) {
+            // ESC 菜单持有旧结果页，取消或超时后返回不能再次启动黑幕。
+            client.setScreen(null);
+            voteGui = false;
+        }
         boolean rotationReady = RoleRotationCache.canReOpen()
                 || io.wifi.starrailexpress.content.vote.client.SpecialDraftClientCache.isActive();
         boolean cameraIntro = AdvancedCameraDirector.isPresentationActive();
-        if (cameraIntro && voteGui) {
+        long now = Util.getMillis();
+        boolean resultExpired = departureDeadline != 0L && now > resultScreenDeadline;
+        if (voteGui && (cameraIntro || (resultExpired && rotationReady))) {
             leaveVoteGui(client, true, rotationReady);
             voteGui = false;
+        } else if (voteGui && resultExpired) {
+            // 沿用原来结果页的关闭时机；慢地图此时可能尚未进入 STARTING。
+            client.setScreen(null);
+            voteGui = false;
         }
-        tickDeparture(client, voteGui, rotationReady);
+        tickDeparture(client, voteGui, rotationReady, resultExpired);
         voteGui = isVoteResultScreen(client.screen);
+        if (departureDeadline != 0L) {
+            SREGameWorldComponent game = SREGameWorldComponent.KEY.get(client.level);
+            if (!voteGui && (cameraIntro || rotationReady || client.screen instanceof DarkPickScreen
+                    || (game.isRunning() && game.getFade() == 0))) {
+                departureDeadline = 0L;
+                if (!departure.isReleasing()) departure.clear();
+                if (state == State.WAITING_FOR_GAME) state = State.IDLE;
+            } else if (departureStalled(game, now)) {
+                SRE.LOGGER.warn("[MapVote] 发车过场超时，撤销黑幕: stallMs={}, map={}, state={}, game={}, fade={}, screen={}",
+                        now - departureDeadline + DEPARTURE_STALL_MS, mapId, state, game.getGameStatus(), game.getFade(),
+                        client.screen == null ? "none" : client.screen.getClass().getSimpleName());
+                closeDeparture(client, true);
+                return;
+            }
+        }
+        if (state == State.WAITING_FOR_TRACK) {
+            if (++quietTicks > 40) {
+                state = State.COMPLETE;
+                return;
+            }
+            if (!AdvancedCameraDirector.isTrackActive() || client.screen != null) return;
+            state = State.WAITING_FOR_PRESENTATION;
+        }
         rotationReady = RoleRotationCache.canReOpen()
                 || io.wifi.starrailexpress.content.vote.client.SpecialDraftClientCache.isActive();
         if (state == State.WAITING_FOR_PRESENTATION) {
@@ -146,7 +249,7 @@ public final class OpeningPresentationCoordinator {
         }
     }
 
-    private static void tickDeparture(Minecraft client, boolean voteGui, boolean rotationReady) {
+    private static void tickDeparture(Minecraft client, boolean voteGui, boolean rotationReady, boolean resultExpired) {
         if (client.screen instanceof DarkPickScreen) {
             departure.clear();
             return;
@@ -181,13 +284,14 @@ public final class OpeningPresentationCoordinator {
             departure.tick(0, false);
             return;
         }
-        // Vote GUI already covered the start fade. After it closes, keep black until
-        // the
-        // world fade is finished, then drop the curtain instantly so there is no second
-        // fade.
-        SREGameWorldComponent game = SREGameWorldComponent.KEY.get(client.level);
-        boolean stillFading = game != null && (!game.isRunning() || game.getFade() > 0);
-        if (stillFading) {
+        // 菜单本身不铺黑，但返回结果页或仍在加载的世界时不能提前露出画面。
+        if (client.screen != null && departureDeadline != 0L && (resultExpired
+                || (client.screen instanceof WithParentScreenPauseScreen pause && isVoteResultScreen(pause.parent)))) {
+            return;
+        }
+        // 仅延续已经铺好的黑幕。异步重置时世界仍可为 INACTIVE，由无进展超时兜底。
+        if (client.screen == null && departureDeadline != 0L && (hasOpeningFade(client)
+                || (resultExpired && !SREGameWorldComponent.KEY.get(client.level).isRunning()))) {
             departure.tick(1.0F, true);
             return;
         }
@@ -228,8 +332,13 @@ public final class OpeningPresentationCoordinator {
 
     /** Runs after Screen.render: destination artwork and text fade together. */
     public static void renderScreenOverlay(Screen screen, GuiGraphics graphics, float partialTick) {
-        if (Minecraft.getInstance().screen == screen) {
-            renderCurtain(graphics, partialTick, isVoteResultScreen(screen));
+        if (Minecraft.getInstance().screen != screen || !departure.isVisible()) return;
+        boolean outgoing = isVoteResultScreen(screen);
+        // 暂停菜单等普通界面不能被黑幕覆盖；仅保留选职接管时的淡出。
+        boolean selecting = screen instanceof RoleRotationScreen || screen instanceof VolunteerOpenSelectScreen
+                || screen instanceof SpecialDraftScreen;
+        if (outgoing || (selecting && departure.isReleasing())) {
+            renderCurtain(graphics, partialTick, outgoing);
         }
     }
 
@@ -268,6 +377,8 @@ public final class OpeningPresentationCoordinator {
     public static void clear() {
         MapRuleIntroHud.clear();
         state = State.IDLE;
+        departureDeadline = 0L;
+        suppressInterruptedFade = false;
         departure.clear();
         RoundTextRenderer.clearWelcome();
         mapId = null;
@@ -294,7 +405,7 @@ public final class OpeningPresentationCoordinator {
     public static boolean shouldSuppressWorldFade() {
         if (AdvancedCameraDirector.isPresentationActive())
             return true;
-        return state == State.WAITING_FOR_GAME
+        return suppressInterruptedFade || state == State.WAITING_FOR_GAME
                 || isVoteResultScreen(Minecraft.getInstance().screen) || departure.isVisible();
     }
 
@@ -305,7 +416,7 @@ public final class OpeningPresentationCoordinator {
     public static boolean shouldHoldVoteGui() {
         if (AdvancedCameraDirector.isPresentationActive())
             return false;
-        if (state != State.WAITING_FOR_GAME && state != State.WAITING_FOR_PRESENTATION)
+        if (departureDeadline == 0L)
             return false;
         Screen screen = Minecraft.getInstance().screen;
         return isVoteResultScreen(screen) || screen instanceof MapVoteScreen

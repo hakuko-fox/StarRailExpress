@@ -27,6 +27,7 @@ import org.agmas.noellesroles.ModDataComponentTypes;
 import org.agmas.noellesroles.init.ModItems;
 import org.agmas.noellesroles.wheelchair.ChairData.*;
 import org.agmas.noellesroles.wheelchair.ChairGuide;
+import org.agmas.noellesroles.wheelchair.ChairFrame;
 import org.agmas.noellesroles.wheelchair.ChairManagement;
 import org.agmas.noellesroles.wheelchair.ModuleInteractionCondition;
 import org.jetbrains.annotations.Nullable;
@@ -85,7 +86,7 @@ final class ChairScreen extends Screen {
     ) {}
 
     private static final String[] TAG_CHIPS = {
-            "#seat", "#bearing", "#running_gear", "#power", "#light", "#wepon", "#accessory", "#storage", "#vehicle_body", "*"
+            "#seat", "#bearing", "#wheel", "#running_gear", "#power", "#light", "#wepon", "#accessory", "#storage", "#vehicle_body", "*"
     };
 
     final int entity;
@@ -212,7 +213,7 @@ final class ChairScreen extends Screen {
         boolean modeChanged = view == null || next.editable() != view.editable();
         var json = JsonParser.parseString(next.json()).getAsJsonObject();
         slotLimit = json.get("slotLimit").getAsInt();
-        preview.fourWheel = json.has("fourWheel") && json.get("fourWheel").getAsBoolean();
+        preview.frame = json.has("frame") ? ChairFrame.parse(json.get("frame").getAsString()) : ChairFrame.STANDARD;
         creativeMode = json.has("creative") && json.get("creative").getAsBoolean();
         fromInventory = json.has("fromInventory") && json.get("fromInventory").getAsBoolean();
         slots = json.getAsJsonObject("slots");
@@ -680,15 +681,15 @@ final class ChairScreen extends Screen {
         float min = 0f, max = 4f, defVal = 1f, step = 0.05f;
         DoubleFunction<String> fmt = v -> String.format(Locale.ROOT, "%.2f", v);
         switch (key) {
-            case "speed" -> {
+            case "grip" -> {
                 min = 0f; max = 4f;
-                defVal = def != null ? def.speed() : 1f;
+                defVal = def != null ? def.grip() : 1f;
                 step = 0.05f;
-                fmt = v -> String.format(Locale.ROOT, "%.2fx", v);
+                fmt = v -> String.format(Locale.ROOT, "%.2f", v);
             }
-            case "boost" -> {
-                min = 0f; max = 4f; defVal = 0.25f; step = 0.05f;
-                fmt = v -> String.format(Locale.ROOT, "+%.0f%%", v * 100);
+            case "power" -> {
+                min = 0f; max = 4f; defVal = def == null ? .65f : def.power(); step = 0.05f;
+                fmt = v -> String.format(Locale.ROOT, "%.2f", v);
             }
             case "charge" -> {
                 min = 0f;
@@ -703,7 +704,7 @@ final class ChairScreen extends Screen {
                 fmt = v -> String.format(Locale.ROOT, "%.0f", v);
             }
             case "steering_limit" -> {
-                min = 0f; max = 180f; defVal = 35f; step = 1f;
+                min = 0f; max = def == null ? 180f : ModuleDefinition.turnLimit(def.behavior()); defVal = 35f; step = 1f;
                 fmt = v -> String.format(Locale.ROOT, "%.0f°", v);
             }
             case "steering_rate" -> {
@@ -1353,6 +1354,13 @@ final class ChairScreen extends Screen {
         lines.add(item.label.copy().withStyle(s -> s.withColor(SRETheme.TITLE)));
         if (!item.isRemove) {
             lines.add(tr("gunsmith.tip_weight", item.weight).withStyle(s -> s.withColor(SRETheme.MUTED)));
+            var definition = catalog.getAsJsonObject(item.moduleId);
+            if (definition != null && "wheel".equals(definition.get("behavior").getAsString())) {
+                boolean connected = item.invJson == null ? ModuleInstance.factoryConnected(ResourceLocation.parse(item.moduleId))
+                    : item.invJson.has("connected") && item.invJson.get("connected").getAsBoolean();
+                lines.add(connected ? tr("tip.connected", Component.translatable("item.noellesroles.chair_transmission"))
+                    : tr("tip.passive"));
+            }
             if (item.freeOverride) {
                 lines.add(tr("gunsmith.tip_free_mix").withStyle(s -> s.withColor(SRETheme.AMBER)));
             }
@@ -1374,7 +1382,7 @@ final class ChairScreen extends Screen {
                     left + 26, top + 10, SRETheme.TITLE);
             return;
         }
-        ItemStack iconStack = new ItemStack(preview.fourWheel ? ModItems.FOUR_WHEEL_CHASSIS : ModItems.MODULAR_CHAIR);
+        ItemStack iconStack = new ItemStack(preview.frame.item());
         g.renderItem(iconStack, left + 6, top + 6);
         Component titleText = mountEditor ? tr("child_mounts") : tr("gunsmith.title");
         int titleW = UiText.draw(g, font, titleText, left + 26, top + 10, SRETheme.TITLE);

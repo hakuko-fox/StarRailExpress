@@ -223,7 +223,7 @@ public class SniperRifleItem extends Item implements HeldLikeRevolver {
     }
 
     public static HitResult getGunTarget(Player user) {
-        return SniperProjectileUtil.getSniperHitResult(user,
+        HitResult hit = SniperProjectileUtil.getSniperHitResult(user,
                 entity -> io.wifi.starrailexpress.event.TargetingEvents.ALLOW_GUN_TARGET.invoker().allow(user, entity)
                         && (entity instanceof Player player && GameUtils.isPlayerAliveAndSurvival(player)
                         || org.agmas.noellesroles.content.entity.PuppeteerBodyEntity.isActiveHalicDecoy(entity)
@@ -232,6 +232,7 @@ public class SniperRifleItem extends Item implements HeldLikeRevolver {
                         || entity instanceof SuperPigHorseEntity
                         || org.agmas.noellesroles.game.command_block.CommandBlockCracks.isCrack(entity)
                         || UndeadEntity.isGunTarget(entity)), 200F);
+        return org.agmas.noellesroles.vehicle.VehicleGunfire.prefer(user, hit, 200.0D, true);
     }
 
     // 倍镜相关方法

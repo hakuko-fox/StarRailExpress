@@ -32,6 +32,7 @@ import org.agmas.harpymodloader.component.WorldModifierComponent;
 import org.agmas.noellesroles.client.ClientSkincrawlerState;
 import org.agmas.noellesroles.client.NoellesrolesClient;
 import org.agmas.noellesroles.client.hud.MapStatusBarClientState;
+import io.wifi.starrailexpress.event.client.InstinctVisibility;
 import org.agmas.noellesroles.client.utils.InstinctManager;
 import org.agmas.noellesroles.component.DeathPenaltyComponent;
 import org.agmas.noellesroles.content.entity.PuppeteerBodyEntity;
@@ -257,6 +258,26 @@ public class SREClient implements ClientModInitializer {
             PLAYER_PSYCHO_CACHE.put(id, active);
         }
     }
+    /**
+     * 清掉本地玩家的疯狂模式视觉残留（本地副本 / 皮肤缓存 / 精神栏 / 视觉效果累计量）。
+     *
+     * <p>由 {@code PsychoVisualResetPayload} 的接收器薄转发调用：服务端已强制结束疯狂模式、
+     * 客户端本地副本却没归零时（例如被鹈鹕吞进肚子里），滤镜会一直画着，这里负责兜底清理。
+     */
+    public static void resetLocalPlayerPsychoVisuals() {
+        LocalPlayer player = Minecraft.getInstance().player;
+        if (player != null) {
+            SREPlayerPsychoComponent psycho = SREPlayerPsychoComponent.KEY.get(player);
+            if (psycho != null) {
+                psycho.resetClientCopy();
+            }
+            PLAYER_PSYCHO_CACHE.remove(player.getUUID());
+        }
+        localPlayerPsychoActive = false;
+        // 精神栏与视觉累计量同属客户端残留状态，一并清掉。
+        StatusBarHUD.getInstance().removeStatusBar("Psycho");
+        SansRenderer.instance.resetVisualEffects();
+    }
     private static ItemStack prevMainHandSnapshot = ItemStack.EMPTY;
     private static ItemStack prevOffHandSnapshot = ItemStack.EMPTY;
     private static int prevSelectedHotbarSlot = -1;
@@ -330,6 +351,7 @@ public class SREClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        WorldRenderEvents.BEFORE_ENTITIES.register(InstinctVisibility::beginFrame);
         net.minecraft.client.gui.screens.MenuScreens.register(DarkPickMenu.TYPE, DarkPickScreen::new);
         DarkPickScreen.registerReceiver();
         ((io.wifi.starrailexpress.client.sound.AsyncNarrator) narrator).initialize();
@@ -587,6 +609,8 @@ public class SREClient implements ClientModInitializer {
         OutsideSoundManager.registerEvents();
         // 音乐盒：装配后在地图无背景音、非命令方块事件局时循环播放
         MusicBoxAmbientSound.register();
+        // SRE 额外分类音量（时刻/角色/音响/地图/事件/开场）：滑块改动延迟写回配置
+        io.wifi.starrailexpress.client.audio.SREClientAudioVolume.register();
 
         // Caching components
         ClientTickEvents.START_WORLD_TICK.register(clientWorld -> {
@@ -941,6 +965,8 @@ public class SREClient implements ClientModInitializer {
         TriggerScreenEdgeEffectPayload.registerReceiver();
         RemoveStatusBarPayload.registerReceiver();
         TriggerStatusBarPayload.registerReceiver();
+        // 强制结束疯狂模式时的客户端兜底重置（清本地副本 / 滤镜 / 精神栏 / 皮肤缓存）
+        io.wifi.starrailexpress.network.PsychoVisualResetPayload.registerReceiver();
         io.wifi.starrailexpress.client.network.CustomItemCooldownClientNetwork.register();
 
         // 注册自定义职业同步接收器（客户端）
@@ -1137,6 +1163,7 @@ public class SREClient implements ClientModInitializer {
             io.wifi.starrailexpress.client.gui.screen.mapui.MapIntroClientCache
                     .setCandidateIds(payload.candidateIds());
             context.client().execute(() -> {
+                io.wifi.starrailexpress.client.gui.OpeningPresentationCoordinator.cancelDeparture(context.client());
                 io.wifi.starrailexpress.content.vote.client.VoteFlowTransition.beginIfArmed();
                 context.client().setScreen(MapVoteScreen.create());
             });
@@ -1152,12 +1179,10 @@ public class SREClient implements ClientModInitializer {
                 }
             });
         });
-        // 服务端无法"发车"（如玩家人数不足）时，关闭地图投票结果页的铺黑显示，避免卡黑屏
+        // 即使结果页已被替换，取消发车也必须撤掉独立绘制的黑幕。
         ClientPlayNetworking.registerGlobalReceiver(io.wifi.starrailexpress.network.MapDepartCancelPayload.TYPE,
                 (payload, context) -> context.client().execute(() -> {
-                    if (context.client().screen instanceof MapVoteScreen) {
-                        context.client().setScreen(null);
-                    }
+                    io.wifi.starrailexpress.client.gui.OpeningPresentationCoordinator.cancelDeparture(context.client());
                 }));
         ClientPlayNetworking.registerGlobalReceiver(OpenSkinScreenPaylod.ID, (payload, context) -> {
 
@@ -1432,12 +1457,15 @@ public class SREClient implements ClientModInitializer {
         });
         // Register client tick event for stats keybind
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            if (gameComponent != null && client.level != null) {
+                FourthRoomCameraDirector.tick(client);
+                net.exmo.sre.camera.client.AdvancedCameraDirector.tick(client);
+                net.exmo.sre.planecrash.client.PlaneCrashClientEffects.tick();
+            }
+            // 切换世界时缓存可能暂时为空，发车黑幕仍需正常清理。
+            io.wifi.starrailexpress.client.gui.OpeningPresentationCoordinator.tick(client);
             if (gameComponent == null || client.level == null)
                 return;
-            FourthRoomCameraDirector.tick(client);
-            net.exmo.sre.camera.client.AdvancedCameraDirector.tick(client);
-            net.exmo.sre.planecrash.client.PlaneCrashClientEffects.tick();
-            io.wifi.starrailexpress.client.gui.OpeningPresentationCoordinator.tick(client);
             if (client.screen == null && client.player != null
                     && client.player.containerMenu instanceof DarkPickMenu menu) {
                 client.setScreen(new DarkPickScreen(menu, client.player.getInventory(),
@@ -1605,7 +1633,7 @@ public class SREClient implements ClientModInitializer {
                 toRemove.add(entry.getKey());
                 continue;
             }
-            cachedHighLightMap.put(entity.getUUID(), getInstinctHighlight(entity));
+            cachedHighLightMap.put(entity.getUUID(), computeInstinctHighlight(entity));
         }
         for (var it : toRemove) {
             cachedHighLightMap.remove(it);
@@ -1731,10 +1759,10 @@ public class SREClient implements ClientModInitializer {
         } else if (!isInstinctHighlightCandidate(target)) {
             return OptionalInt.empty();
         } else {
-            result = getInstinctHighlight(target);
+            result = computeInstinctHighlight(target);
             cachedHighLightMap.put(target.getUUID(), result);
         }
-        return result;
+        return InstinctVisibility.filter(target, result);
     }
 
     private static boolean isInstinctHighlightCandidate(Entity target) {
@@ -1773,6 +1801,10 @@ public class SREClient implements ClientModInitializer {
      * @return
      */
     public static OptionalInt getInstinctHighlight(Entity target) {
+        return InstinctVisibility.filter(target, computeInstinctHighlight(target));
+    }
+
+    private static OptionalInt computeInstinctHighlight(Entity target) {
         return org.agmas.noellesroles.client.CloneDoctorClient.applyOutlineColor(target,
                 InstinctManager.getInstinctHighlight(target));
     }

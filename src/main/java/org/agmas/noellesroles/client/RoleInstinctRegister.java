@@ -34,6 +34,7 @@ import org.agmas.noellesroles.role_data.innocence.AwesomeRoleData;
 import org.agmas.noellesroles.role_data.innocence.FoolRoleData;
 import org.agmas.noellesroles.role_data.innocence.MonitorRoleData;
 import org.agmas.noellesroles.role_data.killer.ExecutionerRoleData;
+import org.agmas.noellesroles.role_data.killer.SerialKillerRoleData;
 import org.agmas.noellesroles.role_data.killer.WraithAssassinRoleData;
 import org.agmas.noellesroles.role_data.killer.InsaneKillerRoleData;
 import org.agmas.noellesroles.role_data.killer.ManipulatorRoleData;
@@ -538,6 +539,19 @@ public class RoleInstinctRegister {
                     return TrueFalseAndCustomResult.pass();
                 });
 
+        // 连环杀手：本能透视中目标显示为蓝色框
+        RoleInstinctEvents.OBSERVER_HIGHLIGHT_EVENT.register(ModRoles.SERIAL_KILLER_ID,
+                (client, viewer, target, isInstinctEnabled) -> {
+                    SerialKillerRoleData comp = RoleData.getNullable(SerialKillerRoleData.class, viewer);
+                    if (comp != null && comp.target != null && target instanceof Player targetPlayer) {
+                        if (comp.target.equals(targetPlayer.getUUID())) {
+                            return TrueFalseAndCustomResult.custom(
+                                    org.agmas.noellesroles.game.roles.killer.serial_killer.SerialKillerRole.TARGET_COLOR);
+                        }
+                    }
+                    return TrueFalseAndCustomResult.pass();
+                });
+
         // 护士：透视 30 格内虚拟血量不满（≠满值）的玩家
         RoleInstinctEvents.OBSERVER_HIGHLIGHT_EVENT.register(ModRoles.NURSE_ID,
                 (client, viewer, target, isInstinctEnabled) -> {
@@ -693,6 +707,20 @@ public class RoleInstinctRegister {
                         return TrueFalseAndCustomResult.custom(ModRoles.LEAD_ACTOR.color());
                     }
                     return TrueFalseAndCustomResult.disallow();
+                });
+
+        // 宿命的罪人：本能仅能透视 30 格内的其他玩家，颜色统一为自身职业颜色
+        RoleInstinctEvents.OBSERVER_HIGHLIGHT_EVENT.register(ModRoles.DOOMED_SINNER_ID,
+                (client, viewer, target, isInstinctEnabled) -> {
+                    if (!isInstinctEnabled)
+                        return TrueFalseAndCustomResult.pass();
+                    if (target instanceof Player targetPlayer) {
+                        if (targetPlayer == viewer || targetPlayer.distanceToSqr(viewer) > 30.0D * 30.0D) {
+                            return TrueFalseAndCustomResult.disallow();
+                        }
+                        return TrueFalseAndCustomResult.custom(ModRoles.DOOMED_SINNER.color());
+                    }
+                    return TrueFalseAndCustomResult.pass();
                 });
 
         // // 小丑/亡命徒系列

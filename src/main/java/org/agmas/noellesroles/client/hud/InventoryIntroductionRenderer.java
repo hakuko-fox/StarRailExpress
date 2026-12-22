@@ -36,16 +36,27 @@ import org.agmas.harpymodloader.component.WorldModifierComponent;
 import org.agmas.harpymodloader.modifiers.SREModifier;
 import org.agmas.noellesroles.Noellesroles;
 import org.agmas.noellesroles.client.screen.RoleIntroduceScreen;
+import org.agmas.noellesroles.game.modes.breach.client.BreachInventoryCard;
+import org.agmas.noellesroles.client.intro.IntroDocument;
+import org.agmas.noellesroles.client.intro.IntroLink;
 import org.agmas.noellesroles.utils.RoleUtils;
 
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 
 public class InventoryIntroductionRenderer {
    /** 最近一帧绘制出的卡片命中区；每帧重算，避免窗口缩放后错位。 */
    private final List<IntroCard> hitboxes = new ArrayList<>();
+   private final Map<Object, CachedDoc> documents = new IdentityHashMap<>();
+   private static final int MAX_CACHED_DOCUMENTS = 24;
 
-   private record IntroCard(Object target, int x, int y, int w, int h) {
+   private record CachedDoc(int width, String text, IntroDocument document) {
+   }
+
+   private record IntroCard(Object target, IntroDocument document, int x, int y, int w, int h,
+         int docX, int docY, int docViewH, float scale) {
    }
 
    public static void register() {
@@ -83,47 +94,36 @@ public class InventoryIntroductionRenderer {
       int maxPanelWidth = Math.min(200, Math.max(105, (int) (context.guiWidth() * 0.27f)));
       int innerMaxPx = Math.max(80, (int) ((maxPanelWidth - 16) / scale));
 
-      // 左上角：职业信息卡片
+      // 左上角：爆破对局显示当前角色的三个技能，其余模式仍是职业信息卡片
       SRERole role = gameWorldComponent.getRole(player);
-      if (role != null) {
+      BreachInventoryCard.Card breach = BreachInventoryCard.current();
+      if (breach != null) {
+         renderBreachCard(context, font, breach, scale, maxPanelWidth, innerMaxPx);
+      } else if (role != null) {
          Component roleName = RoleUtils.getRoleName(role).withStyle(ChatFormatting.BOLD);
-         Component roleInfo = RoleUtils.getRoleSimpleDescription(role);
-         Component moreInfo = Component.translatable("info.screen.role.see_more").withStyle(ChatFormatting.GRAY);
-         List<FormattedCharSequence> infoLines = font.split(roleInfo, innerMaxPx);
-
-         int maxCardHeight = Math.max(60, (int) (context.guiHeight() * 0.42f));
-         int lineStep = Math.max(8, Math.round((font.lineHeight + 2) * scale));
-         int titleStep = Math.max(10, Math.round((font.lineHeight + 4) * scale));
-
-         int maxVisibleInfoLines = Math.max(1, (maxCardHeight - 16 - titleStep - lineStep) / lineStep);
-         int shownLines = Math.min(infoLines.size(), maxVisibleInfoLines);
-
-         int contentW = Math.round(font.width(roleName) * scale);
-         for (int idx = 0; idx < shownLines; idx++) {
-            contentW = Math.max(contentW, Math.round(font.width(infoLines.get(idx)) * scale));
-         }
-         contentW = Math.max(contentW, Math.round(font.width(moreInfo) * scale));
-
+         Component moreInfo = Component.translatable("screen.roleintroduce.link.open").withStyle(ChatFormatting.GRAY);
          int padX = 8;
          int padY = 6;
-         int cardW = Math.min(maxPanelWidth, contentW + padX * 2 + 4);
-         int cardH = padY * 2 + titleStep + 4 + shownLines * lineStep + lineStep;
+         int lineStep = Math.max(8, Math.round((font.lineHeight + 2) * scale));
+         int titleStep = Math.max(10, Math.round((font.lineHeight + 4) * scale));
+         int cardW = maxPanelWidth;
          int cardX = 8;
          int cardY = 8;
-         int accentColor = 0xFF000000 | (role.color() != 0 ? role.color() : SRETheme.BRASS);
-         hitboxes.add(new IntroCard(role, cardX, cardY, cardW, cardH));
-
-         renderUnifiedCard(context, cardX, cardY, cardW, cardH, accentColor, cardY + padY + titleStep);
-
          int textX = cardX + padX + 2;
+         int docWidth = Math.max(32, (int) ((cardW - (textX - cardX) - 8) / scale));
+         IntroDocument document = documentFor(role, font, docWidth, RoleUtils.getRoleSimpleDescription(role));
+         int maxCardHeight = Math.max(60, (int) (context.guiHeight() * 0.42f));
+         int maxDocH = Math.max(1, maxCardHeight - padY * 2 - titleStep - 4 - lineStep);
+         int docH = Math.max(1, Math.min(maxDocH, (int) Math.ceil(document.height() * scale)));
+         int cardH = padY * 2 + titleStep + 4 + docH + lineStep;
+         int accentColor = 0xFF000000 | (role.color() != 0 ? role.color() : SRETheme.BRASS);
          int curY = cardY + padY;
+         int docY = curY + titleStep + 4;
+         hitboxes.add(new IntroCard(role, document, cardX, cardY, cardW, cardH, textX, docY, docH, scale));
+         renderUnifiedCard(context, cardX, cardY, cardW, cardH, accentColor, cardY + padY + titleStep);
          drawScaledText(context, font, roleName, textX, curY, scale, 0xFFFFFFFF);
-         curY += titleStep + 4;
-         for (int idx = 0; idx < shownLines; idx++) {
-            drawScaledText(context, font, infoLines.get(idx), textX, curY, scale, 0xFFD4D0C8);
-            curY += lineStep;
-         }
-         drawScaledText(context, font, moreInfo, textX, curY, scale, 0xFF9A968E);
+         document.renderScaled(context, textX, docY, docH, 0, scale, mouseX, mouseY);
+         drawScaledText(context, font, moreInfo, textX, docY + docH, scale, 0xFF9A968E);
       }
 
       // 左下角：修饰符信息卡片（从底向上堆叠）
@@ -135,43 +135,55 @@ public class InventoryIntroductionRenderer {
             int padY = 6;
             int lineStep = Math.max(8, Math.round((font.lineHeight + 2) * scale));
             int titleStep = Math.max(10, Math.round((font.lineHeight + 4) * scale));
+            int cardW = maxPanelWidth;
+            int cardX = 8;
+            int textX = cardX + padX + 2;
+            int docWidth = Math.max(32, (int) ((cardW - (textX - cardX) - 8) / scale));
             int bottomY = context.guiHeight() - 8;
-
+            int lowerBoundary = context.guiHeight() / 2 + 12;
+            int maxCardHeight = Math.max(60, (int) (context.guiHeight() * 0.42f));
+            Component moreInfo = Component.translatable("screen.roleintroduce.link.open").withStyle(ChatFormatting.GRAY);
             for (var modifier : modifiers) {
                Component modName = modifier.getName(false).withStyle(ChatFormatting.BOLD);
-               Component modInfo = RoleUtils.getModifierSimpleDescription(modifier);
-               List<FormattedCharSequence> infoLines = font.split(modInfo, innerMaxPx);
-
-               int contentW = Math.round(font.width(modName) * scale);
-               for (var line : infoLines) {
-                  contentW = Math.max(contentW, Math.round(font.width(line) * scale));
+               IntroDocument document = documentFor(modifier, font, docWidth,
+                     RoleUtils.getModifierSimpleDescription(modifier));
+               int maxDocH = Math.min(maxCardHeight, bottomY - lowerBoundary) - padY * 2 - titleStep - 4 - lineStep;
+               if (maxDocH < 1) {
+                  break;
                }
-
-               int cardW = Math.min(maxPanelWidth, contentW + padX * 2 + 4);
-               int cardH = padY * 2 + titleStep + (infoLines.isEmpty() ? 0 : 4 + infoLines.size() * lineStep);
-               int cardX = 8;
+               int docH = Math.max(1, Math.min(maxDocH, (int) Math.ceil(document.height() * scale)));
+               int cardH = padY * 2 + titleStep + 4 + docH + lineStep;
                int cardY = bottomY - cardH;
-               if (cardY < context.guiHeight() / 2 + 12) {
+               if (cardY < lowerBoundary) {
                   break;
                }
                int accentColor = 0xFF000000 | (modifier.color() != 0 ? modifier.color() : SRETheme.AMBER);
-               hitboxes.add(new IntroCard(modifier, cardX, cardY, cardW, cardH));
-
-               renderUnifiedCard(context, cardX, cardY, cardW, cardH, accentColor,
-                     infoLines.isEmpty() ? -1 : cardY + padY + titleStep);
-
-               int textX = cardX + padX + 2;
                int curY = cardY + padY;
+               int docY = curY + titleStep + 4;
+               hitboxes.add(new IntroCard(modifier, document, cardX, cardY, cardW, cardH, textX, docY, docH, scale));
+               renderUnifiedCard(context, cardX, cardY, cardW, cardH, accentColor, cardY + padY + titleStep);
                drawScaledText(context, font, modName, textX, curY, scale, 0xFFFFFFFF);
-               curY += titleStep + 4;
-               for (var line : infoLines) {
-                  drawScaledText(context, font, line, textX, curY, scale, 0xFFD4D0C8);
-                  curY += lineStep;
-               }
+               document.renderScaled(context, textX, docY, docH, 0, scale, mouseX, mouseY);
+               drawScaledText(context, font, moreInfo, textX, docY + docH, scale, 0xFF9A968E);
                bottomY = cardY - 6;
             }
          }
       }
+   }
+
+   private IntroDocument documentFor(Object owner, Font font, int width, Component source) {
+      String text = source.getString();
+      CachedDoc cached = documents.get(owner);
+      if (cached != null && cached.width() == width && cached.text().equals(text)) {
+         return cached.document();
+      }
+      if (documents.size() >= MAX_CACHED_DOCUMENTS) {
+         documents.clear();
+      }
+      IntroDocument document = new IntroDocument(font, width, owner);
+      document.markdown(source);
+      documents.put(owner, new CachedDoc(width, text, document));
+      return document;
    }
 
    /** 左键点中职业/修饰符卡片时，打开 U 键职业介绍页并定位到对应条目。 */
@@ -179,10 +191,18 @@ public class InventoryIntroductionRenderer {
       if (button != 0) {
          return false;
       }
-      for (IntroCard card : hitboxes) {
+      for (int i = hitboxes.size() - 1; i >= 0; i--) {
+         IntroCard card = hitboxes.get(i);
          if (mouseX < card.x() || mouseX >= card.x() + card.w()
                || mouseY < card.y() || mouseY >= card.y() + card.h()) {
             continue;
+         }
+         IntroLink link = card.document().linkAt((mouseX - card.docX()) / card.scale(),
+               (mouseY - card.docY()) / card.scale(),
+               Math.max(1, (int) Math.ceil(card.docViewH() / card.scale())), 0);
+         if (link != null && link.entry() != null) {
+            RoleIntroduceScreen.openReference(link, screen);
+            return true;
          }
          if (card.target() instanceof SRERole role) {
             RoleIntroduceScreen.openOn(role, screen);
@@ -197,6 +217,61 @@ public class InventoryIntroductionRenderer {
       return false;
    }
 
+   /** 爆破角色卡：按键与技能名在前，说明在后；超出卡片高度时截断并补一行省略号。 */
+   private static void renderBreachCard(GuiGraphics context, Font font, BreachInventoryCard.Card card,
+         float scale, int maxPanelWidth, int innerMaxPx) {
+      int padX = 8;
+      int padY = 6;
+      int lineStep = Math.max(8, Math.round((font.lineHeight + 2) * scale));
+      int titleStep = Math.max(10, Math.round((font.lineHeight + 4) * scale));
+      List<FormattedCharSequence> body = new ArrayList<>();
+      List<Integer> tints = new ArrayList<>();
+      for (BreachInventoryCard.Skill skill : card.skills()) {
+         Component head = Component.literal(skill.key() + "  ").withStyle(ChatFormatting.GOLD)
+               .append(skill.name().copy().withStyle(ChatFormatting.BOLD))
+               .append(Component.translatable("breach.skill.charges", skill.charges()).withStyle(ChatFormatting.GRAY));
+         for (FormattedCharSequence line : font.split(head, innerMaxPx)) {
+            body.add(line);
+            tints.add(0xFFF2E9D8);
+         }
+         for (FormattedCharSequence line : font.split(skill.hint(), innerMaxPx)) {
+            body.add(line);
+            tints.add(0xFFD4D0C8);
+         }
+      }
+      // 卡片高度上限与职业卡一致；放不下说明时保留标题与技能名，末尾用省略号收尾。
+      int maxCardHeight = Math.max(60, (int) (context.guiHeight() * 0.42f));
+      int fit = Math.max(1, (maxCardHeight - padY * 2 - titleStep - 4) / lineStep);
+      boolean clipped = body.size() > fit;
+      int shown = clipped ? Math.max(0, fit - 1) : body.size();
+      int rows = shown + (clipped ? 1 : 0);
+
+      Component title = card.title().copy().withStyle(ChatFormatting.BOLD);
+      int contentW = Math.round((font.width(title) + 6 + font.width(card.role())) * scale);
+      for (int i = 0; i < shown; i++) {
+         contentW = Math.max(contentW, Math.round(font.width(body.get(i)) * scale));
+      }
+      int cardW = Math.min(maxPanelWidth, Math.max(105, contentW + padX * 2 + 4));
+      int cardH = padY * 2 + titleStep + 4 + rows * lineStep;
+      int cardX = 8;
+      int cardY = 8;
+      int accentColor = 0xFF000000 | (card.color() != 0 ? card.color() : SRETheme.BRASS);
+      renderUnifiedCard(context, cardX, cardY, cardW, cardH, accentColor, cardY + padY + titleStep);
+
+      int textX = cardX + padX + 2;
+      int curY = cardY + padY;
+      drawScaledText(context, font, title, textX, curY, scale, 0xFFFFFFFF);
+      drawScaledText(context, font, card.role(), textX + Math.round(font.width(title) * scale) + 6, curY, scale,
+            0xFF9A968E);
+      curY += titleStep + 4;
+      for (int i = 0; i < shown; i++) {
+         drawScaledText(context, font, body.get(i), textX, curY, scale, tints.get(i));
+         curY += lineStep;
+      }
+      if (clipped) {
+         drawScaledText(context, font, Component.literal("..."), textX, curY, scale, 0xFF9A968E);
+      }
+   }
    private static void renderUnifiedCard(GuiGraphics context, int x, int y, int w, int h, int accentColor,
          int dividerY) {
       UiSurface.card(context, x, y, w, h, SRETheme.withAlpha(SRETheme.SURFACE_TOP, 0xD8), SRETheme.BORDER,

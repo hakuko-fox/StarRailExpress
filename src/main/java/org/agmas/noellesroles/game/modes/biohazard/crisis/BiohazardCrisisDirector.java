@@ -235,11 +235,16 @@ public final class BiohazardCrisisDirector {
                     BiohazardGunSpec grantedGun = grantRandomAirdropWeapon(p);
                     var pst = session.state(p.getUUID());
                     if (pst != null) pst.objectivesClaimed++;
-                    session.broadcastTacticalCue(level, BiohazardPayloads.BioTacticalCueS2CPayload.KIND_FEED_OBJECTIVE,
-                            1, p.getScoreboardName(), grantedGun.itemId);
-                    p.displayClientMessage(Component.translatable("message.noellesroles.biohazard.airdrop_claimed",
-                                    Component.translatable("item.noellesroles." + grantedGun.itemId))
-                            .withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD), true);
+                    Component reward;
+                    if (grantedGun != null) {
+                        session.broadcastTacticalCue(level, BiohazardPayloads.BioTacticalCueS2CPayload.KIND_FEED_OBJECTIVE,
+                                1, p.getScoreboardName(), grantedGun.itemId);
+                        reward = Component.translatable("message.noellesroles.biohazard.airdrop_claimed",
+                                Component.translatable("item.noellesroles." + grantedGun.itemId));
+                    } else {
+                        reward = Component.translatable("message.noellesroles.biohazard.airdrop_no_gun");
+                    }
+                    p.displayClientMessage(reward.copy().withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD), true);
                     level.playSound(null, p.blockPosition(), SoundEvents.PLAYER_LEVELUP, SoundSource.PLAYERS, 0.9F, 1.25F);
                     int left = airdropSpotClaimsLeft.get(i) - 1;
                     if (left <= 0) {
@@ -367,8 +372,7 @@ public final class BiohazardCrisisDirector {
                     SREPlayerShopComponent.KEY.get(p).addToBalance(18);
                     session.addDraftCharge(p, 25);
                     DreamHealthComponent.KEY.get(p).restore(20);
-                    if (session.hasCard(p.getUUID(), BiohazardCardId.H_SCAVENGER_BOUNTY)
-                            || SREArmorPlayerComponent.KEY.get(p).getAllArmorCount() < 1) {
+                    if (SREArmorPlayerComponent.KEY.get(p).getAllArmorCount() < 1) {
                         session.grantTemporaryShield(p, 1, 20 * 20);
                     }
                     p.displayClientMessage(Component.translatable("message.noellesroles.biohazard.supply_cache_claimed")
@@ -390,7 +394,7 @@ public final class BiohazardCrisisDirector {
         }
     }
 
-    private static BiohazardGunSpec grantRandomAirdropWeapon(ServerPlayer player) {
+    private static @org.jetbrains.annotations.Nullable BiohazardGunSpec grantRandomAirdropWeapon(ServerPlayer player) {
         List<BiohazardGunSpec> pool = List.of(
                 BiohazardGunSpec.M4A1,
                 BiohazardGunSpec.AK47,
@@ -401,16 +405,15 @@ public final class BiohazardCrisisDirector {
         );
         List<BiohazardGunSpec> unowned = new ArrayList<>();
         for (BiohazardGunSpec g : pool) {
-            if (player.getInventory().countItem(BiohazardItems.itemForGun(g)) == 0) {
+            if (!BiohazardItems.itemForGun(g).alreadyOwned(player)) {
                 unowned.add(g);
             }
         }
-        List<BiohazardGunSpec> drawFrom = unowned.isEmpty() ? pool : unowned;
-        BiohazardGunSpec chosen = drawFrom.get(player.getRandom().nextInt(drawFrom.size()));
+        if (unowned.isEmpty()) return null;
+        BiohazardGunSpec chosen = unowned.get(player.getRandom().nextInt(unowned.size()));
         ItemStack stack = BiohazardItems.itemForGun(chosen).getDefaultInstance();
         BioGunItem.initStack(stack, chosen);
-        RoleUtils.insertStackInFreeSlot(player, stack);
-        return chosen;
+        return RoleUtils.insertStackInFreeSlot(player, stack) ? chosen : null;
     }
 
     private static Vec3 pickSingleRoomSpot(ServerLevel level) {

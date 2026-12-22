@@ -19,6 +19,7 @@ import org.agmas.noellesroles.init.ModEffects;
 import org.agmas.noellesroles.role.ModRoles;
 
 public class LaozhangRole extends NormalRole {
+    private static final int HOWL_TICKS = 15 * 20;
     private static final int CONNECTION_INTERVAL = 60 * 20;
     private static final int CONNECTION_LOSS_TICKS = 5 * 20;
     private static final int REWIND_SECONDS = 10;
@@ -36,13 +37,13 @@ public class LaozhangRole extends NormalRole {
                     if (!VtuberRoleSupport.deduct(player, 100)) {
                         return false;
                     }
-                    player.addEffect(new MobEffectInstance(ModEffects.LAOZHANG_HOWL, CONNECTION_LOSS_TICKS, 0));
+                    player.addEffect(new MobEffectInstance(ModEffects.LAOZHANG_HOWL, HOWL_TICKS, 0));
                     return true;
                 }).cooldownSeconds(30).showOnHud(true).build());
     }
 
     public static float voiceRangeMultiplier(LivingEntity entity) {
-        return entity.hasEffect(ModEffects.LAOZHANG_HOWL) ? 2.3F : 1.0F;
+        return entity.hasEffect(ModEffects.LAOZHANG_HOWL) ? 4.0F : 1.0F;
     }
 
     @Override

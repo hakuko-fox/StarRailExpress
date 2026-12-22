@@ -50,6 +50,7 @@ import org.agmas.noellesroles.client.gunfx.GunTracerS2CPacket;
 import org.agmas.noellesroles.content.block.scene.TrainTargetBlock;
 import org.agmas.noellesroles.content.entity.UndeadEntity;
 import org.agmas.noellesroles.role.vtuber.HoshizoraRole;
+import org.agmas.noellesroles.vehicle.VehicleGunfire;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -143,15 +144,15 @@ public record SniperShootPayload(Action action, int targetOrShooterId, @Nullable
 
                     // 伺服器重新計算射線，不能信任客戶端提交的目標 entity id／方塊位置。
                     HitResult serverHit = SniperRifleItem.getGunTarget(player);
-                    Entity hitEntity = serverHit instanceof EntityHitResult entityHit
+                    Entity rayTarget = serverHit instanceof EntityHitResult entityHit
                             ? entityHit.getEntity() : null;
+                    var shot = VehicleGunfire.resolve(player, rayTarget, 200.0D, true);
+                    Entity hitEntity = shot.target();
                     boolean killedUndead = UndeadEntity.destroyByGun(hitEntity, player, 200.0D);
                     boolean hitHalicDecoy = hitEntity instanceof org.agmas.noellesroles.content.entity.PuppeteerBodyEntity decoy
                             && decoy.isHalicDecoy() && !decoy.isRemoved() && decoy.playerHurt(player);
                     if (killedUndead || hitHalicDecoy) {
-                        if (hitHalicDecoy || (hitEntity instanceof UndeadEntity undead && !undead.isLordSummoned())) {
-                            player.getCooldowns().removeCooldown(mainHandStack.getItem());
-                        }
+                        player.getCooldowns().removeCooldown(mainHandStack.getItem());
                     } else if (!player.isCreative()) {
                         int cooldown = SREGameWorldComponent.KEY.get(player.level()).isRole(player,
                                 org.agmas.noellesroles.role.ModRoles.HOSHIZORA)
@@ -159,7 +160,6 @@ public record SniperShootPayload(Action action, int targetOrShooterId, @Nullable
                                         : GameConstants.ITEM_COOLDOWNS.getOrDefault(mainHandStack.getItem(), 0);
                         player.getCooldowns().addCooldown(mainHandStack.getItem(), cooldown);
                     }
-
                     SniperRifleItem.consumeAmmo(mainHandStack);
                     if (shooterRole instanceof HoshizoraRole) {
                         var from = player.getEyePosition();
@@ -182,7 +182,7 @@ public record SniperShootPayload(Action action, int targetOrShooterId, @Nullable
                     if (hitHalicDecoy) return;
 
                     // 处理方块命中（列车标靶）
-                    if (serverHit instanceof BlockHitResult blockHit && player.serverLevel() != null
+                    if (shot.point() == null && serverHit instanceof BlockHitResult blockHit && player.serverLevel() != null
                             && player.serverLevel().getBlockState(blockHit.getBlockPos())
                                     .getBlock() instanceof TrainTargetBlock) {
                         TrainTargetBlock.onHit(player.serverLevel(), blockHit.getBlockPos());
@@ -288,6 +288,7 @@ public record SniperShootPayload(Action action, int targetOrShooterId, @Nullable
                         }
                         GameUtils.killPlayer(target, true, player, GameConstants.DeathReasons.SNIPER_RIFLE);
                     } else {
+                        shot.damage(player, VehicleGunfire.SNIPER);
                         if (SREGameWorldComponent.KEY.get(player.level()).isRole(player,
                                 org.agmas.noellesroles.role.ModRoles.HOSHIZORA)) {
                             int misses = ZORA_MISSES.merge(player.getUUID(), 1, Integer::sum);

@@ -299,6 +299,38 @@
 
 ## 二、自定义内容与建造
 
+### `sre:vehicle` 道路载具（权限 2）
+
+| 命令 | 用途 |
+| --- | --- |
+| `/sre:vehicle editor` | 打开载具编辑器，预览模型、生成卡片或复制指令 |
+| `/sre:vehicle spawn {}` | 生成默认白色轿车，配置复合标签不可省略 |
+| `/sre:vehicle spawn {model:"patrol",seats:5,fuel:0}` | 生成五座免加油警车 |
+| `/sre:vehicle spawn {model:"dayun"}` | 生成三轴大运重卡，空手右键后斗可站人 |
+| `/sre:vehicle spawn {model:"helicopter"}` | 在开阔地生成救援直升机，空格上升，按住 Ctrl 或小键盘小数点下降 |
+| `/sre:vehicle spawn {model:"gunship"}` | 四座武装直升机。二号位优先操炮，空位时驾驶员接管。左键开火，右键切换机炮、火箭和重炮 |
+| `/sre:vehicle spawn {model:"speedboat"}` | 在水面生成四座快艇，离水后失去动力 |
+| `/sre:vehicle spawn {model:"motorcycle"}` | 单座摩托车，转向时随车速压弯 |
+| `/sre:vehicle spawn {model:"bicycle"}` | 单座自行车，默认免加油，小键盘 4 按铃 |
+| `/sre:vehicle spawn {model:"aether"}` | 凌霄空战机甲，默认脉冲步枪与弧光剑。空格起飞，Ctrl 下降 |
+| `/sre:vehicle spawn {model:"bastion"}` | 磐岳陆战机甲，默认旋转机炮与火箭，空格跳跃 |
+| `/sre:vehicle spawn {model:"aether",left:"beam",right:"beam",left_damage:5,right_damage:7}` | 双光束炮，左右槽独立设伤害。小键盘 `/` 变车、`*` 冲刺、`-` 装填，单人右键切槽 |
+| `/sre:vehicle spawn {model:"kart"}` | 生成默认免加油的单人卡丁车；其他车型有 `jeep`、`van` 和 `bus` |
+| `/sre:vehicle spawn {model:"tank"}` | 双人履带坦克，驾驶员负责行驶，炮手开炮；默认无限备弹，每发自动装填 3 秒 |
+| `/sre:vehicle spawn {model:"tank",step_height:1.25d,infinite_ammo:0,shell_center:80,shell_edge:10}` | 有限备弹，2 格内 80 点虚拟伤害，线性衰减至 4 格处 10 点 |
+| `/give @s noellesroles:tank_shell 16` | 给炮手 16 枚炮弹；有限备弹时成功开炮才从炮手背包扣除 1 枚 |
+| `/give @s noellesroles:rpg` | RPG 发射器，主手按住右键至少 0.6 秒后松开发射，消耗一枚 `tank_shell`，创造模式免耗 |
+| `/give @s noellesroles:niaoshoushou_missile` | 鸟兽兽巡飞弹发射器，沿用原有制导和使用限制 |
+| `/give @s noellesroles:race_boost` | 获取冲刺履带；另有 `race_jump`、`race_brake` 和 `race_oil` |
+| `/give @s noellesroles:vehicle_editor` | 获取创造模式编辑工具 |
+| `/give @s noellesroles:fuel_pump` | 获取加油柱，创造模式潜行右键设置 |
+
+所有车型均可用 `step_height` 设置越阶高度（0～3 格）。小键盘 Enter 选择空座，小键盘 0 打开控制面板，均可重绑。生化模式只允许未感染的人类阵营乘车，货斗同样受限。
+
+对局中乘坐上述载具可按 F5 切换视角，冒险模式下车时自动恢复第一人称。
+
+详见[道路载具完整指南](docs/道路载具.md)：操作、仪表、加油、枪击与爆炸、全部参数和地图示例。
+
 > 用于发放 / 放置 / 复制 / 重载“自定义列车物品、自定义方块、自定义职业、自定义修饰符”。
 
 ### `sre:give [玩家] block|item <id>[组件] [数量]`
@@ -360,7 +392,7 @@
 | `tmm:game tasks` | 清空或取消排队/列表中的服务器任务 |
 | `tmm:game win` | 手动触发胜利条件，可选自定义颜色或完全自定义文本 |
 | `tmm:game reset` | 重置地图方块（从备份或简单方式）并清除实体 |
-| `tmm:game scan` | 扫描并更新地图数据，如重置点与任务点 |
+| `tmm:game scan` | 扫描并更新地图数据：重置点、任务点与乌篷船航线（航线只在这里扫描，开局不再全图扫描） |
 | `tmm:game blackout` | 触发或停止全图关灯效果 |
 | `tmm:game monitor_broken` | 触发或停止安全监控损坏效果 |
 | `tmm:game psycho` | 触发或停止心理屏幕效果 |
@@ -391,8 +423,13 @@
 | `/setEnabledRole <...>` | 控制本局可用职业（全部启用/全部禁用/逐个） |
 | `/setEnabledModifier <...>` | 控制本局可用修饰符（全部启用/全部禁用/逐个） |
 | `/setCompanionRole <主> <伴生>` | 将主职业与伴生职业绑定以成对生成 |
-| `/listRoles [页]` | 分页列出所有已注册职业 |
+| `/listRoles [页]` | 分页列出已注册职业，未解锁的职业划线置底、不能启用 |
+| `/roleunlock enabled <true\|false>` | OP（2 级）：在大厅开启或暂停世界共享职业解锁，默认关闭；暂停保留进度 |
+| `/roleunlock interval <1–100>` | OP：每完成指定局数随机解锁一个职业，默认 1 局；训练和无结果的对局不计 |
+| `/roleunlock all` | OP：解锁功能开启时，一次解锁当前所有剩余职业，并启用新解锁的职业 |
 | `/manageRolesUI` | 打开职业管理 GUI 并查看职业/修饰符详情 |
+
+大厅背包的职业池入口向所有玩家展示职业开关和池内名单。OP 可在投票、开局前编辑主题池和设置，改动随世界保存，恢复预设不会改写数据包。常驻池职业初始解锁；进度未满时自动跳过职业池投票，全部解锁后恢复原投票配置。强制投票不绕过职业锁定，需要开启职业轮换；关闭合并常驻池只取消自动合并，不移除主题池手动选入的职业。
 
 ---
 
