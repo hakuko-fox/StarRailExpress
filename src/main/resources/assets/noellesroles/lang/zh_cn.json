@@ -1,4 +1,13 @@
 {
+  "screen.noellesroles.lobby_map.title": "切换地图",
+  "screen.noellesroles.lobby_map.search": "搜索地图名称或 ID",
+  "screen.noellesroles.lobby_map.map": "地图",
+  "screen.noellesroles.lobby_map.minimum": "最少人数",
+  "screen.noellesroles.lobby_map.rooms": "出生房间",
+  "screen.noellesroles.lobby_map.unlimited": "不限",
+  "screen.noellesroles.lobby_map.loading": "正在读取地图…",
+  "screen.noellesroles.lobby_map.empty": "找不到地图",
+  "screen.noellesroles.lobby_map.confirm": "切换到这张地图？",
   "hud.noellesroles.held_item.start": "开局获得：",
   "hud.noellesroles.held_item.shop": "商店可购：",
   "item.noellesroles.vehicle_editor": "载具编辑器",

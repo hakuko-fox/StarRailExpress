@@ -17,6 +17,7 @@ package io.wifi.starrailexpress.client.gui.screen.ingame;
 
 import io.wifi.ConfigCompact.ui.SettingMenuScreen;
 import io.wifi.starrailexpress.SREClientConfig;
+import org.agmas.noellesroles.client.screen.LobbyMapScreen;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import io.wifi.starrailexpress.client.SREClient;
 import io.wifi.starrailexpress.client.gui.screen.BackpackScreen;
@@ -134,6 +135,13 @@ public class GameMenuEntries {
             minecraft.setScreen(new MapIntroduceScreen(parent));
             toggleViewMenu.accept(false);
         }));
+        if (LobbyMapScreen.canOpen(minecraft)) {
+            entries.add(new MenuEntry(Component.translatable("screen.noellesroles.lobby_map.title")
+                    .withStyle(ChatFormatting.RED), btn -> {
+                toggleViewMenu.accept(false);
+                minecraft.setScreen(new LobbyMapScreen(parent));
+            }));
+        }
         // 地图轮换：同一个界面，管理员多出启用/停用按钮
         entries.add(new MenuEntry(Component.translatable("screen.limited_inventory.menu.map_rotation"), (btn) -> {
             minecraft.setScreen(new io.wifi.starrailexpress.client.gui.screen.maprotation.MapRotationScreen());

@@ -1065,6 +1065,10 @@ public class NoellesrolesClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(io.wifi.starrailexpress.network.MapIntroSyncPayload.ID,
                 (payload, context) -> context.client().execute(() -> {
                     var view = io.wifi.starrailexpress.client.gui.screen.mapui.MapIntroClientCache.accept(payload);
+                    if (context.client().screen instanceof org.agmas.noellesroles.client.screen.LobbyMapScreen picker
+                            && !payload.isIgnored() && payload.chunkIndex() + 1 == payload.totalChunks()) {
+                        picker.setMaps(view.maps());
+                    }
                     if (context
                             .client().screen instanceof io.wifi.starrailexpress.client.gui.screen.MapIntroduceScreen screen) {
                         screen.updateFromPacket(view);

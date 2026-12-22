@@ -1,4 +1,13 @@
 {
+  "screen.noellesroles.lobby_map.title": "Switch Map",
+  "screen.noellesroles.lobby_map.search": "Search by map name or ID",
+  "screen.noellesroles.lobby_map.map": "Map",
+  "screen.noellesroles.lobby_map.minimum": "Min. players",
+  "screen.noellesroles.lobby_map.rooms": "Spawn rooms",
+  "screen.noellesroles.lobby_map.unlimited": "Any",
+  "screen.noellesroles.lobby_map.loading": "Loading maps…",
+  "screen.noellesroles.lobby_map.empty": "No maps found",
+  "screen.noellesroles.lobby_map.confirm": "Switch to this map?",
   "hud.noellesroles.held_item.start": "Starts with: ",
   "hud.noellesroles.held_item.shop": "Sold to: ",
   "item.noellesroles.vehicle_editor": "Vehicle Editor",
