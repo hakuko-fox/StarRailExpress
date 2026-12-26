@@ -14,6 +14,8 @@ import org.agmas.noellesroles.utils.ReplayEventLog;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import org.agmas.noellesroles.game.motion.Gesture;
+import org.agmas.noellesroles.game.motion.SkillMotion;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
@@ -297,6 +299,7 @@ public final class PriestHeavenManager {
             data.sync();
         }
         ServerLevel level = player.serverLevel();
+        SkillMotion.play(player, Gesture.CHANT);
         if (index + 1 >= PriestLyrics.COUNT) {
             startChanting(level);
             syncToAll(level, index);
@@ -385,7 +388,16 @@ public final class PriestHeavenManager {
         }
         ServerPlayer priest = level.getServer().getPlayerList().getPlayer(session.priestId);
         boolean priestAlive = priest != null && GameUtils.isPlayerAliveAndSurvival(priest);
-        if (!priestAlive && (session.phase == Phase.TRANSFORMED || session.phase == Phase.CHANTING)) {
+        boolean chantPhase = session.phase == Phase.TRANSFORMED || session.phase == Phase.CHANTING;
+        if (!priestAlive && chantPhase) {
+            // 亡命徒时刻的死亡会被整局回溯复活：保留序列并暂停计时，复活后再继续吟诵。
+            if (MomentManager.isDesperadoActive(level)) {
+                return;
+            }
+            cancel(level);
+            return;
+        }
+        if (priestAlive && chantPhase && !SREGameWorldComponent.KEY.get(priest.level()).isRole(priest, ModRoles.PRIEST)) {
             cancel(level);
             return;
         }

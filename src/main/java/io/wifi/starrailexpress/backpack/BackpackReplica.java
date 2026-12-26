@@ -87,6 +87,9 @@ final class BackpackReplica {
                 || !baseline.appliedQueuedVtuberRewards.equals(current.appliedQueuedVtuberRewards)
                 || !baseline.rewardHistory.sameResults(current.rewardHistory)
                 || !baseline.cardLastUsedAt.equals(current.cardLastUsedAt)
+                || baseline.customCardDailyRoleCount != current.customCardDailyRoleCount
+                || !Objects.equals(baseline.customCardCooldownMinutes, current.customCardCooldownMinutes)
+                || !Objects.equals(baseline.customCardRoleLastUsedAt, current.customCardRoleLastUsedAt)
                 || baseline.pendingFactionCardPreviousUsedAt != current.pendingFactionCardPreviousUsedAt
                 || baseline.migrated != current.migrated || !sameReservation(baseline, current)
                 || !sameRound(baseline, current);
@@ -158,6 +161,20 @@ final class BackpackReplica {
             if (used == 0L) merged.cardLastUsedAt.remove(type);
             else merged.markUsed(type, used);
         }
+        // 只重放上次确认后本地修改的设置和职业记录，保留其他服务器的独立变更。
+        if (local.customCardDailyRoleCount != before.customCardDailyRoleCount) {
+            merged.customCardDailyRoleCount = local.customCardDailyRoleCount;
+        }
+        if (!Objects.equals(local.customCardCooldownMinutes, before.customCardCooldownMinutes)) {
+            merged.customCardCooldownMinutes = local.customCardCooldownMinutes;
+        }
+        merged.customCardRoleLastUsedAt.keySet().removeIf(id -> before.customCardRoleLastUsedAt(id) > 0L
+                && local.customCardRoleLastUsedAt(id) == 0L);
+        local.customCardRoleLastUsedAt.forEach((id, usedAt) -> {
+            if (usedAt != before.customCardRoleLastUsedAt(id)) {
+                merged.customCardRoleLastUsedAt.merge(id, usedAt, Math::max);
+            }
+        });
         mergeSet(merged.purchasedSkins, local.purchasedSkins, before.purchasedSkins);
         merged.skinPurchasePrices.keySet().retainAll(merged.purchasedSkins);
         mergeSet(merged.appliedQueuedVtuberRewards, local.appliedQueuedVtuberRewards, before.appliedQueuedVtuberRewards);

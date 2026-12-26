@@ -32,6 +32,7 @@ import net.minecraft.core.particles.DustParticleOptions;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffect;
 import net.minecraft.world.effect.MobEffectCategory;
@@ -66,6 +67,8 @@ import org.agmas.noellesroles.game.roles.killer.wraith_assassin.WraithDimensionE
 import org.agmas.noellesroles.content.item.GroselleJourneyManager;
 import org.agmas.noellesroles.game.roles.killer.warlock.WarlockDomainManager;
 import org.agmas.noellesroles.game.roles.killer.pooler.PoolerDomainManager;
+import org.agmas.noellesroles.game.roles.shinjuku.GojoRole;
+import org.agmas.noellesroles.game.roles.shinjuku.ShinjukuDuel;
 import org.agmas.noellesroles.role_data.innocence.FoolRoleData;
 
 public class ModEffects {
@@ -610,6 +613,10 @@ public class ModEffects {
     public static final Holder<MobEffect> INK_WASH_FILTER = register("ink_wash_filter",
             new SimpleMobEffect(MobEffectCategory.NEUTRAL, 0xD4D1C8));
 
+    /** 孤灯夜行：纯视觉效果，不改变实际亮度和生物感知。 */
+    public static final Holder<MobEffect> LANTERN_NOIR_FILTER = register("lantern_noir_filter",
+            new SimpleMobEffect(MobEffectCategory.NEUTRAL, 0xE59A46));
+
     public static final Holder<MobEffect> QINGXI_RED_SUN = register("qingxi_red_sun",
             new SimpleMobEffect(MobEffectCategory.NEUTRAL, 0xC74332));
 
@@ -814,9 +821,9 @@ public class ModEffects {
      * - 中性效果，幽紫色
      * - amplifier 0 = 愚者开会（1 级），1 = 咒术师角斗场（2 级），2 = 冒险家游记（3 级），
      *   3 = 祈月者吞月（4 级），4 = 祈月者水中镜（5 级），5 = 轮盘恶魔轮盘决斗（6 级），
-     *   6 = 对立双刃竞技场，7 = 鬼眼·杨间的诡域（8 级）
+     *   6 = 对立双刃竞技场，7 = 鬼眼·杨间的诡域，8 = 新宿决战（9 级）
      * - 规范：一个领域对应一个等级的领域标记药水效果，同等级领域标记药水效果不应当指代多个领域。
-     *   0~7 已全部分配，新增领域只能使用 8 及以上未占用等级，禁止复用已有等级。
+     *   0~8 已全部分配，新增领域只能使用 9 及以上未占用等级，禁止复用已有等级。
      * - 拥有此效果的玩家正处于某个领域中，无法被拉入另一个领域；
      * 由各领域在进入时授予对应等级，离场时移除。
      */
@@ -1066,7 +1073,7 @@ public class ModEffects {
             new SimpleMobEffect(MobEffectCategory.HARMFUL, 0xC41E1E));
 
     /**
-     * 暴怒爆发：客户端红屏与锁视角标记，持续 5 秒。
+     * 暴怒爆发：客户端红屏与锁视角标记，持续 2.5 秒。
      */
     public static final Holder<MobEffect> RAGE_SURGE = register("rage_surge",
             new SimpleMobEffect(MobEffectCategory.HARMFUL, 0xFF2020));
@@ -1127,7 +1134,11 @@ public class ModEffects {
     }
 
     public static boolean hasFullMoodLock(LivingEntity entity) {
-        return entity != null && entity.hasEffect(MENTAL_DEAFNESS);
+        if (entity == null) return false;
+        if (entity.hasEffect(MENTAL_DEAFNESS)) return true;
+        // 新宿决斗中的五条悟（含继承者）免疫自然流失和主动扣减，返车即解除。
+        return entity instanceof Player player && player.hasEffect(DOMAIN_MARK) && ShinjukuDuel.locked(player)
+                && SREGameWorldComponent.KEY.get(player.level()).getRole(player) instanceof GojoRole;
     }
 
     /** 欲望凝视的视线标记；显现期间只做弱化提示，理智扣减由职业按秒结算。 */
@@ -1315,7 +1326,7 @@ public class ModEffects {
 
     /**
      * 领域标记：返回玩家所处领域的 amplifier 等级（0=愚者开会，1=咒术师角斗场，2=冒险家游记，
-     * 3=祈月者吞月，4=祈月者水中镜，5=轮盘恶魔轮盘决斗，6=对立双刃竞技场，7=诡域）；不在任何领域返回 -1。
+     * 3=祈月者吞月，4=祈月者水中镜，5=轮盘恶魔轮盘决斗，6=对立双刃竞技场，7=诡域，8=新宿决战）；不在任何领域返回 -1。
      * 规范：一个领域对应一个等级的领域标记药水效果，同等级领域标记药水效果不应当指代多个领域，
      * 因此本返回值可直接作为领域身份判定，不会有一个等级指向两个领域的情况。
      */
@@ -1341,6 +1352,7 @@ public class ModEffects {
         if (!(entity instanceof ServerPlayer player)) return false;
         var uuid = player.getUUID();
         if (org.agmas.noellesroles.role_data.vigilante.GhostEyeDomain.contains(player)
+                || org.agmas.noellesroles.game.roles.shinjuku.ShinjukuDuel.locked(player)
                 || WarlockDomainManager.isInDomain(uuid) || PoolerDomainManager.isInDomain(uuid)
                 || GroselleJourneyManager.isBanished(uuid)
                 || org.agmas.noellesroles.game.roles.neutral.roulette_devil.RouletteDevilSessions.inDuel(uuid)

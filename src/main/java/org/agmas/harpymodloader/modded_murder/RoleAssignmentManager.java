@@ -116,7 +116,7 @@ public class RoleAssignmentManager {
             }
 
             // 若角色已在排除列表中，跳过
-            if (excludedIdentifiers.contains(role.getIdentifier())) {
+            if (ShinjukuPair.member(role) || excludedIdentifiers.contains(role.getIdentifier())) {
                 continue;
             }
 
@@ -198,15 +198,20 @@ public class RoleAssignmentManager {
 
     public static List<RoleInstance> expandWithCompanionRoles(
             List<RoleInstance> roles, Set<ResourceLocation> protectedRoleIds) {
+        return expandWithCompanionRoles(roles, protectedRoleIds, false);
+    }
+
+    public static List<RoleInstance> expandWithCompanionRoles(List<RoleInstance> roles,
+            Set<ResourceLocation> protectedRoleIds, boolean reservedNeutrals) {
         Set<ResourceLocation> safeProtected = protectedRoleIds == null ? Set.of() : protectedRoleIds;
-        List<RoleInstance> oldRoles = new ArrayList<>(roles);
-        List<RoleInstance> expandedRoles = new ArrayList<>(roles);
+        List<RoleInstance> oldRoles = ShinjukuPair.complete(roles, null, null, safeProtected);
+        List<RoleInstance> expandedRoles = new ArrayList<>(oldRoles);
         List<SRERole> companionRoles = new ArrayList<>();
         List<SRERole> companedRoles = new ArrayList<>();
         // Natural Luna/Yoru draws already occupy two seats. Keep both safe while
         // other linked roles replace candidates and expand only unmatched Luna draws.
         int pairedYorus = 0;
-        for (var instance : roles) {
+        for (var instance : oldRoles) {
             if (instance.role() instanceof org.agmas.noellesroles.role.vtuber.YoruRole) {
                 pairedYorus++;
                 companedRoles.add(instance.role());
@@ -215,6 +220,8 @@ public class RoleAssignmentManager {
             }
         }
         for (var role : oldRoles) {
+            // 新宿两席已在原阵营内落实，不能再由双向绑定各扣一次位置。
+            if (ShinjukuPair.member(role.role())) continue;
             ArrayList<SRERole> companions = getCompanionRoles(role.role());
             if (!expandedRoles.contains(role)) {
                 // 已被删除
@@ -230,6 +237,12 @@ public class RoleAssignmentManager {
                 if (pairedYorus > 0 && role.role() instanceof org.agmas.noellesroles.role.vtuber.LunaRole
                         && companion instanceof org.agmas.noellesroles.role.vtuber.YoruRole) {
                     pairedYorus--;
+                    continue;
+                }
+                // 大局中立搭档已在主职业入池时扣位，这里只落实例，不再挤掉另一个职业。
+                if (reservedNeutrals && NeutralRoleDraw.reservesPartners(role.role())
+                        && NeutralRoleDraw.isNeutral(companion)) {
+                    companionRoles.add(companion);
                     continue;
                 }
                 // 爆炸狂与恶龙少年都需要护士；已有护士时不要再挤掉一名平民。
@@ -270,6 +283,14 @@ public class RoleAssignmentManager {
             RoleAssignmentPool neutralsPool,
             RoleAssignmentPool vigilantePool, RoleAssignmentPool civilianPool, boolean haveOccupationRoles,
             int maxDepth) {
+        return removeOpposingJobs(roles, killerPool, neutralsPool, vigilantePool, civilianPool,
+                haveOccupationRoles, maxDepth, null);
+    }
+
+    public static List<RoleInstance> removeOpposingJobs(List<RoleInstance> roles, RoleAssignmentPool killerPool,
+            RoleAssignmentPool neutralsPool, RoleAssignmentPool vigilantePool, RoleAssignmentPool civilianPool,
+            boolean haveOccupationRoles, int maxDepth, NeutralRoleDraw neutralDraw) {
+        int neutralVacancies = 0;
         int neutrals = 0, civilian = 0, killer = 0, neturals_for_killer = 0, vigilante = 0;
         List<SRERole> all_roles = new ArrayList<>();
         for (var rolei : roles) {
@@ -290,6 +311,10 @@ public class RoleAssignmentManager {
                 if (role.opposingRoles.contains(other) || other.opposingRoles.contains(role)) {
                     int roleType = other.getRoleType();
                     while (new_all_roles.remove(other)) {
+                        if (neutralDraw != null && NeutralRoleDraw.isNeutral(other)) {
+                            neutralVacancies += 1 + (int) NeutralRoleDraw.companions(other).count();
+                            continue;
+                        }
                         // -1: Unknown - 1: Innocent - 2: Neturals but not for killer - 3: Neturals for
                         // killer - 4: Killer - 5: Vigilante
                         switch (roleType) {
@@ -320,13 +345,33 @@ public class RoleAssignmentManager {
                 }
             }
         }
+        // 缺额人数不是本局人数。沿用原配额和仍在场的主职业，避免补抽退回小局逻辑。
+        if (neutralVacancies > 0 && maxDepth > 0) {
+            // 教父等多占位职业被移除时，空出的玩家数少于归还的名额数。
+            // 需要更多玩家时，从末尾回收多出来的普通平民，保留卡牌、地图强制及绑定职业。
+            List<Integer> fillers = new ArrayList<>();
+            for (int i = new_all_roles.size() - 1; i >= 0; i--) {
+                SRERole candidate = new_all_roles.get(i);
+                if (candidate != null && candidate.isInnocent() && !candidate.isVigilanteTeam()
+                        && !candidate.isNeutrals() && !candidate.hasOccupationRoleRelation()
+                        && !civilianPool.isCardRequested(candidate)
+                        && !Harpymodloader.MAP_FORCED_ROLES.contains(candidate.identifier())) {
+                    fillers.add(i);
+                }
+            }
+            List<SRERole> replacements = neutralDraw.select(neutralsPool, new_all_roles,
+                    neutralVacancies + fillers.size());
+            int extra = NeutralRoleDraw.playerCount(replacements) - neutralVacancies;
+            for (int i = 0; i < extra; i++) new_all_roles.remove((int) fillers.get(i));
+            new_all_roles.addAll(replacements);
+        }
         List<RoleInstance> all_role_instances = new ArrayList<>();
         for (var r : new_all_roles) {
             all_role_instances.add(new RoleInstance(UUID.randomUUID(), r));
         }
         int all = killer + civilian + neutrals + neturals_for_killer + vigilante;
         if (maxDepth <= 0 || all == 0) {
-            return DragonDraw.balance(all_role_instances, killerPool, neutralsPool);
+            return balancePairs(all_role_instances, killerPool, neutralsPool, vigilantePool, neutralDraw != null);
         }
         List<RoleInstance> redrawn = SREMurderGameMode.getAllRoles(killer, vigilante, neutrals + neturals_for_killer, all,
                 0, killerPool, neutralsPool, vigilantePool, civilianPool, haveOccupationRoles, List.of(),
@@ -346,7 +391,14 @@ public class RoleAssignmentManager {
                 new_all_roles.add(replacement);
             }
         }
-        return DragonDraw.balance(all_role_instances, killerPool, neutralsPool);
+        return balancePairs(all_role_instances, killerPool, neutralsPool, vigilantePool, neutralDraw != null);
+    }
+
+    // 在所有互斥补抽、恶龙配对完成后，再用本局尚未耗尽的两池校验新宿名额。
+    private static List<RoleInstance> balancePairs(List<RoleInstance> roles, RoleAssignmentPool killers,
+            RoleAssignmentPool neutrals, RoleAssignmentPool sheriffs, boolean splitNeutrals) {
+        var balanced = DragonDraw.balance(roles, killers, neutrals, splitNeutrals);
+        return ShinjukuPair.complete(balanced, killers, sheriffs, Set.of());
     }
 
     public static boolean conflictsWithExisting(SRERole candidate, Collection<SRERole> existing) {
@@ -387,7 +439,7 @@ public class RoleAssignmentManager {
             default -> civilianPool;
         };
         SRERole drawn = primary == null ? null
-                : primary.selectRole(r -> !conflictsWithExisting(r, existing));
+                : primary.selectRole(r -> !ShinjukuPair.member(r) && !conflictsWithExisting(r, existing));
         if (drawn == null && primary != civilianPool && civilianPool != null) {
             drawn = civilianPool.selectRole(r -> !conflictsWithExisting(r, existing));
         }

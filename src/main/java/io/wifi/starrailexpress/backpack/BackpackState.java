@@ -20,6 +20,7 @@ import io.wifi.starrailexpress.progression.ProgressionState.FactionCardType;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -71,6 +72,21 @@ public final class BackpackState {
     /** 各阵营卡最近一次成功激活的墙钟时间（epoch ms）。用于同种类使用间隔。 */
     public Map<FactionCardType, Long> cardLastUsedAt = new EnumMap<>(FactionCardType.class);
     public transient FactionCardCooldown.ClientClock cooldownClock;
+    /**
+     * 自定义卡每个目标职业最近一次<b>成功兑现</b>的墙钟时间（职业 ID → epoch ms）。
+     * 只有使用自定义卡并在本局真正成为该职业后才写入；退卡不写入。
+     */
+    public Map<String, Long> customCardRoleLastUsedAt = new LinkedHashMap<>();
+    /**
+     * 玩家自定义卡职业冷却时长覆盖（分钟）。{@code null} 表示跟随全局配置
+     * {@code customCardRoleCooldownMinutes}（默认 60 分钟）；{@code 0} 表示关闭该玩家的自定义卡冷却。
+     */
+    public Integer customCardCooldownMinutes = null;
+    /**
+     * 自定义阵营卡每日个人职业池的容量上限覆盖值。{@code 0} 表示跟随服务端全局配置
+     * {@code customCardDailyRoleCount}；非 0 时按该玩家自己的上限生成今日职业池。
+     */
+    public int customCardDailyRoleCount = 0;
     public long version;
 
     public static BackpackState createDefault() {
@@ -136,6 +152,12 @@ public final class BackpackState {
         for (FactionCardType type : FactionCardType.values()) {
             setCardBalance(type, cardBalance(type));
         }
+        customCardRoleLastUsedAt = normalizeRoleLastUsedAt(customCardRoleLastUsedAt);
+        if (customCardCooldownMinutes != null) {
+            customCardCooldownMinutes = Math.max(0,
+                    Math.min(FactionCardCooldown.MAX_CUSTOM_CARD_COOLDOWN_MINUTES, customCardCooldownMinutes));
+        }
+        customCardDailyRoleCount = Math.max(0, Math.min(CustomCardRolePool.MAX_SIZE, customCardDailyRoleCount));
         return this;
     }
 
@@ -389,6 +411,39 @@ public final class BackpackState {
         pendingFactionCardTargetRoleType = 0;
     }
 
+    /** 该玩家某个职业最近一次因自定义卡成功兑现而进入冷却的时间；没有记录返回 {@code 0}。 */
+    public long customCardRoleLastUsedAt(String roleId) {
+        if (customCardRoleLastUsedAt == null || roleId == null || roleId.isBlank()) {
+            return 0L;
+        }
+        Long value = customCardRoleLastUsedAt.get(roleId);
+        return value == null ? 0L : Math.max(0L, value);
+    }
+
+    /** 记录一次自定义卡成功兑现到具体职业。 */
+    public void markCustomCardRoleUsed(String roleId, long epochMs) {
+        if (roleId == null || roleId.isBlank() || epochMs <= 0L) {
+            return;
+        }
+        if (customCardRoleLastUsedAt == null) {
+            customCardRoleLastUsedAt = new LinkedHashMap<>();
+        }
+        customCardRoleLastUsedAt.put(roleId, epochMs);
+    }
+
+    /** 清空该玩家全部自定义卡职业冷却记录（同时清理旧版本遗留的自定义卡种时间戳），返回清除条目数。 */
+    public int clearCustomCardCooldowns() {
+        int cleared = customCardRoleLastUsedAt == null ? 0 : customCardRoleLastUsedAt.size();
+        customCardRoleLastUsedAt = new LinkedHashMap<>();
+        if (pendingFactionCard == FactionCardType.CUSTOM) {
+            // 预约时间参与本局结算匹配；只清除退款时需要恢复的旧冷却。
+            pendingFactionCardPreviousUsedAt = 0L;
+        } else if (cardLastUsedAt != null) {
+            cardLastUsedAt.remove(FactionCardType.CUSTOM);
+        }
+        return cleared;
+    }
+
     public void copyFrom(BackpackState other) {
         this.cards = new EnumMap<>(FactionCardType.class);
         if (other.cards != null) {
@@ -427,6 +482,9 @@ public final class BackpackState {
         this.version = other.version;
         this.cardLastUsedAt = other.cardLastUsedAt;
         this.cooldownClock = other.cooldownClock;
+        this.customCardRoleLastUsedAt = other.customCardRoleLastUsedAt;
+        this.customCardCooldownMinutes = other.customCardCooldownMinutes;
+        this.customCardDailyRoleCount = other.customCardDailyRoleCount;
         normalized();
     }
 
@@ -442,6 +500,23 @@ public final class BackpackState {
             }
             if (entry.getValue() instanceof Number number && number.longValue() > 0L) {
                 used.put(type, number.longValue());
+            }
+        }
+        return used;
+    }
+
+    private static Map<String, Long> normalizeRoleLastUsedAt(Map<?, ?> raw) {
+        Map<String, Long> used = new LinkedHashMap<>();
+        if (raw == null) {
+            return used;
+        }
+        for (Map.Entry<?, ?> entry : raw.entrySet()) {
+            String roleId = entry.getKey() == null ? null : String.valueOf(entry.getKey()).trim();
+            if (roleId == null || roleId.isEmpty()) {
+                continue;
+            }
+            if (entry.getValue() instanceof Number number && number.longValue() > 0L) {
+                used.put(roleId, number.longValue());
             }
         }
         return used;

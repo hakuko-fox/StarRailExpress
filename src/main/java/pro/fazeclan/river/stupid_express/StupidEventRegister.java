@@ -29,9 +29,9 @@ import io.wifi.starrailexpress.rules.ChatHudRules;
 import io.wifi.starrailexpress.rules.ReplayRules;
 import io.wifi.starrailexpress.SRE;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.GameType;
@@ -155,6 +155,21 @@ public class StupidEventRegister {
             }
         });
         OnPlayerDeathWithKiller.EVENT.register((victim, killer, deathReason) -> {
+            if (killer == null || killer == victim || !(victim.level() instanceof ServerLevel serverLevel)) {
+                return;
+            }
+            RefugeeComponent refugeeComponent = RefugeeComponent.KEY.get(serverLevel);
+            if (!refugeeComponent.isAnyRevivals) {
+                return;
+            }
+            var gameWorldComponent = SREGameWorldComponent.KEY.get(serverLevel);
+            SRERole killerRole = gameWorldComponent.getRole(killer);
+            if (killerRole != null
+                    && killerRole.identifier().getPath().equals(TMMRoles.LOOSE_END.identifier().getPath())) {
+                refugeeComponent.addLooseEndTime(killer, RefugeeComponent.LOOSE_END_KILL_BONUS_TICKS);
+            }
+        });
+        OnPlayerDeathWithKiller.EVENT.register((victim, killer, deathReason) -> {
             var cca = WorldModifierComponent.KEY.get(victim.level());
             if (cca.isModifier(victim, SEModifiers.CURSED) && killer != null) {
                 cca.removeModifier(victim, SEModifiers.CURSED);
@@ -193,9 +208,7 @@ public class StupidEventRegister {
         // 死因消息
         boolean cantSend = ReplayRules.cantSendReplay.stream().anyMatch(pre -> pre.test(lover));
         if (!cantSend) {
-            lover.sendSystemMessage(Component.translatable("message.death_reason.prefix",
-                    Component.literal("").withStyle(ChatFormatting.LIGHT_PURPLE).append(deathMessage))
-                    .withStyle(ChatFormatting.DARK_RED));
+            lover.sendSystemMessage(io.wifi.starrailexpress.api.replay.ReplayChat.deathNotice(deathMessage));
         }
     }
 }

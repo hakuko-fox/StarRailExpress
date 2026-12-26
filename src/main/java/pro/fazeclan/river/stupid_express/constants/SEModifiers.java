@@ -43,6 +43,8 @@ import org.agmas.harpymodloader.events.ModifierRemoved;
 import org.agmas.harpymodloader.events.ModdedRoleAssigned;
 import org.agmas.harpymodloader.events.ResetPlayerEvent;
 import org.agmas.harpymodloader.modifiers.HMLModifiers;
+import org.agmas.harpymodloader.modifiers.ModifierChainHelper;
+import org.agmas.harpymodloader.modifiers.ModifierType;
 import org.agmas.harpymodloader.modifiers.SREModifier;
 import org.agmas.noellesroles.game.roles.killer.manipulator.InControlCCA;
 import org.agmas.noellesroles.role.ModRoles;
@@ -78,7 +80,7 @@ public class SEModifiers {
             Set.of(THLostForestRoles.KAGUYA, THLostForestRoles.MOKOU),
             null,
             false,
-            false)).setCanSetSpawnInfoInConfig(false);
+            false).setModifierType(ModifierType.NEUTRAL)).setCanSetSpawnInfoInConfig(false);
 
     public static SREModifier REFUGEE = HMLModifiers.registerModifier(new SREModifier(
             StupidExpress.id("refugee"),
@@ -86,7 +88,7 @@ public class SEModifiers {
             null,
             null,
             false,
-            false))
+            false).setModifierType(ModifierType.ROLE_CHANGE))
             .setDefaultEnableChance(1000)
             .setDefaultEnableNeededPlayerCount(16)
             .setHidden(true)
@@ -98,7 +100,7 @@ public class SEModifiers {
             Set.of(THMiscRoles.IBUKI_SUIKA),
             null,
             false,
-            false)).setCanSetSpawnInfoInConfig(false);
+            false).setModifierType(ModifierType.POSITIVE)).setCanSetSpawnInfoInConfig(false);
 
     public static SREModifier TALL = HMLModifiers.registerModifier(new SREModifier(
             StupidExpress.id("tall"),
@@ -106,7 +108,7 @@ public class SEModifiers {
             Set.of(THMiscRoles.IBUKI_SUIKA),
             null,
             false,
-            false)).setCanSetSpawnInfoInConfig(false);
+            false).setModifierType(ModifierType.NEGATIVE)).setCanSetSpawnInfoInConfig(false);
 
     public static SREModifier FEATHER = HMLModifiers.registerModifier(new SREModifier(
             StupidExpress.id("feather"),
@@ -114,7 +116,7 @@ public class SEModifiers {
             null,
             null,
             false,
-            false)).setCanSetSpawnInfoInConfig(false);
+            false).setModifierType(ModifierType.POSITIVE)).setCanSetSpawnInfoInConfig(false);
 
     public static SREModifier MAGNATE = HMLModifiers.registerModifier(new SREModifier(
             StupidExpress.id("magnate"),
@@ -122,8 +124,24 @@ public class SEModifiers {
             null,
             null,
             false,
-            false))
+            false).setModifierType(ModifierType.POSITIVE))
             .setDefaultEnableChance(5000).setDefaultMax(2);
+
+    /**
+     * 富二代：仅平民阵营刷新（10% 概率）；开局 2 分钟后按开局人数一次性获得金币
+     * （每 10 人 200 金币，10 人 200 / 20 人 400 / 30 人 600 / 40 人 800 / 50 人 1000），
+     * 完成任务不会使该笔奖励增长。
+     */
+    public static SREModifier RICH_HEIR = HMLModifiers.registerModifier(new SREModifier(
+            StupidExpress.id("rich_heir"),
+            new Color(255, 179, 0).getRGB(),
+            null,
+            null,
+            false,
+            false).setModifierType(ModifierType.POSITIVE))
+            .setDefaultEnableChance(1000).setDefaultMax(1)
+            .setServerGameTickEvent(
+                    pro.fazeclan.river.stupid_express.modifier.rich_heir.RichHeirHandler::serverTick);
 
     public static SREModifier TASKMASTER = HMLModifiers.registerModifier(new SREModifier(
             StupidExpress.id("taskmaster"),
@@ -131,7 +149,7 @@ public class SEModifiers {
             null,
             null,
             false,
-            false)).setCanSetSpawnInfoInConfig(false);
+            false).setModifierType(ModifierType.POSITIVE)).setCanSetSpawnInfoInConfig(false);
 
     public static SREModifier JEB_ = HMLModifiers.registerModifier(new SREModifier(
             StupidExpress.id("jeb_"),
@@ -139,7 +157,7 @@ public class SEModifiers {
             List.of(ModRoles.MORPHLING),
             null,
             false,
-            false))
+            false).setModifierType(ModifierType.NEGATIVE))
             .setDefaultMax(1)
             .setDefaultEnableChance(3000);
 
@@ -149,7 +167,7 @@ public class SEModifiers {
             null,
             null,
             false,
-            false))
+            false).setModifierType(ModifierType.NEUTRAL))
             .setDefaultMax(1)
             .setDefaultEnableChance(4000);
     public static SREModifier ALLERGIST = HMLModifiers.registerModifier(new SREModifier(
@@ -158,7 +176,7 @@ public class SEModifiers {
             null,
             null,
             false,
-            false))
+            false).setModifierType(ModifierType.NEGATIVE))
             .setDefaultEnableChance(2000).setDefaultMax(1);
 
     public static SREModifier CURSED = HMLModifiers.registerModifier(new SREModifier(
@@ -167,7 +185,7 @@ public class SEModifiers {
             null,
             null,
             false,
-            false))
+            false).setModifierType(ModifierType.NEGATIVE))
             .setDefaultEnableChance(3000)
             .setDefaultEnableNeededPlayerCount(12).setDefaultMax(1);
 
@@ -177,7 +195,7 @@ public class SEModifiers {
             null,
             null,
             false,
-            false))
+            false).setModifierType(ModifierType.POSITIVE))
             .setCanSetSpawnInfoInConfig(false);
 
     public static SREModifier KNIGHT = HMLModifiers.registerModifier(new SREModifier(
@@ -186,7 +204,7 @@ public class SEModifiers {
             null,
             null,
             false,
-            false))
+            false).setModifierType(ModifierType.POSITIVE))
             .setDefaultEnableChance(1000)
             .setDefaultEnableNeededPlayerCount(12).setDefaultMax(1);
 
@@ -196,7 +214,7 @@ public class SEModifiers {
             null,
             null,
             false,
-            true))
+            true).setModifierType(ModifierType.NEUTRAL))
             .setDefaultEnableChance(600)
             .setDefaultEnableNeededPlayerCount(12)
             .setDefaultMax(1);
@@ -208,7 +226,7 @@ public class SEModifiers {
             null,
             null,
             false,
-            false))
+            false).setModifierType(ModifierType.POSITIVE))
             .setDefaultEnableChance(8000).setDefaultMax(2);
 
     // 新增修饰符：不屈（一次性免疫被平民误杀；对杀手阵营攻击免疫）
@@ -218,7 +236,7 @@ public class SEModifiers {
             null,
             null,
             false,
-            false))
+            false).setModifierType(ModifierType.POSITIVE))
             .setDefaultEnableChance(8000).setDefaultMax(2).setHidden(true);
 
     public static SREModifier BLACK_WHITE = HMLModifiers.registerModifier(new SREModifier(
@@ -227,7 +245,7 @@ public class SEModifiers {
             null,
             new HashSet<>(List.of(ModRoles.SHERIFF, TMMRoles.VIGILANTE)),
             false,
-            true))
+            true).setModifierType(ModifierType.ROLE_CHANGE))
             .setDefaultMax(1)
             .setDefaultEnableChance(1000)
             .setDefaultEnableNeededPlayerCount(10).setHidden(true);
@@ -242,7 +260,7 @@ public class SEModifiers {
             null,
             null,
             false,
-            false))
+            false).setModifierType(ModifierType.NEGATIVE))
             .setDefaultEnableChance(1000).setDefaultMax(1);
 
     /** 双生之子：两名同阵营玩家以半身大小叠在一起行动；任一方完成任务时同伴当前任务一并完成。 */
@@ -252,7 +270,7 @@ public class SEModifiers {
             Set.of(THLostForestRoles.MOKOU),
             null,
             false,
-            true))
+            true).setModifierType(ModifierType.NEUTRAL))
             // 一次自然分配会由处理器补齐第二名玩家，因此 max=1 表示一对。
             .setDefaultEnableChance(3000).setDefaultMax(1)
             .setServerGameTickEvent(TwinChildrenHandler::serverTick)
@@ -283,9 +301,18 @@ public class SEModifiers {
         }
         SPLIT_PERSONALITY.civilianOnly = true;
         VIGOROUS.civilianOnly = true;
+        // 富二代：仅平民阵营（不含警长阵营与好人方中立）刷新，10% 概率；开局 2 分钟后一次性发放金币，
+        // 除这次自身奖励外，持有者不会通过任何渠道获得正向金币增长（见 RichHeirHandler#registerEvents）。
+        RICH_HEIR.setCanOnlyBeAppliedToTeam(RoleTeam.CIVILIAN);
         // 双生之子：不会出现在杀手阵营身上（杀手与杀手方中立都不分配）。
         // 一次自然分配会由 TwinChildrenHandler 补齐同阵营的第二名玩家，故这里只需挡住第一名。
         TWIN_CHILDREN.setCannotAppliedToTeam(RoleTeam.KILLER, RoleTeam.NEUTRAL_KILLER);
+        // 魔术师不刷新双生之子：自然分配、强制分配与换职清理统一走这份职业黑名单。
+        excludeRole(TWIN_CHILDREN, ModRoles.MAGICIAN);
+        // 魔术师不刷新双重人格：自然分配、强制分配与换职清理统一走这份职业黑名单。
+        excludeRole(SPLIT_PERSONALITY, ModRoles.MAGICIAN);
+        // 循声者不刷新难民（自身死亡复活机制与难民转生亡命徒互斥）。
+        excludeRole(REFUGEE, ModRoles.ECHO_LISTENER);
 
         // 体型类修饰符互斥声明（与互斥职业同一套写法：SREModifier#addTwoWayOpposingModifier）。
         // 生成时由 SREMurderGameMode#canAssignModifierToPlayer 排除，运行时由 ModifierOpposingHelper 兜底移除，
@@ -296,6 +323,7 @@ public class SEModifiers {
         assignModifierComponents();
         TwinChildrenHandler.init();
         pro.fazeclan.river.stupid_express.modifier.magnate.MagnatePassiveIncomeHandler.init();
+        pro.fazeclan.river.stupid_express.modifier.rich_heir.RichHeirHandler.registerEvents();
         pro.fazeclan.river.stupid_express.modifier.cursed.CursedHandler.init();
         pro.fazeclan.river.stupid_express.modifier.knight.KnightHandler.init();
         pro.fazeclan.river.stupid_express.modifier.split_personality.SplitPersonalityHandler.init();
@@ -303,6 +331,8 @@ public class SEModifiers {
         pro.fazeclan.river.stupid_express.modifier.paranoid.ParanoidHandler.init();
 
         ResetPlayerEvent.EVENT.register(player -> {
+            pro.fazeclan.river.stupid_express.modifier.rich_heir.RichHeirHandler
+                    .resetPlayer(player.getUUID());
             InControlCCA.KEY.get(player).stopSplitPersonalityControl();
             if (player instanceof ServerPlayer sp && sp.isSpectator()) {
                 sp.setCamera(sp);
@@ -346,6 +376,10 @@ public class SEModifiers {
 
     public static void assignModifierComponents() {
         ModifierRemoved.EVENT.register((player, modifier) -> {
+            // 恋人是连锁型修饰符：任一方失去恋人时整对一起解散（转职 / 双持等模式按职业清理修饰符时同样生效）
+            if (modifier != null && modifier.equals(LOVERS) && player instanceof ServerPlayer sp) {
+                removeLoversPair(sp);
+            }
             if (modifier.equals(SPLIT_PERSONALITY)) {
                 InControlCCA.KEY.get(player).stopSplitPersonalityControl();
                 var a = SplitPersonalityComponent.KEY.get(player);
@@ -370,13 +404,10 @@ public class SEModifiers {
             }
         });
         /// LOVERS
-        ModifierAssigned.EVENT.register(((player, modifier) -> {
-            if (!modifier.equals(LOVERS)) {
-                return;
-            }
-            if (!(player instanceof ServerPlayer lover)) {
-                return;
-            }
+        // 恋人：连锁型修饰符 —— 伙伴由统一连锁配对工具（ModifierChainHelper）挑选，
+        // 候选人自动满足「存活 + 阵营/职业适用性 + 未持有本修饰符 + 修饰符互斥」判断。
+        LOVERS.setChainModifier(true).setChainHandler(player -> {
+            ServerPlayer lover = player;
 
             var level = lover.serverLevel();
             // 强制分配等绕过随机分配层的路径也必须遵守职业互斥（返魂义警不能拿恋人）。
@@ -385,46 +416,25 @@ public class SEModifiers {
                 return;
             }
 
-            // choose second lover
-            ServerPlayer loverTwo = null;
-            var arrs = new ArrayList<>(level.players());
-            Collections.shuffle(arrs);
-            WorldModifierComponent modifierCca = WorldModifierComponent.KEY.get(level);
             var loverComponentOne = LoversComponent.KEY.get(lover);
-            if (!SREConfig.instance().enableNoLimitLoversInLoverMode) {
-                if (loverComponentOne.isLover()) {
-                    // 忽略被绑定的
-                    // 已有恋人~
-                    return;
-                }
+            final boolean limitLovers = !SREConfig.instance().enableNoLimitLoversInLoverMode;
+            if (limitLovers && loverComponentOne.isLover()) {
+                // 忽略被绑定的 已有恋人~
+                return;
             }
-            for (var can_i_love : arrs) {
-                if (GameUtils.isPlayerAliveAndSurvivalIgnoreShitSplit(can_i_love)) {
-                    var can_i_love_role = RoleUtils.getPlayerRole(can_i_love);
-                    // 第二人也必须满足职业互斥，例如返魂义警不能成为恋人。
-                    if (!RoleUtils.isModifierApplicable(LOVERS, can_i_love_role)) {
-                        continue;
-                    }
-                    if (!SREConfig.instance().enableNoLimitLoversInLoverMode) {
-                        // 检查候选人是否已有恋人，防止重复绑定
-                        var candidateLoverComp = LoversComponent.KEY.get(can_i_love);
-                        if (candidateLoverComp != null && candidateLoverComp.isLover()) {
-                            continue;
-                        }
-                        if (modifierCca.isModifier(can_i_love, SEModifiers.LOVERS)) {
-                            // 忽略被绑定的
-                            continue;
-                        }
-                    }
-                    if (!lover.equals(can_i_love)) {
-                        loverTwo = can_i_love;
-                        break;
-                    }
+
+            // choose second lover
+            ServerPlayer loverTwo = ModifierChainHelper.findPartner(lover, LOVERS, can_i_love -> {
+                if (!limitLovers) {
+                    return true;
                 }
-            }
+                // 检查候选人是否已有恋人，防止重复绑定
+                var candidateLoverComp = LoversComponent.KEY.get(can_i_love);
+                return candidateLoverComp == null || !candidateLoverComp.isLover();
+            }, limitLovers);
             if (loverTwo == null) {
                 // 没有就不分配啦！
-                RoleUtils.removeModifier(lover, modifier);
+                RoleUtils.removeModifier(lover, LOVERS);
                 StupidExpress.LOGGER.info("{} couldn't find it's lover, remove it's modifier.",
                         player.getScoreboardName());
                 return;
@@ -441,7 +451,7 @@ public class SEModifiers {
 
             var worldModifierComponent = WorldModifierComponent.KEY.get(level);
             worldModifierComponent.addModifier(loverTwo.getUUID(), LOVERS); // visually show lovers on the other player
-        }));
+        });
         // 转成返魂义警等不适用职业时，整对恋人都要解散。
         ModdedRoleAssigned.EVENT.register((player, role) -> {
             if (player == null || RoleUtils.isModifierApplicable(LOVERS, role)) {
@@ -452,13 +462,10 @@ public class SEModifiers {
             }
         });
         /// SPLIT_PERSONALITY
-        ModifierAssigned.EVENT.register(((player, modifier) -> {
-            if (!modifier.equals(SPLIT_PERSONALITY)) {
-                return;
-            }
-            if (!(player instanceof ServerPlayer person)) {
-                return;
-            }
+        // 双重人格：连锁型修饰符 —— 第二人格由统一连锁配对工具（ModifierChainHelper）挑选，
+        // 候选人自动满足「存活 + 阵营/职业适用性 + 未持有本修饰符 + 修饰符互斥」判断。
+        SPLIT_PERSONALITY.setChainModifier(true).setChainHandler(player -> {
+            ServerPlayer person = player;
 
             var existingComp = SplitPersonalityComponent.KEY.get(person);
             if (existingComp.getMainPersonality() != null) {
@@ -495,49 +502,27 @@ public class SEModifiers {
                     fatherRoleType = 1;
                 }
             }
-            ServerPlayer secondPersonality = null;
-            var arrs = new ArrayList<>(level.players());
-            Collections.shuffle(arrs);
-            for (var candidate : arrs) {
-                if (GameUtils.isPlayerAliveAndSurvivalIgnoreShitSplit(candidate)) {
-                    if (!person.equals(candidate)
-                            && !worldModifierComponent.isModifier(candidate, SPLIT_PERSONALITY)
-                            && SplitPersonalityComponent.KEY.get(candidate).getMainPersonality() == null) {
-                        if (gameComponent != null) {
-                            var role = gameComponent.getRole(candidate);
-                            // 第二人格也必须满足职业互斥，例如返魂义警虽是好人阵营但不能拿到双重人格。
-                            if (role != null && RoleUtils.isModifierApplicable(SPLIT_PERSONALITY, role)) {
-                                if (fatherRoleType == 0) {
-                                    if (RoleTeam.CIVILIAN.matches(role)) {
-                                        secondPersonality = candidate;
-                                        break;
-                                    }
-                                } else if (fatherRoleType == 1) {
-                                    if (RoleTeam.NEUTRAL.matches(role)
-                                            && !RoleTeam.NEUTRAL_KILLER.matches(role)) {
-                                        secondPersonality = candidate;
-                                        break;
-                                    }
-                                } else if (fatherRoleType == 3) {
-                                    if (RoleTeam.NEUTRAL_KILLER.matches(role)) {
-                                        secondPersonality = candidate;
-                                        break;
-                                    }
-                                } else {
-                                    if (RoleTeam.isKiller(role)) {
-                                        secondPersonality = candidate;
-                                        break;
-                                    }
-                                }
-
-                            }
-                        }
-                    }
+            final int campType = fatherRoleType;
+            // 第二人格候选人统一走连锁配对工具（存活 + 阵营/职业适用性 + 未持有本修饰符 + 修饰符互斥）
+            ServerPlayer secondPersonality = ModifierChainHelper.findPartner(person, SPLIT_PERSONALITY, candidate -> {
+                if (SplitPersonalityComponent.KEY.get(candidate).getMainPersonality() != null) {
+                    return false;
                 }
-            }
+                var role = gameComponent == null ? null : gameComponent.getRole(candidate);
+                if (role == null) {
+                    return false;
+                }
+                // 第二人格必须与第一人格同阵营（按真实阵营 RoleTeam 归类）
+                return switch (campType) {
+                    case 0 -> RoleTeam.CIVILIAN.matches(role);
+                    case 1 -> RoleTeam.NEUTRAL.matches(role) && !RoleTeam.NEUTRAL_KILLER.matches(role);
+                    case 3 -> RoleTeam.NEUTRAL_KILLER.matches(role);
+                    default -> RoleTeam.isKiller(role);
+                };
+            });
             if (secondPersonality == null) {
                 // 没有就不分配啦！
-                RoleUtils.removeModifier(person, modifier);
+                RoleUtils.removeModifier(person, SPLIT_PERSONALITY);
                 StupidExpress.LOGGER.info("{} couldn't find it's split personality, remove it's modifier.",
                         player.getScoreboardName());
                 return;
@@ -595,7 +580,7 @@ public class SEModifiers {
             DynamicShopComponent.KEY.syncWith(secondPersonality, person.asComponentProvider());
             SRERoleDataPlayerComponent.KEY.get(person).syncFullToPartner(secondPersonality);
             componentOne.sendInventoryAndCooldownsToSecond(person, secondPersonality, true);
-        }));
+        });
 
         /// TINY & TALL & FEATHER & ALLERGIST & CURSED & SECRETIVE & KNIGHT &
         /// SPLIT_PERSONALITY TINY & FEATHER & ALLERGIST & CURSED & SECRETIVE & KNIGHT &
@@ -720,26 +705,35 @@ public class SEModifiers {
         }
     }
 
-    /** 解散整对恋人；先记下对方再移除，避免绑定清空后取不到 UUID。 */
+    /**
+     * 解散整对恋人；先重置双方组件再移除修饰符，避免移除事件重入时重复放大。
+     *
+     * <p>
+     * 连锁型语义：任一方失去「恋人」时另一方同样失去（转职模式、双持模式的按职业清理都会触发这里）。
+     */
     private static void removeLoversPair(ServerPlayer player) {
+        if (player == null) {
+            return;
+        }
         var component = LoversComponent.KEY.get(player);
         UUID otherUuid = component == null ? null : component.getLover();
-        RoleUtils.removeModifier(player, LOVERS);
+        // 先清组件：移除修饰符会触发 ModifierRemoved 再进本方法，此时读到的恋人已为空，递归到此为止
         if (component != null) {
             component.reset();
+        }
+        var wmc = WorldModifierComponent.getInstance(player);
+        if (wmc != null && wmc.isModifier(player, LOVERS)) {
+            RoleUtils.removeModifier(player, LOVERS);
         }
         if (otherUuid == null || player.getServer() == null) {
             return;
         }
         ServerPlayer other = player.getServer().getPlayerList().getPlayer(otherUuid);
-        if (other == null || !WorldModifierComponent.KEY.get(other.serverLevel()).isModifier(other, LOVERS)) {
+        if (other == null) {
             return;
         }
-        RoleUtils.removeModifier(other, LOVERS);
-        var otherComponent = LoversComponent.KEY.get(other);
-        if (otherComponent != null) {
-            otherComponent.reset();
-        }
+        // 伙伴走同一套流程（先重置再移除，递归安全）
+        removeLoversPair(other);
     }
 
     static {
@@ -749,6 +743,7 @@ public class SEModifiers {
         TALL.setAddedVersion("3.1");
         FEATHER.setAddedVersion("3.1");
         MAGNATE.setAddedVersion("3.1");
+        RICH_HEIR.setAddedVersion("4.5");
         TASKMASTER.setAddedVersion("3.1");
         JEB_.setAddedVersion("4.0");
         DINNERBONE.setAddedVersion("4.4");

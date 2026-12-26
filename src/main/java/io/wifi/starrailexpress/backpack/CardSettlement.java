@@ -17,11 +17,19 @@ final class CardSettlement {
         }
 
         Result settleIfCurrent(BackpackState state, String actualRoleId, int actualRoleType) {
-            return equals(capture(state)) ? settle(state, actualRoleId, actualRoleType) : Result.NONE;
+            return settleIfCurrent(state, actualRoleId, actualRoleType, System.currentTimeMillis());
+        }
+
+        Result settleIfCurrent(BackpackState state, String actualRoleId, int actualRoleType, long assignedAt) {
+            return equals(capture(state)) ? settle(state, actualRoleId, actualRoleType, assignedAt) : Result.NONE;
         }
     }
 
     static Result settle(BackpackState state, String actualRoleId, int actualRoleType) {
+        return settle(state, actualRoleId, actualRoleType, System.currentTimeMillis());
+    }
+
+    private static Result settle(BackpackState state, String actualRoleId, int actualRoleType, long assignedAt) {
         if (!state.pendingRoleId.isBlank()) {
             boolean matches = state.pendingRoleId.equals(actualRoleId);
             state.pendingRoleId = "";
@@ -37,6 +45,10 @@ final class CardSettlement {
                 ? actualRoleId != null && FactionCardUtils.cardMatchesRoleType(state.pendingFactionCardRoleType(), actualRoleType)
                 : state.pendingCustomRoleId.equals(actualRoleId);
         if (matches) {
+            // 与消耗卡片写入同一份背包日志，失败时一并回滚。
+            if (card == FactionCardType.CUSTOM) {
+                state.markCustomCardRoleUsed(actualRoleId, assignedAt);
+            }
             state.consumeFactionCard();
             return Result.SUCCESS;
         }

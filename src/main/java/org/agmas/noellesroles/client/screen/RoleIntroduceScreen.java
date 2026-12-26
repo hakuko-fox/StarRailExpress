@@ -76,6 +76,7 @@ import org.agmas.noellesroles.init.RoleInitialItems;
 import org.agmas.noellesroles.init.RoleShopHandler;
 import org.agmas.noellesroles.utils.FlagUtils;
 import org.agmas.noellesroles.utils.MCItemsUtils;
+import org.agmas.noellesroles.utils.RoleEntranceHints;
 import org.agmas.noellesroles.utils.RoleUtils;
 import org.agmas.noellesroles.utils.TestRoleHelper;
 import org.agmas.noellesroles.utils.VersionComparator;
@@ -300,6 +301,7 @@ public class RoleIntroduceScreen extends Screen {
     private Button roleSelectButton;
     private int activeTabIndex = 0;
     private final List<DetailTab> tabs = new ArrayList<>();
+    private boolean selectedRoleHasPonder = false;
     private long ponderHintUntil = 0L;
     private Component ponderFailureHint;
 
@@ -994,10 +996,16 @@ public class RoleIntroduceScreen extends Screen {
         public boolean mouseClicked(double mx, double my, int button, int x, int y, int w, int h) {
             if (button != 0) return false;
             IntroLink link = document.linkAt(mx - x, my - y, h, scrollOffset);
-            if (link == null || link.entry() == null) return false;
-            navigateTo(link.entry(), link.skill());
-            minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1f));
-            return true;
+            if (link != null && link.entry() != null) {
+                navigateTo(link.entry(), link.skill());
+                minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1f));
+                return true;
+            }
+            if (document.handleMediaClick(mx - x, my - y, h, scrollOffset, RoleIntroduceScreen.this)) {
+                minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1f));
+                return true;
+            }
+            return false;
         }
 
         @Override
@@ -1119,6 +1127,7 @@ public class RoleIntroduceScreen extends Screen {
                     }
                     localotherRoles.addAll(abic.getRelatedRoles());
                     localrelatedModifiers.addAll(abic.getRelatedModifiers());
+                    localrelatedItems.addAll(abic.getRelatedItems());
                 }
                 if (localoccupationRoles.isEmpty() && localoppositeRoles.isEmpty()) {
                     otherRoleName = Component.translatable("screen.roleintroduce.related.other.only");
@@ -1215,11 +1224,23 @@ public class RoleIntroduceScreen extends Screen {
                             contentX + (num_w - font.width(numText)) / 2,
                             y + (ITEM_H - font.lineHeight) / 2, 0xffffffff);
                     g.fill(contentX + num_w - 2, y + 2, contentX + num_w - 1, y + ITEM_H - 3, 0x20FFFFFF);
+                    // 职业名前显示所属阵营的阵营旗帜图标（修饰符 / 物品没有阵营，不画）
+                    int nameX = contentX + 6 + num_w;
+                    int nameY = y + (ITEM_H / 2 - font.lineHeight - 1);
+                    ResourceLocation factionFlag = obj instanceof SRERole teamRole
+                            ? HudMoodRenderer.getMoodTextureByTeam(teamRole)
+                            : null;
+                    if (factionFlag != null) {
+                        int flagSize = 10;
+                        g.blit(factionFlag, nameX, nameY + (font.lineHeight - flagSize) / 2, 0f, 0f,
+                                flagSize, flagSize, flagSize, flagSize);
+                        nameX += flagSize + 2;
+                    }
                     g.drawString(font,
                             Component.translatable("%s", name.copy().withColor(color))
                                     .withStyle(ChatFormatting.WHITE),
-                            contentX + 6 + num_w,
-                            y + (ITEM_H / 2 - font.lineHeight - 1), 0xffffffff);
+                            nameX,
+                            nameY, 0xffffffff);
                     g.drawString(font, idtext.copy()
                             .withStyle(ChatFormatting.DARK_GRAY),
                             contentX + 6 + num_w,
@@ -2193,6 +2214,15 @@ public class RoleIntroduceScreen extends Screen {
                 document.section("screen.roleintroduce.detail.simple_description");
                 document.markdown(IntroLink.summary(selectedRole));
 
+                // 出场提示（自动生成）：有出场提示的职业才生成该分类，文案直接取对应翻译键 / 自定义职业配置
+                if (selectedRole instanceof SRERole hintRole) {
+                    Component entranceHint = RoleEntranceHints.introHint(hintRole);
+                    if (entranceHint != null) {
+                        document.section("screen.roleintroduce.detail.entrance_hint");
+                        document.text(entranceHint);
+                    }
+                }
+
                 // 从注册信息生成快捷入口，无需在每份旧文案里重复编写引用。
                 if (selectedRole instanceof SRERole role) {
                     List<IntroLink> skills = new ArrayList<>();
@@ -2210,6 +2240,9 @@ public class RoleIntroduceScreen extends Screen {
                     document.text(minPlayersLine.withStyle(ChatFormatting.YELLOW));
                     document.text(buildRoleSpawnChanceLine(role).withStyle(ChatFormatting.YELLOW));
                 } else if (selectedRole instanceof SREModifier mod) {
+                    // 修饰符类型：由修饰符自己声明（SREModifier#setModifierType），未声明时为中性
+                    document.section("screen.roleintroduce.detail.modifier_type");
+                    document.text(mod.getModifierType().getDisplayName());
                     document.section("screen.roleintroduce.detail.spawn_info");
                     document.text(buildModifierSpawnChanceLine(mod).withStyle(ChatFormatting.YELLOW));
                 } else if (selectedRole instanceof Item item) {
@@ -2288,14 +2321,22 @@ public class RoleIntroduceScreen extends Screen {
                         && customRole.hasStory()) {
                     return true;
                 }
+                if (selectedRole instanceof io.wifi.starrailexpress.custommodifier.CustomModifierEntry customModifier
+                        && customModifier.hasStory()) {
+                    return true;
+                }
                 String key = "star.story." + getObjectType(selectedRole) + "." + getObjectPath(selectedRole);
                 return Language.getInstance().has(key);
             }
 
             @Override
             protected void prepareLines() {
-                if (selectedRole instanceof io.wifi.starrailexpress.customrole.CustomNormalRole role && role.hasStory()) {
+                if (selectedRole instanceof io.wifi.starrailexpress.customrole.CustomNormalRole role
+                        && role.hasStory()) {
                     document.markdown(Component.literal(role.getRawStory()));
+                } else if (selectedRole instanceof io.wifi.starrailexpress.custommodifier.CustomModifierEntry modifier
+                        && modifier.hasStory()) {
+                    document.markdown(Component.literal(modifier.getRawStory()));
                 } else {
                     String key = "star.story." + getObjectType(selectedRole) + "." + getObjectPath(selectedRole);
                     document.markdown(Component.translatable(key));
@@ -2368,6 +2409,8 @@ public class RoleIntroduceScreen extends Screen {
     }
 
     private void onSelectionChanged(int tab, String skill) {
+        selectedRoleHasPonder = selectedRole instanceof SRERole role && RolePonderTutorial.hasTutorial(role);
+        ponderHintUntil = 0L;
         buildTabs();
         // 专有名词的旧简介只有第一句；直接展示全文，手动切回简介后仍能准确返回。
         if (tab < 0 && selectedRole instanceof TermIntroEntry) tab = descriptionTabIndex;
@@ -3162,7 +3205,8 @@ public class RoleIntroduceScreen extends Screen {
                 }
             }
 
-            if (selectedRole instanceof SRERole role
+            if (isPonderButtonVisible()
+                    && selectedRole instanceof SRERole role
                     && isInRect((int) mx, (int) my, getPonderButtonX(), getPonderButtonY(),
                             PONDER_BTN_W, PONDER_BTN_H)) {
                 this.minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1f));
@@ -3465,7 +3509,7 @@ public class RoleIntroduceScreen extends Screen {
     }
 
     private boolean isPonderButtonVisible() {
-        return selectedRole instanceof SRERole;
+        return selectedRole instanceof SRERole && selectedRoleHasPonder;
     }
 
     private int getPonderButtonX() {

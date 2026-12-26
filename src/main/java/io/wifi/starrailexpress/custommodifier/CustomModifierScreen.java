@@ -26,6 +26,7 @@ import io.wifi.starrailexpress.custommodifier.CustomModifierData.EffectData;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.minecraft.network.chat.Component;
+import org.agmas.harpymodloader.modifiers.ModifierType;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -197,8 +198,13 @@ public class CustomModifierScreen extends CustomEditorScreen {
                 value -> data.englishId = value.toLowerCase());
         r = textRow(r, PREFIX + ".label.display_name", data.displayName, LIMIT_NAME,
                 PREFIX + ".hint.display_name", value -> data.displayName = value);
+        // 简单介绍：留空时介绍页自动改用下面的「详细介绍」
+        r = textRow(r, PREFIX + ".label.simple_description", data.simpleDescription, LIMIT_TEXT,
+                PREFIX + ".hint.simple_description", value -> data.simpleDescription = value);
         r = textRow(r, PREFIX + ".label.description", data.description, LIMIT_TEXT,
                 PREFIX + ".hint.description", value -> data.description = value);
+        r = textRow(r, PREFIX + ".label.story", data.story, LIMIT_COMMAND,
+                PREFIX + ".hint.story", value -> data.story = value);
 
         // 自定义标签：挂成运行时修饰符的 flags，介绍页就能按它筛选
         r = lines(r, PREFIX + ".label.tags", data.tags, LIMIT_ID, PREFIX + ".hint.tags", null,
@@ -212,10 +218,19 @@ public class CustomModifierScreen extends CustomEditorScreen {
                 fixedBox(String.valueOf(data.colorB), LIMIT_NUMBER, 60, Component.literal("B"),
                         value -> data.colorB = parseInt(value, data.colorB)));
 
+        // 修饰符类型：按钮循环切换 正面 → 中性 → 负面 → 转职 → 标记（默认中性）
+        r = stateButton(r, PREFIX + ".label.modifier_type",
+                () -> ModifierType.parse(data.modifierType).getDisplayName(),
+                () -> data.modifierType = ModifierType.parse(data.modifierType).next().name(), false);
+
         r = toggle(r, PREFIX + ".label.hidden", data.hidden, value -> data.hidden = value);
         // 「仅标记使用」会把后面两个页签藏起来，属于结构性变化，必须重建
         r = toggle(r, PREFIX + ".label.marker_only", data.markerOnly, value -> data.markerOnly = value, true);
         r = note(r, PREFIX + ".hint.marker_only", SREPanelStyle.MUTED);
+        // 连锁型修饰符：被分配时还会把同一个修饰符随机分给另一名符合阵营 / 职业 / 互斥判断的玩家
+        r = toggle(r, PREFIX + ".label.chain_modifier", data.chainModifier,
+                value -> data.chainModifier = value);
+        r = note(r, PREFIX + ".hint.chain_modifier", SREPanelStyle.MUTED);
     }
 
     // ══════════════════════════════════════════════════════════════════
@@ -257,6 +272,11 @@ public class CustomModifierScreen extends CustomEditorScreen {
                 PREFIX + ".hint.modifier_list");
         r = listRow(r, PREFIX + ".label.opposing_modifiers", data.opposingModifiers,
                 PREFIX + ".hint.modifier_list");
+
+        // 修饰符绑定：获得本修饰符时必定一并获得这些修饰符（逗号分隔，写法与互斥修饰符一致）
+        r = listRow(r, PREFIX + ".label.bound_modifiers", data.boundModifiers,
+                PREFIX + ".hint.modifier_list");
+        r = note(r, PREFIX + ".hint.bound_modifiers", SREPanelStyle.BLUE);
     }
 
     // ══════════════════════════════════════════════════════════════════

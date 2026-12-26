@@ -15,12 +15,13 @@ class OdmScoutRulesTest {
 
     @Test
     void transformScaleInterpolatesBetweenNormalAndShrunkMiniScale() {
-        assertEquals(0.18D, OdmScoutPhysics.PLAYER_SCALE, 1.0E-6D);
+        assertEquals(0.25D, OdmScoutPhysics.PLAYER_SCALE, 1.0E-6D);
         assertEquals(OdmScoutPhysics.NORMAL_SCALE, OdmScoutPhysics.transformScale(0.0F, true), 1.0E-6D);
         assertEquals(OdmScoutPhysics.PLAYER_SCALE, OdmScoutPhysics.transformScale(1.0F, true), 1.0E-6D);
-        assertEquals(0.59D, OdmScoutPhysics.transformScale(0.5F, true), 1.0E-6D);
+        assertEquals(0.625D, OdmScoutPhysics.transformScale(0.5F, true), 1.0E-6D);
 
         assertEquals(OdmScoutPhysics.PLAYER_SCALE, OdmScoutPhysics.transformScale(0.0F, false), 1.0E-6D);
+        assertEquals(0.625D, OdmScoutPhysics.transformScale(0.5F, false), 1.0E-6D);
         assertEquals(OdmScoutPhysics.NORMAL_SCALE, OdmScoutPhysics.transformScale(1.0F, false), 1.0E-6D);
     }
 

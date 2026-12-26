@@ -34,6 +34,10 @@ import org.agmas.noellesroles.game.roles.innocence.central_control.CentralContro
 import org.agmas.noellesroles.game.roles.innocence.spirit_walker.SpiritWalkerRole;
 import org.agmas.noellesroles.game.roles.innocence.planner.PlannerRole;
 import org.agmas.noellesroles.game.roles.killer.serial_killer.SerialKillerRole;
+import org.agmas.noellesroles.game.roles.shinjuku.GojoRole;
+import org.agmas.noellesroles.game.roles.shinjuku.ShinjukuDuel;
+import org.agmas.noellesroles.game.roles.shinjuku.ShinjukuWeapons;
+import org.agmas.noellesroles.game.roles.shinjuku.SukunaRole;
 import org.agmas.noellesroles.game.roles.innocence.cake_maker.CakeMakerRole;
 import org.agmas.noellesroles.game.roles.innocence.great_detective.GreatDetectiveRole;
 import org.agmas.noellesroles.role.vtuber.*;
@@ -1211,7 +1215,7 @@ public class ModRoles {
     /**
      * 鬼眼·杨间（警长阵营）。通过警长任务奖励获得左轮手枪。
      * - 被动·鬼眼：每隔 16 秒自动扫描周身 20 格，短暂（2 秒）以白色直觉显示所有玩家轮廓。
-     * - 主动·诡域（冷却 70 秒）：半径 8 格，随杨间移动 6 秒，内外玩家互不可见。
+     * - 主动·诡域（冷却 70 秒）：只收展开时半径 13 格内的玩家，随杨间移动 6 秒，内外玩家互不可见。
      * 杨间以直觉看见域内玩家；其他人无法走出，失去直觉，受到缓慢 II、黑暗和失明。
      */
     public static SRERole GHOST_EYE = TMMRoles.registerRole(
@@ -1369,6 +1373,11 @@ public class ModRoles {
             // 特殊中立
             .setSpecialNeutral(true)
             .setAddedVersion("4.4");
+
+    static {
+        // U 键介绍「关联内容」页的「关联物品」：骷髅只能由骸骨之书复活而来
+        SKELETON.relatedItems.add(ModItems.BONE_BOOK);
+    }
 
     /**
      * 南方大蟑螂：特殊中立，靠技能偷金币长大，达到体型门槛后依附本局胜方。
@@ -4083,7 +4092,10 @@ public class ModRoles {
             .setDefaultMax(1)
             .setAddedVersion("4.5")
             .addFlag("player_voted")
-            // 迷航者不在职业轮选模式中出现（参考游侠 ELF）
+            // 迷航者开局是潜伏的船长，选角界面上一律完全按船长展示（名字/颜色/阵营/简介都与普通船长一致）
+            .setDisplayAliasRole(CONDUCTOR)
+            // 兜底：万一有界面没走展示替身，也只显示成「随机 / 隐藏职业」，不会泄漏迷航者真名；
+            // 职业池、杀手名额、互斥绑定等逻辑仍按迷航者本身（杀手阵营）走。
             .setHiddenForRoleRotation(true);
 
     public static SRERole BLOOD_FEUDIST = TMMRoles.registerRole(new NormalRole(
@@ -4403,6 +4415,13 @@ public class ModRoles {
                     new org.agmas.noellesroles.game.roles.neutral.rival_blades.RivalBladesRole(RIVAL_BLADES_ID))
             .setMaxSprintTime(Integer.MAX_VALUE);
 
+    /** 新宿决战：宿傩与五条悟分别占一个杀手位和警长位；宿傩默认以 20% 概率刷新，与五条悟成对出现。 */
+    public static final ResourceLocation SUKUNA_ID = Noellesroles.id("sukuna");
+    public static final ResourceLocation GOJO_ID = Noellesroles.id("gojo");
+    public static final SRERole SUKUNA = TMMRoles.registerRole(new SukunaRole(SUKUNA_ID))
+            .setDefaultEnableChance(2000); // 刷新概率 20%
+    public static final SRERole GOJO = TMMRoles.registerRole(new GojoRole(GOJO_ID));
+
     /**
      * 导演：独立胜利中立，仅18人及以上对局刷新，最大生成1，4.5版本新增，玩家投票入选职业。
      * - 主题色：青蓝 #2C96AC（与主演同族，稍深一点便于区分）；假心情；体力无限
@@ -4471,6 +4490,13 @@ public class ModRoles {
         io.wifi.starrailexpress.api.SREGameModes.registerGameMode(
                 new org.agmas.noellesroles.game.modes.rival_blades_tournament.RivalBladesTournamentGameMode());
         ModRoles.RIVAL_BLADES.addOccupationRole(ModRoles.RIVAL_BLADES);
+        SUKUNA.addOccupationRoleOnce(GOJO);
+        GOJO.addOccupationRoleOnce(SUKUNA);
+        SUKUNA.addTwoWayOpposingRole(RIVAL_BLADES);
+        GOJO.addTwoWayOpposingRole(RIVAL_BLADES);
+        org.agmas.harpymodloader.modded_murder.ShinjukuPair.register();
+        ShinjukuWeapons.register();
+        ShinjukuDuel.register();
         SREPlayerPoisonComponent.canSyncedRolePaths.add(ModRoles.POISONER_ID.getPath());
         SREPlayerPoisonComponent.canSyncedRolePaths.add(ModRoles.BARTENDER_ID.getPath());
         // 酒保透视护盾：不区分阵营，是否可见由护盾层自身的「可被酒保透视」标记决定
@@ -4501,6 +4527,9 @@ public class ModRoles {
         ModRoles.LEATHER_PIG.addTwoWayOpposingRole(ModRoles.CONSPIRATOR);
         // 设置幻灵与阴谋家互斥生成
         ModRoles.PHANTOM_SPIRIT.addTwoWayOpposingRole(ModRoles.CONSPIRATOR);
+
+        // 设置爱慕者与秃鹫互斥生成
+        ModRoles.ADMIRER.addTwoWayOpposingRole(ModRoles.VULTURE);
 
         // 设置鹈鹕与纵火犯互斥
         ModRoles.PELICAN.addTwoWayOpposingRole(SERoles.ARSONIST);

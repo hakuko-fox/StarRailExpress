@@ -4,11 +4,13 @@ import io.wifi.starrailexpress.SRE;
 import io.wifi.starrailexpress.api.data.RoleData;
 import io.wifi.starrailexpress.cca.AreasWorldComponent;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
+import io.wifi.starrailexpress.event.GameUtilityEvents;
 import io.wifi.starrailexpress.event.OnGameEnd;
 import io.wifi.starrailexpress.game.GameConstants;
 import io.wifi.starrailexpress.game.GameUtils;
 import io.wifi.starrailexpress.util.ParticleFx;
 import io.wifi.starrailexpress.util.ShopEntry;
+import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
@@ -61,6 +63,11 @@ public final class RoadRollerAttack {
                 finish(attack, true, true);
             }
         });
+        // 使用期间完全无敌：所有伤害与全部死亡路径（含水/越界等环境处死与强杀）都拦下。
+        ServerLivingEntityEvents.ALLOW_DAMAGE.register((entity, source, amount) ->
+                !(entity instanceof Player victim && isActive(victim.getUUID())));
+        GameUtilityEvents.BEFORE_KILL.register((victim, spawnBody, killer, reason, force) ->
+                victim == null || !isActive(victim.getUUID()));
         OnGameEnd.EVENT.register((level, game) -> {
             for (Attack attack : new ArrayList<>(ACTIVE.values())) {
                 if (attack.level == level) {
@@ -240,7 +247,7 @@ public final class RoadRollerAttack {
                     box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ)) continue;
             attack.hit.add(target.getUUID());
             Vec3 deathPos = target.position();
-            GameUtils.killPlayer(target, true, attack.player, GameConstants.DeathReasons.BOULDER_CRUSH);
+            GameUtils.killPlayer(target, true, attack.player, GameConstants.DeathReasons.CRUSH);
             if (!GameUtils.isPlayerAliveAndSurvival(target)) {
                 attack.level.playSound(null, deathPos.x, deathPos.y, deathPos.z,
                         SoundEvents.IRON_GOLEM_DAMAGE, SoundSource.PLAYERS, 1.4F, 0.6F);

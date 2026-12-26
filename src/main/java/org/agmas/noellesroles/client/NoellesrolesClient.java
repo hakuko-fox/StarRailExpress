@@ -698,6 +698,8 @@ public class NoellesrolesClient implements ClientModInitializer {
         ScoutClimbClient.register();
         FatFishSkinHandler.register();
         HimSkinHandler.register();
+        org.agmas.noellesroles.client.motion.PlayerMotion.register();
+        org.agmas.noellesroles.client.emote.EmoteClient.register();
         HimClientFx.register();
         HimItemRenderers.register();
         Error404Client.register();
@@ -728,6 +730,7 @@ public class NoellesrolesClient implements ClientModInitializer {
             TaskBlockOverlayRenderer.flushLines();
         });
         RoleInstinctRegister.registerInstinctEvents();
+        GhostEyeFog.register();
         DistantInstinctClient.register();
         org.agmas.noellesroles.game.instinct.ExtendedSightClient.register();
         BeeFamilyClientManager.registerEvents();
@@ -796,6 +799,8 @@ public class NoellesrolesClient implements ClientModInitializer {
         ClientPlayNetworking.registerGlobalReceiver(org.agmas.noellesroles.packet.PriestHeavenStateS2CPacket.ID,
                 (payload, context) -> context.client().execute(() -> PriestHeavenClient.apply(payload)));
         org.agmas.noellesroles.game.roles.neutral.rival_blades.client.RivalBladesClient.register();
+        org.agmas.noellesroles.client.motion.fx.WorldFx.register();
+        org.agmas.noellesroles.game.roles.shinjuku.client.ShinjukuClient.register();
         ClientPlayNetworking.registerGlobalReceiver(LoanContractOpenS2CPacket.ID, (payload, context) ->
                 context.client().execute(() -> context.client().setScreen(new LoanContractScreen(payload))));
         ClientPlayNetworking.registerGlobalReceiver(InsuranceOpenS2CPacket.ID, (payload, context) ->

@@ -1,0 +1,13 @@
+{
+  "parent": "minecraft:builtin/entity",
+  "textures": {"particle": "minecraft:block/red_concrete"},
+  "display": {
+    "gui": {"rotation": [0, 0, -8], "scale": [1.0, 1.0, 1.0]},
+    "firstperson_righthand": {"rotation": [0, -18, 8], "translation": [1, 2, 0], "scale": [0.82, 0.82, 0.82]},
+    "firstperson_lefthand": {"rotation": [0, 18, -8], "translation": [1, 2, 0], "scale": [0.82, 0.82, 0.82]},
+    "thirdperson_righthand": {"rotation": [0, -32, 14], "translation": [0, 2.5, 1], "scale": [0.94, 0.94, 0.94]},
+    "thirdperson_lefthand": {"rotation": [0, 32, -14], "translation": [0, 2.5, 1], "scale": [0.94, 0.94, 0.94]},
+    "ground": {"translation": [0, 3, 0], "scale": [0.64, 0.64, 0.64]},
+    "fixed": {"scale": [0.88, 0.88, 0.88]}
+  }
+}

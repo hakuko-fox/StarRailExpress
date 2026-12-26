@@ -45,6 +45,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
+import org.agmas.noellesroles.game.motion.Gesture;
+import org.agmas.noellesroles.game.motion.SkillMotion;
 import net.minecraft.server.network.Filterable;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundEvent;
@@ -1657,6 +1659,7 @@ public class RoleShopHandler {
                     player.getCooldowns().addCooldown(ModItems.LIGHTUP,
                             GameConstants.ITEM_COOLDOWNS.getOrDefault(TMMItems.BLACKOUT, 0));
                     // 记录回放事件「xx释放了开灯」（与关灯的 recordSkillUsed 同款）
+                    if (player instanceof ServerPlayer caster) SkillMotion.play(caster, Gesture.SIGNAL);
                     SRE.REPLAY_MANAGER.recordSkillUsed(player.getUUID(),
                             BuiltInRegistries.ITEM.getKey(ModItems.LIGHTUP));
                     return true;
@@ -2867,6 +2870,7 @@ public class RoleShopHandler {
                             .get(player.level()))
                             .triggerBlackout();
                     if (triggered) {
+                        if (player instanceof ServerPlayer caster) SkillMotion.play(caster, Gesture.SIGNAL);
                         SRE.REPLAY_MANAGER.recordSkillUsed(player.getUUID(),
                                 BuiltInRegistries.ITEM.getKey(TMMItems.BLACKOUT));
                     }

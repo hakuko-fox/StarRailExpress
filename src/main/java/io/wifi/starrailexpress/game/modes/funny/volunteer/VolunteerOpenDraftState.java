@@ -16,6 +16,7 @@
 package io.wifi.starrailexpress.game.modes.funny.volunteer;
 
 import io.wifi.starrailexpress.SREConfig;
+import io.wifi.starrailexpress.api.RoleDisplayDisguise;
 import io.wifi.starrailexpress.api.SRERole;
 import io.wifi.starrailexpress.api.TMMRoles;
 import io.wifi.starrailexpress.backpack.FactionCardForcing;
@@ -388,7 +389,8 @@ public class VolunteerOpenDraftState {
             applyPick(id, pool.indexOf(match), false);
             available.remove(match);
             if (player != null) {
-                SRERole role = match.role();
+                // 提示语按展示替身显示：海选池里抽到迷航者的人看到的是「船长」
+                SRERole role = RoleDisplayDisguise.display(match.role());
                 if (role != null) {
                     player.displayClientMessage(
                             Component.translatable("gui.sre.volunteer_open.selected",
@@ -583,7 +585,8 @@ public class VolunteerOpenDraftState {
             return false;
         }
         applyPick(id, index, false);
-        SRERole role = pool.get(index).role();
+        // 提示语按展示替身显示：海选池里抽到迷航者的人看到的是「船长」
+        SRERole role = RoleDisplayDisguise.display(pool.get(index).role());
         if (role != null) {
             player.displayClientMessage(
                     Component.translatable("gui.sre.volunteer_open.selected",
@@ -599,7 +602,8 @@ public class VolunteerOpenDraftState {
         pickedBy[index] = id;
         picks.put(id, index);
         SRERole role = pool.get(index).role();
-        boolean hidden = role != null && role.isHiddenForRoleRotation();
+        // 有展示替身的职业（迷航者 → 船长）不算隐藏职业：它要按替身职业明文显示在左侧列表里
+        boolean hidden = role != null && role.isHiddenForRoleRotation() && !RoleDisplayDisguise.isDisguised(role);
         if (randomMarker || hidden || !globallyRevealed.contains(index)) {
             randomChoosers.add(id);
         }
@@ -864,6 +868,10 @@ public class VolunteerOpenDraftState {
      * <p>
      * 阵营卡揭示的职业必须显示真名：否则中立卡 / 杀手卡揭示出来的那两项会被统一替换成
      * 「隐藏职业」，玩家实际上什么都没得知，卡牌等于没生效。
+     *
+     * <p>
+     * 有展示替身的职业（迷航者 → 船长）一律不放进这里：它们在界面上会按替身职业明文显示，
+     * 与一名普通船长无异，不能被再盖一层「隐藏职业」。
      */
     public Set<Integer> hiddenVisibleFor(UUID id) {
         Set<Integer> hidden = new LinkedHashSet<>();
@@ -879,7 +887,7 @@ public class VolunteerOpenDraftState {
                 continue;
             }
             SRERole role = pool.get(index).role();
-            if (role != null && role.isHiddenForRoleRotation()) {
+            if (role != null && role.isHiddenForRoleRotation() && !RoleDisplayDisguise.isDisguised(role)) {
                 hidden.add(index);
             }
         }
@@ -1046,6 +1054,43 @@ public class VolunteerOpenDraftState {
             }
         }
         return firstMatch;
+    }
+
+    /**
+     * 查询某玩家在海选阶段应该被蓝框标出的所有海选池下标。
+     *
+     * <p>
+     * 一般职业只框「自己志愿的那个职业」所在的那一格；当志愿的是<b>带展示替身</b>的职业
+     * （例如迷航者 → 船长）时，池里所有「展示出来和我志愿的职业一样」的格子都要框出来——
+     * 志愿了迷航者，就把池里所有显示成船长的格子都框上（含真正的船长）。
+     * 池里没有我的志愿职业（志愿没能进池）时一个都不框。
+     *
+     * @param id 玩家 UUID
+     * @return 应标注蓝框的池下标集合（按池下标升序）
+     */
+    public Set<Integer> volunteerHighlightIndices(UUID id) {
+        Set<Integer> marks = new LinkedHashSet<>();
+        int single = volunteerPoolIndexOf(id);
+        if (single < 0) {
+            return marks;
+        }
+        // 志愿职业的实例就在池里，直接取那一格的真实职业来判断要不要按展示替身铺开高亮
+        SRERole volunteer = pool.get(single).role();
+        SRERole shown = RoleDisplayDisguise.isDisguised(volunteer) ? RoleDisplayDisguise.display(volunteer) : null;
+        for (int i = 0; i < pool.size(); i++) {
+            if (i == single) {
+                marks.add(i);
+                continue;
+            }
+            if (shown == null || shown.identifier() == null) {
+                continue;
+            }
+            SRERole shownRole = RoleDisplayDisguise.display(pool.get(i).role());
+            if (shownRole != null && shown.identifier().equals(shownRole.identifier())) {
+                marks.add(i);
+            }
+        }
+        return marks;
     }
 
     private static SRERole resolveRole(String roleId) {

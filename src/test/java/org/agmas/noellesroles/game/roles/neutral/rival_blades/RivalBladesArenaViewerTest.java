@@ -4,6 +4,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.ChunkPos;
 import org.junit.jupiter.api.Test;
 
+import java.util.HashSet;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -16,13 +17,47 @@ class RivalBladesArenaViewerTest {
         assertCameraCoverage(new BlockPos(15, 280, -17), 25);
     }
 
+    @Test
+    void shinjukuIncludesTheOuterRingAtNegativeAndPositiveCoordinates() {
+        // 13×13 场地区块和一圈邻区，覆盖两个实际落点。
+        assertCameraCoverage(new BlockPos(-25998, 288, 24002), 205, 225);
+        assertCameraCoverage(new BlockPos(-25998, 288, -24078), 205, 225);
+    }
+
+    @Test
+    void nextAndPreviousCycleIndependentlyAndAllFixedShotsFaceTheStreet() {
+        BlockPos center = new BlockPos(-104, 288, 40);
+        BlockPos corner = center.offset(-102, 0, -102);
+        var positions = new HashSet<BlockPos>();
+        int first = 0, second = 0;
+        for (int step = 0; step < 4; step++) {
+            assertEquals(step, first);
+            assertEquals((4 - step) % 4, second);
+            BlockPos camera = RivalBladesArenaViewer.broadcastCamera(corner, 205, first);
+            assertTrue(positions.add(camera));
+            assertTrue(camera.getY() > center.getY());
+            double yaw = Math.toRadians(RivalBladesArenaViewer.broadcastYaw(first));
+            int x = camera.getX() - center.getX(), z = camera.getZ() - center.getZ();
+            assertEquals(Math.hypot(x, z), x * Math.sin(yaw) - z * Math.cos(yaw), 1e-6);
+            first = RivalBladesArenaViewer.nextAngle(first, false);
+            second = RivalBladesArenaViewer.nextAngle(second, true);
+        }
+        assertEquals(0, first);
+        assertEquals(0, second);
+    }
+
     private static void assertCameraCoverage(BlockPos origin, int expectedCount) {
-        var chunks = RivalBladesArenaViewer.cameraChunks(origin);
+        assertCameraCoverage(origin, RivalBladesArenaLayout.SIZE, expectedCount);
+    }
+
+    private static void assertCameraCoverage(BlockPos origin, int size, int expectedCount) {
+        var chunks = size == RivalBladesArenaLayout.SIZE ? RivalBladesArenaViewer.cameraChunks(origin)
+                : RivalBladesArenaViewer.cameraChunks(origin, size);
         Set<ChunkPos> unique = Set.copyOf(chunks);
         assertEquals(expectedCount, chunks.size());
         assertEquals(expectedCount, unique.size());
 
-        int edge = RivalBladesArenaLayout.SIZE - 1;
+        int edge = size - 1;
         ChunkPos.rangeClosed(new ChunkPos(origin), new ChunkPos(origin.offset(edge, 0, edge)))
                 .forEach(chunk -> {
                     for (int dx = -1; dx <= 1; dx++) {

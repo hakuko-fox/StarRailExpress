@@ -7,6 +7,8 @@ import io.wifi.starrailexpress.game.GameUtils;
 import io.wifi.starrailexpress.training.TrainingRules;
 import io.wifi.starrailexpress.util.ParticleFx;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.item.component.CustomModelData;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -26,6 +28,8 @@ import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import org.agmas.noellesroles.Noellesroles;
+import org.agmas.noellesroles.game.modes.biohazard.BiohazardVehicles;
+import org.agmas.noellesroles.game.modes.biohazard.session.BiohazardSessions;
 
 import java.util.UUID;
 
@@ -54,12 +58,18 @@ public final class TankShell extends ThrowableItemProjectile {
     }
 
     public void launchGunship(ServerPlayer owner, VehicleEntity helicopter, Vec3 muzzle, Vec3 direction) {
-        launch(owner, helicopter.getUUID(), muzzle, direction, SHELL_CENTER.initial, SHELL_EDGE.initial);
+        launch(owner, helicopter.getUUID(), muzzle, direction, helicopter.spec().get(SHELL_CENTER), helicopter.spec().get(SHELL_EDGE));
         protectedAircraft = helicopter.getUUID();
     }
 
     public void launchRpg(ServerPlayer owner, Vec3 muzzle, Vec3 direction) {
-        launch(owner, owner.getRootVehicle().getUUID(), muzzle, direction, SHELL_CENTER.initial, SHELL_EDGE.initial);
+        var rocket = Vehicles.AMMO.getDefaultInstance();
+        rocket.set(DataComponents.CUSTOM_MODEL_DATA, new CustomModelData(1));
+        setItem(rocket);
+        boolean bio = BiohazardSessions.active(owner.serverLevel()) != null;
+        int center = bio ? BiohazardVehicles.RPG_BIO_CENTER : SHELL_CENTER.initial;
+        int edge = bio ? BiohazardVehicles.RPG_BIO_EDGE : SHELL_EDGE.initial;
+        launch(owner, owner.getRootVehicle().getUUID(), muzzle, direction, center, edge);
     }
 
     // 发射时固定来源和伤害，射手换座、下车或切换物品不改变飞行中的弹药。

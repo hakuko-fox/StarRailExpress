@@ -48,6 +48,8 @@ public class TemporaryEffectPlayerComponent implements RoleComponent, ServerTick
     private int dogskinPlasterProtectionEnd = 0;
     /** 氦气变声结束时间（game tick） */
     private int heliumEndTick = 0;
+    /** 伪人接管状态只同步给本人，不能靠阵营修饰符或通用禁技效果推断。 */
+    private boolean fakeSteveControlled;
     
     public TemporaryEffectPlayerComponent(Player player) {
         this.player = player;
@@ -72,6 +74,7 @@ public class TemporaryEffectPlayerComponent implements RoleComponent, ServerTick
         this.staminaBoost = 0f;
         this.dogskinPlasterProtectionEnd = 0;
         this.heliumEndTick = 0;  // 游戏结束时清除氦气效果
+        this.fakeSteveControlled = false;
         this.sync();
     }
     
@@ -138,6 +141,16 @@ public class TemporaryEffectPlayerComponent implements RoleComponent, ServerTick
         return heliumEndTick > 0 && SRE.getTicksFromGameStart() < heliumEndTick;
     }
 
+    public boolean isFakeSteveControlled() {
+        return fakeSteveControlled;
+    }
+
+    public void setFakeSteveControlled(boolean controlled) {
+        if (fakeSteveControlled == controlled) return;
+        fakeSteveControlled = controlled;
+        this.sync();
+    }
+
     /**
      * Get the remaining ticks for the helium effect.
      * @return remaining ticks, or 0 if no effect is active
@@ -162,6 +175,7 @@ public class TemporaryEffectPlayerComponent implements RoleComponent, ServerTick
         tag.putFloat("stamina_boost", staminaBoost);
         tag.putInt("dogskin_plaster_protection", dogskinPlasterProtectionEnd);
         tag.putInt("helium_end_tick", heliumEndTick);
+        if (fakeSteveControlled) tag.putBoolean("fake_steve_controlled", true);
     }
     
     @Override
@@ -169,6 +183,10 @@ public class TemporaryEffectPlayerComponent implements RoleComponent, ServerTick
         this.staminaBoost = tag.contains("stamina_boost") ? tag.getFloat("stamina_boost") : 0f;
         this.dogskinPlasterProtectionEnd = tag.contains("dogskin_plaster_protection") ? tag.getInt("dogskin_plaster_protection") : 0;
         this.heliumEndTick = tag.contains("helium_end_tick") ? tag.getInt("helium_end_tick") : 0;
+        // 回溯不能用旧快照覆盖服务端当前的接管状态。
+        if (player.level().isClientSide()) {
+            this.fakeSteveControlled = tag.getBoolean("fake_steve_controlled");
+        }
     }
     
     @Override

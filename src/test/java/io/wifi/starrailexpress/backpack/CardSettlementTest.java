@@ -12,6 +12,7 @@ class CardSettlementTest {
             var custom = FactionCardType.CUSTOM;
             state.cards.put(custom, 1);
             assertTrue(state.reserveCustomRole("test:target", 4, 200L));
+            assertEquals(0L, state.customCardRoleLastUsedAt("test:target"));
             var reservation = CardSettlement.Reservation.capture(state);
             boolean delivered = "test:target".equals(actual);
             assertEquals(delivered ? CardSettlement.Result.SUCCESS : CardSettlement.Result.FACTION_REFUNDED,
@@ -20,8 +21,32 @@ class CardSettlementTest {
             assertEquals(delivered ? 0 : 1, state.cards.get(custom));
             assertEquals(delivered ? 200L : 0L, state.lastUsedAt(custom));
             assertEquals(0, state.roleChoiceCards);
+            long successTime = state.customCardRoleLastUsedAt("test:target");
+            assertEquals(delivered, successTime > 0L);
+            assertEquals(0L, state.customCardRoleLastUsedAt("test:other"));
             assertEquals(CardSettlement.Result.NONE, reservation.settleIfCurrent(state, actual, 4));
+            assertEquals(successTime, state.customCardRoleLastUsedAt("test:target"));
         }
+    }
+
+    @Test
+    void customRoleCooldownRetriesFromOriginalAssignmentTimeAfterRestart() {
+        var queue = new PendingCardSettlements();
+        var player = java.util.UUID.randomUUID();
+        var state = BackpackState.createDefault();
+        state.cards.put(FactionCardType.CUSTOM, 1);
+        assertTrue(state.reserveCustomRole("test:target", 4, 200L));
+        queue.add(player, CardSettlement.Reservation.capture(state), "test:target", 4, 500L);
+        assertEquals(CardSettlement.Result.NONE, queue.settle(player, state, () -> {
+            throw new java.io.UncheckedIOException(new java.io.IOException("disk full"));
+        }));
+        assertEquals(0L, state.customCardRoleLastUsedAt("test:target"));
+        assertEquals("test:target", state.pendingCustomRoleId);
+
+        var restored = PendingCardSettlements.load(queue.save(new net.minecraft.nbt.CompoundTag(), null), null);
+        assertEquals(CardSettlement.Result.SUCCESS, restored.settle(player, state, () -> {}));
+        assertEquals(500L, state.customCardRoleLastUsedAt("test:target"));
+        assertEquals(FactionCardType.NONE, state.pendingFactionCard);
     }
 
     @Test

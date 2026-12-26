@@ -15,6 +15,10 @@ import static org.junit.jupiter.api.Assertions.*;
 class RoleSkillLanguageTest {
     private static final List<String> LANGUAGES = List.of("zh_tw", "zh_cn", "en_us");
     private static final String INTRO = "info.screen.roleid.";
+    private static final String SELECT = "[key:next_skill]";
+    private static final String CAST = "[key:skill]";
+    private static final String SNEAK = "[key:sneak]+";
+    private static final String INVENTORY = "[key:inventory]";
 
     private static JsonObject language(String namespace, String locale) throws IOException {
         String path = "/assets/" + namespace + "/lang/" + locale + ".json";
@@ -57,31 +61,35 @@ class RoleSkillLanguageTest {
             for (var id : List.of("bio_infected", "bio_terminator")) {
                 for (var suffix : List.of("", ".simple")) {
                     String hint = roles.get(INTRO + id + suffix).getAsString();
-                    assertTrue(hint.contains("Y") && hint.contains("G"), locale + " " + id + suffix);
+                    assertTrue(hint.contains(SELECT) && hint.contains(CAST) && hint.contains(SNEAK + CAST),
+                            locale + " " + id + suffix);
                     assertFalse(hint.contains("with V") || hint.contains("按V"), hint);
                 }
             }
             for (var id : List.of("bio_human", "bio_ghost_hunter")) {
                 for (var suffix : List.of("", ".simple")) {
                     String key = "skill.intro.role." + id + suffix;
-                    assertTrue(skills.get(key).getAsString().contains("Shift+G"), locale + " " + key);
+                    assertTrue(skills.get(key).getAsString().contains(SNEAK + CAST), locale + " " + key);
+                    assertTrue(roles.get(INTRO + id + suffix).getAsString().contains(SNEAK + CAST),
+                            locale + " " + id + suffix);
                 }
             }
             for (var id : List.of("missionary", "party_killer", "silencer")) {
-                assertTrue(roles.get(INTRO + id).getAsString().contains(" E "), locale + " " + id);
+                assertTrue(roles.get(INTRO + id).getAsString().contains(INVENTORY), locale + " " + id);
+                assertTrue(skills.get("skill.intro.role." + id).getAsString().contains(INVENTORY), locale + " " + id);
             }
             for (var id : List.of("mushroom_scholar", "saigyouji_yuyuko")) {
                 for (var suffix : List.of("", ".simple")) {
                     for (var hint : List.of(roles.get(INTRO + id + suffix),
                             skills.get("skill.intro.role." + id + suffix))) {
                         String text = hint.getAsString();
-                        int select = text.indexOf(" Y ");
-                        assertTrue(select >= 0 && text.indexOf(" G ", select) > select, locale + " " + id + suffix);
+                        int select = text.indexOf(SELECT);
+                        assertTrue(select >= 0 && text.indexOf(CAST, select) > select, locale + " " + id + suffix);
                     }
                 }
             }
-            assertTrue(roles.get(INTRO + "puppeteer").getAsString().contains("Shift+Y"));
-            assertTrue(skills.get("skill.intro.role.him").getAsString().contains(" Y "));
+            assertTrue(roles.get(INTRO + "puppeteer").getAsString().contains(SNEAK + SELECT));
+            assertTrue(skills.get("skill.intro.role.him").getAsString().contains(SELECT));
             assertTrue(skills.get("skill.intro.role.yuyue").getAsString().contains(" E "));
             assertFalse(language("item_intro", locale).get("shop.noellesroles.undead_lord.summon_charm.desc")
                     .getAsString().contains("Shift+R"));
@@ -110,9 +118,9 @@ class RoleSkillLanguageTest {
         for (var locale : LANGUAGES) {
             var skills = language("skill_intro", locale);
             String swap = skills.get("skill.intro.role.embalmer").getAsString();
-            for (var key : List.of(" Y ", " G ", " E ", "80")) assertTrue(swap.contains(key), locale + key);
+            for (var key : List.of(SELECT, CAST, INVENTORY, "80")) assertTrue(swap.contains(key), locale + key);
             String balance = skills.get("skill.intro.role.silent_killer").getAsString();
-            for (var key : List.of(" Y ", " G ", "120")) assertTrue(balance.contains(key), locale + key);
+            for (var key : List.of(SELECT, CAST, "120")) assertTrue(balance.contains(key), locale + key);
             assertTrue(language("noellesroles", locale).get("skill.noellesroles.silent_killer.failed")
                     .getAsString().contains("5"), locale);
         }

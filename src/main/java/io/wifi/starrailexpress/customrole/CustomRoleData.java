@@ -37,9 +37,18 @@ public class CustomRoleData {
     @SerializedName("goals")
     public String goals = "";
 
+    /** 详细介绍：U 键介绍页「详细介绍」页签展示的正文（支持 {@code \n} 换行）。 */
     @SerializedName("description")
     public String description = "";
 
+    /**
+     * 简单介绍：U 键介绍页简介（「简单介绍」栏）与多数速览场景展示的文本（支持 {@code \n} 换行）。
+     * 留空时自动使用 {@link #description}（详细介绍）的文本。
+     */
+    @SerializedName("simpleDescription")
+    public String simpleDescription = "";
+
+    /** 故事：U 键介绍页「小故事」页签展示的背景故事（支持 {@code \n} 换行）。 */
     @SerializedName("story")
     public String story = "";
 
@@ -191,6 +200,14 @@ public class CustomRoleData {
 
     @SerializedName("hiddenForRoleRotation")
     public Boolean hiddenForRoleRotation = null;
+
+    /**
+     * 选角界面「展示替身」：填一个职业的名称或 id（只能填一个）。
+     * 本职业在职业轮选 / 志愿海选 / 志愿模式 / 轮抽与暗牌自选等选角界面上会完全按该职业展示
+     * （名字、颜色、阵营、简介都取替身职业的）；只影响展示，职业池、名额、互斥与胜负判定仍按本职业。
+     */
+    @SerializedName("displayAliasRole")
+    public String displayAliasRole = "";
 
     @SerializedName("specialMapRole")
     public String specialMapRole = "ALL";
@@ -1348,6 +1365,7 @@ public class CustomRoleData {
         displayName = displayName == null ? "" : displayName;
         goals = goals == null ? "" : goals;
         description = description == null ? "" : description;
+        simpleDescription = simpleDescription == null ? "" : simpleDescription;
         story = story == null ? "" : story;
         colorR = Math.max(0, Math.min(255, colorR));
         colorG = Math.max(0, Math.min(255, colorG));
@@ -1438,6 +1456,7 @@ public class CustomRoleData {
         abilityCostTokens = Math.clamp(abilityCostTokens, 0, 1000000);
         abilityCostItem = nonNull(abilityCostItem);
         abilityCostItemCount = Math.clamp(abilityCostItemCount, 1, 64);
+        abilityMaxUsesPerRound = Math.clamp(abilityMaxUsesPerRound, -1, 10000);
         eventModules = eventModules == null ? new ArrayList<>() : new ArrayList<>(eventModules);
         eventModules.removeIf(java.util.Objects::isNull);
         eventModules.forEach(EventModuleData::sanitize);
@@ -1450,6 +1469,7 @@ public class CustomRoleData {
             sd.costTokens = Math.clamp(sd.costTokens, 0, 1000000);
             sd.costItem = nonNull(sd.costItem);
             sd.costItemCount = Math.clamp(sd.costItemCount, 1, 64);
+            sd.maxUsesPerRound = Math.clamp(sd.maxUsesPerRound, -1, 10000);
             sd.name = sd.name == null ? "" : sd.name;
             sd.commands = sd.commands == null ? new ArrayList<>() : sd.commands;
             sd.delayedCommands = sd.delayedCommands == null ? new ArrayList<>() : sd.delayedCommands;

@@ -43,8 +43,10 @@ final class BearingKinematics {
         // 双轮轴承仅偏转轮子。单轮把手连同前叉和灯座一起绕转向柱偏转。
         if (kind.equals("hub_bearing") || kind.equals("handlebar_bearing")) {
             float limit = Math.min(module.steeringLimit(), ModuleDefinition.turnLimit(kind));
-            float angle = Mth.clamp(Mth.approach(angles.getOrDefault(id, 0f),
-                steer * limit, module.steeringRate()), -limit, limit);
+            float current = angles.getOrDefault(id, 0f);
+            float rate = module.steeringRate();
+            float angle = Mth.clamp(Mth.approach(current,
+                steer * limit, rate), -limit, limit);
             angles.put(id,angle);
             turn+=angle;
             steered=true;

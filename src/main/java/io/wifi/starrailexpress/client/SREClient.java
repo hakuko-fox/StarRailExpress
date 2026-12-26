@@ -356,7 +356,11 @@ public class SREClient implements ClientModInitializer {
         DarkPickScreen.registerReceiver();
         ((io.wifi.starrailexpress.client.sound.AsyncNarrator) narrator).initialize();
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents.CLIENT_STOPPING
-                .register(client -> narrator.destroy());
+                .register(client -> {
+                    narrator.destroy();
+                    io.wifi.starrailexpress.client.media.WebView2Host.shutdown();
+                    io.wifi.starrailexpress.client.media.RemoteImageCache.shutdown();
+                });
         io.wifi.starrailexpress.training.client.TrainingClient.register();
         io.wifi.starrailexpress.client.render.ShaderPackFog.register();
         io.wifi.starrailexpress.settlement.client.SettlementClient.register();
@@ -447,6 +451,7 @@ public class SREClient implements ClientModInitializer {
         EntityRendererRegistry.register(TMMEntities.GRENADE, ThrownItemRenderer::new);
         EntityRendererRegistry.register(TMMEntities.STICKY_GRENADE, ThrownItemRenderer::new);
         EntityRendererRegistry.register(TMMEntities.TIMED_GRENADE, ThrownItemRenderer::new);
+        EntityRendererRegistry.register(TMMEntities.PHASE_PEARL, ThrownItemRenderer::new);
         EntityRendererRegistry.register(TMMEntities.CUSTOM_THROWABLE, ThrownItemRenderer::new);
         EntityRendererRegistry.register(TMMEntities.NOTE, NoteEntityRenderer::new);
         EntityRendererRegistry.register(TMMEntities.ZIPLINE_RIDER, NoopRenderer::new);
@@ -1417,6 +1422,7 @@ public class SREClient implements ClientModInitializer {
         // while a Letter is held.
         // 雪/沙尘的 2D 飘带层：用几何体补足天气的体积感（参数见客户端配置 weather 分类）
         io.wifi.starrailexpress.client.render.weather.TrainWeatherRibbonRenderer.register();
+        io.wifi.starrailexpress.client.render.PhasePearlTrajectoryRenderer.register();
         net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.AFTER_INIT.register((client, screen, width,
                 height) -> net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.afterRender(screen).register(
                         (renderedScreen, graphics, mouseX, mouseY,
@@ -1485,11 +1491,15 @@ public class SREClient implements ClientModInitializer {
                 }
             }
 
-            if (skinsKeybind.consumeClick() && isItemSkinPackLoaded()) {
-                if (client.screen instanceof SkinManagementScreen) {
-                    client.setScreen(null);
-                } else {
-                    client.setScreen(new SkinManagementScreen());
+            if (skinsKeybind.consumeClick()) {
+                if (isItemSkinPackLoaded()) {
+                    if (client.screen instanceof SkinManagementScreen) {
+                        client.setScreen(null);
+                    } else {
+                        client.setScreen(new SkinManagementScreen());
+                    }
+                } else if (client.screen == null && client.player != null) {
+                    client.setScreen(SkinManagementScreen.emotes());
                 }
             }
 

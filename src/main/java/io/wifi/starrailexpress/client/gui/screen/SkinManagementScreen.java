@@ -16,6 +16,8 @@
 package io.wifi.starrailexpress.client.gui.screen;
 
 import io.wifi.starrailexpress.client.ui.SRETheme;
+import org.agmas.noellesroles.client.emote.EmoteSkinPanel;
+import org.agmas.noellesroles.emote.EmoteCatalog;
 import io.wifi.starrailexpress.cca.SREPlayerSkinsComponent;
 import io.wifi.starrailexpress.client.gui.anim.GuiAnim;
 import io.wifi.starrailexpress.client.gui.SREPanelStyle;
@@ -136,6 +138,8 @@ public class SkinManagementScreen extends Screen {
     private final Player player;
     private SkinSelectionList skinList;
     private HatSkinGridPanel hatGrid;
+    private EmoteSkinPanel emotePanel;
+    private boolean openEmotes;
     private NameTagList nameTagList;
     private EditBox searchBox;
     private Button backButton;
@@ -169,6 +173,12 @@ public class SkinManagementScreen extends Screen {
     private int rightPanelX;
     private int rightPanelWidth;
 
+    public static SkinManagementScreen emotes() {
+        var screen = new SkinManagementScreen();
+        screen.openEmotes = true;
+        return screen;
+    }
+
     public SkinManagementScreen() {
         this(null);
     }
@@ -189,6 +199,7 @@ public class SkinManagementScreen extends Screen {
         double categoryScroll = categoryList == null ? 0 : categoryList.getScrollAmount();
         skinList = null;
         hatGrid = null;
+        emotePanel = null;
         nameTagList = null;
         if (openTimeMs < 0) {
             openTimeMs = System.currentTimeMillis();
@@ -237,6 +248,13 @@ public class SkinManagementScreen extends Screen {
                 categories.add(new CategoryTabData(itemTypeName,
                         Component.literal(getItemShortName(item)), item));
             }
+        }
+        int emoteIndex = Math.min(1, categories.size());
+        categories.add(emoteIndex, new CategoryTabData(EmoteCatalog.TYPE,
+                Component.translatable("screen.sre.emote.title"), Items.GLOW_INK_SAC));
+        if (openEmotes) {
+            selectedCategory = emoteIndex;
+            openEmotes = false;
         }
         categories.add(new CategoryTabData("hat",
                 Component.translatable("screen.sre.skins.hat_title"), Items.LEATHER_HELMET));
@@ -379,6 +397,7 @@ public class SkinManagementScreen extends Screen {
         });
         searchBox.setHint(SREPanelStyle.hint(Component.translatable("screen.sre.skins.search_hint")));
         addRenderableWidget(searchBox);
+        if (!categories.isEmpty() && EmoteCatalog.TYPE.equals(categories.get(selectedCategory).id)) return;
 
         only3dCheck = new ToggleCheckbox(searchX, filterY,
                 controlWidth, searchHeight, filterLabel, only3dFilter, v -> {
@@ -435,6 +454,12 @@ public class SkinManagementScreen extends Screen {
             return;
         }
         CategoryTabData selectedTab = categories.get(selectedCategory);
+        if (EmoteCatalog.TYPE.equals(selectedTab.id)) {
+            emotePanel = new EmoteSkinPanel(contentX, listTop, leftPanelWidth, listHeight,
+                    rightPanelX, rightPanelWidth, searchHeight, searchFilter);
+            addRenderableWidget(emotePanel);
+            return;
+        }
         if (selectedTab.isGridTab()) {
             hatGrid = new HatSkinGridPanel(contentX, listTop, leftPanelWidth, listHeight,
                     skinsComponent, selectedTab.id, this::equipGridSkin, searchFilter, only3dFilter);
@@ -632,7 +657,7 @@ public class SkinManagementScreen extends Screen {
         // 在组件上方绘制附加元素
         float openProgress = GuiAnim.easeOutCubic((System.currentTimeMillis() - openTimeMs) / 400f);
         float dt = GuiAnim.frameDeltaSeconds();
-        renderPreviewPanel(graphics, mouseX, mouseY, dt, openProgress);
+        if (emotePanel == null) renderPreviewPanel(graphics, mouseX, mouseY, dt, openProgress);
         renderFooterStats(graphics);
         if (nameTagList != null) {
             Component tooltip = nameTagList.getHoveredTooltip();
@@ -668,7 +693,7 @@ public class SkinManagementScreen extends Screen {
         int border = GuiAnim.withAlpha(PANEL_BORDER, GuiAnim.alphaOf(openProgress));
         graphics.fill(contentX - 3, listTop + 1, contentX - 2, listTop + listHeight - 1, border);
         graphics.fill(rightPanelX - 3, listTop + 1, rightPanelX - 2, listTop + listHeight - 1, border);
-        graphics.fill(rightPanelX, filterTop, rightPanelX + rightPanelWidth - 1, filterTop + 1, border);
+        if (emotePanel == null) graphics.fill(rightPanelX, filterTop, rightPanelX + rightPanelWidth - 1, filterTop + 1, border);
     }
 
     /** 单一面板盒子：渐变背景 + 棕褐色描边 + 顶部装饰线 */
@@ -805,6 +830,11 @@ public class SkinManagementScreen extends Screen {
     }
 
     private void renderFooterStats(GuiGraphics graphics) {
+        if (emotePanel != null) {
+            graphics.drawCenteredString(font, Component.translatable("screen.sre.emote.edit"),
+                    width / 2, height - 10, SRETheme.BRASS_BRIGHT);
+            return;
+        }
         graphics.drawCenteredString(font, Component.translatable("screen.sre.skins.instructions"),
                 width / 2, height - 10, TEXT_DIM);
 
@@ -879,6 +909,10 @@ public class SkinManagementScreen extends Screen {
      * 先按 3D 筛，再按匹配度排序。
      */
     private void applySearchFilter() {
+        if (emotePanel != null) {
+            emotePanel.filter(searchFilter);
+            return;
+        }
         if (skinList != null) {
             skinList.rebuild(searchFilter, only3dFilter, qualityFilter);
             return;

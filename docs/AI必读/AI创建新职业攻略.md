@@ -142,6 +142,7 @@ public static SRERole PROGRAMMER = TMMRoles.registerRole(new ProgrammerRole(
 | `setSpecialMapRolesCondition(Predicate<Set<MapSpecialFeatures>>)` | 只在特定地图刷新（如 UNDERWATER / LAB） |
 | `setEventEnableChance(掷骰回调, 局末回调, 概率)` / `setEventEnableChance(概率)` / `setEventEnableChance(IntSupplier)` / `setRoundEventEndHandler(局末回调)` | **每局开局掷一次**的职业专属事件：概率 + 地图限制 + 禁用状态，还带管理员「强制下一局」。掷骰回调每次开局都调用（未掷中收到 `false`），局末回调只在本局掷中过时调用、也可单独挂。**不要**为它自己注册 `OnGameTrueStarted` / `OnGameEnd`，详见 `docs/AI必读/api.md` §职业随机事件 |
 | `setOtherModeRole(true)` / `setHiddenForRoleRotation(true)` | 特殊模式专用 / **轮抽界面隐藏真名**（显示为「随机」并抑制技能播报）。注意它**不会**把职业排除出轮抽候选池，职业仍可能被抽到 |
+| `setDisplayAliasRole(替身职业)` | **选角界面展示替身**：开局以另一个职业身份潜伏的特殊职业（如迷航者 → 船长）用它声明「在职业轮选 / 志愿海选 / 志愿模式 / 轮抽与暗牌自选界面上完全按替身职业展示」。界面侧统一走 `RoleDisplayDisguise.display(role)` 取展示职业，只影响展示；职业池、名额、互斥绑定与胜负判定仍用真实职业 |
 | `addRelatedRole(...)` / `addOpposingRole(...)` / `addBothRelatedRole(...)` | 关系（供侦探/任务等系统用） |
 
 > 变体很多，**以 `SRERole.java` 的 setter 列表为准**；名字最稳的找法是 `grep -n "public SRERole set" src/main/java/io/wifi/starrailexpress/api/SRERole.java`。
@@ -625,11 +626,43 @@ ServerPlayNetworking.registerGlobalReceiver(XxxC2SPacket.ID,
 ④ 关键机制与数值 → ⑤ 商店与专属道具 → ⑥ 胜利条件 → ⑦ 风险与注意事项。
 只写「XX 可以 YY，ZZ 后可以 WW」这种功能概述视为不合格。
 
+**按键与索引写法（U 键介绍页，写文案时逐条照做）**：
+- **按键一律写 `[key:...]`**：介绍里所有对按键的引用都写成 `[key:...]`。页面会渲染成「键帽图标（小方格 + 玩家当前绑定的按键）+ 键位名称」，
+  鼠标键渲染成 Ponder 风格的鼠标图标 + 左键 / 右键 / 中键。不要再写「按 G 键」「按技能键」「右键」这类纯文字。
+  常用写法：`[key:skill]`（技能键）、`[key:next_skill]`（技能切换键）、`[key:intro]`（职业介绍）、
+  `[key:left_click]` / `[key:right_click]` / `[key:middle_click]`（鼠标左键 / 右键 / 中键）。
+  原版键位直接写键位名：`[key:sneak]`、`[key:jump]`、`[key:drop]`、`[key:forward]`、`[key:left]`、`[key:right]`、`[key:sprint]`；
+  模组键位写完整键位名：`[key:fool_prayer]`、`[key:sniper_reload]`。键位名必须能在 `key.*` 翻译里查到，否则会退回原文显示；
+  不要写「（默认Y键）」这类默认键说明——键帽会自动显示玩家当前绑定的按键。
+- **专有名词、物品、职业、药水效果都要索引**：介绍里出现的专有名词（心情值、本能透视、体力、护盾、虚拟血量、xx阵营……）、
+  非原版物品、职业名、药水效果（原版与模组都算）都要用组件语法索引到对应页面，例如 `[护盾](term:shield)`、
+  `[左轮手枪](item:revolver)`、`[护士](role:nurse)`、`[速度](effect:minecraft:speed)`。同一篇介绍里同一个词索引第一次出现即可。
+  歧义词按语境选：`傀儡` 一般指玩家傀儡或中文语境下的「傀儡」本身，只有 `mustard`（芥末）/ `mustard_puppet`（傀儡）自己的介绍里
+  才索引到 `role:mustard_puppet`；`骷髅` 一般索引到 `term:corpse`（尸体），只有「骸骨之书」的介绍里才索引到 `role:skeleton`。
+  太泛的词（「技能」「阵营」「杀手」「平民」）不要索引。
+  **「中毒」不是原版中毒效果**：本项目的「中毒 / 假毒」是独立的毒系统，介绍里写 `[中毒](term:poison_fake_poison)`
+  （专有名词「毒与假毒」），不要写 `effect:minecraft:poison`（那是原版中毒：持续扣血且生命不低于 1）。
+  「解毒」「下毒」等同一套毒系统的说法同样索引到 `term:poison_fake_poison`；`解毒剂` / `解毒药丸` 是道具名，
+  不要切开索引。**「感染」是专有名词「感染」**：写 `[感染](term:infection)`，不要写成某个职业的技能页；
+  `[感染体](role:bio_infected)` 是生化狂潮的职业，不要写成 `[感染]…体`。
+  职业介绍、技能介绍、物品介绍（`item_intro` 的 `.desc`）都要按这套规则补索引。
+- **关联物品**：职业 / 修饰符可以在代码里用 `relatedItems.add(ModItems.XXX)` 挂上关联物品，
+  U 键介绍「关联内容」页会多出「关联物品」分组（例：骷髅 → 骸骨之书）。
+- **独立胜利中立**：第二行写 `拥有独立胜利条件`，并且**必须单独用一个 `## 胜利条件` 标题写清中立胜利目标**，
+  与现有独立胜利中立职业介绍保持一致。
+- **完整 ID 必须写 `命名空间:路径`（冒号），不能写 `命名空间.路径`（点号）**：写成点号（如
+  `[画家](role:noellesroles.painter)`）时整串会被当成「路径」去查，查不到 → 索引失效 → 页面原样显示
+  `[画家](role:noellesroles.painter)` 这段标记，**而且不会报错**。正确写法：`role:noellesroles:painter`、
+  `item:noellesroles:drawing_board`；或只写短名 `role:painter`（按路径匹配，不校验命名空间）。
+  命名空间别猜：`writer`（作家）、`purple_monster`（紫怪）在 `bouns` 下，要写 `role:bouns:writer` /
+  `role:bouns:purple_monster`；其余职业、物品、修饰符在 `noellesroles`，特效多为 `noellesroles` / `minecraft`。
+  自查：`grep -nE "\]\([a-z_]+:[a-z_]+\.[a-z0-9_]+\)" src/main/resources/assets/*/lang/zh_cn.json` 命中 0 条才算干净。
+
 **介绍里不要出现的内容**（写文案时逐条自查）：
 - **代码的表现方式**：切换动画、发光、播放音效、粒子特效、特效演出——这些是实现细节，不是职业特性；
   只写玩家能操作、能据此决策的规则（例：写「使用开关可在正常人形与小型立体机动模式之间切换」，
   不写「使用开关会播放切换动画」；写「每完成一次演绎后10秒分配下一件武器」，不写「会使其发光5秒」）。
-- **刷新概率 / 投票池信息**：「在投票池对局中以较低概率刷新」「以 30%% 的概率刷新」这类不写。
+- **刷新概率 / 投票池信息 / 生成人数门槛**：「在投票池对局中以较低概率刷新」「以 30%% 的概率刷新」「（50%% 概率）」这类不写；「至少需要 N 人开局才会生成」「N 人以上才可能刷新」这类人数门槛也不写。这些数值会按当前设置**自动生成在 U 键介绍页**：刷新概率行（职业与修饰符都有，`screen.roleintroduce.spawn.chance*`）与最少人数行（职业侧，`screen.roleintroduce.role.min_players`）由 `RoleIntroduceScreen` 直接读 `spawnInfo` / 代码算出，写进固定文案只会与配置脱节。
 - **体力上限**：「体力无限 / 无限体力」不用写（中立与杀手阵营都不必标注）。
 - **心情类型**：「假心情 / 伪装心情」属于系统内部状态，不写。
 - **术语**：项目里的修饰符一律写「修饰符」（如「迷途修饰符」），不要写成「标记 / mark」。

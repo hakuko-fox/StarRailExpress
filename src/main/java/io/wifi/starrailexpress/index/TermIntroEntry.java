@@ -41,7 +41,17 @@ public record TermIntroEntry(String id) {
             new TermIntroEntry("player_count_limit"),
             new TermIntroEntry("occupied_slots"),
             new TermIntroEntry("mood_sanity"),
+            new TermIntroEntry("instinct"),
+            new TermIntroEntry("vision"),
             new TermIntroEntry("instinct_vision"),
+            new TermIntroEntry("night_vision"),
+            new TermIntroEntry("task_vision"),
+            new TermIntroEntry("forced_death"),
+            new TermIntroEntry("normal_death"),
+            new TermIntroEntry("friendly_fire_kill"),
+            new TermIntroEntry("headshot"),
+            new TermIntroEntry("penetration"),
+            new TermIntroEntry("fire_rate"),
             new TermIntroEntry("game_time"),
             new TermIntroEntry("stamina"),
             new TermIntroEntry("death_reason"),
@@ -74,7 +84,15 @@ public record TermIntroEntry(String id) {
             new TermIntroEntry("domain"),
             new TermIntroEntry("meeting"),
             new TermIntroEntry("event"),
-            new TermIntroEntry("disguise"));
+            new TermIntroEntry("disguise"),
+            new TermIntroEntry("status_effect"),
+            new TermIntroEntry("crowd_control"),
+            new TermIntroEntry("stealth"),
+            new TermIntroEntry("kill_cooldown"),
+            new TermIntroEntry("minor_brain_penalty"),
+            new TermIntroEntry("shop"),
+            new TermIntroEntry("task_point"),
+            new TermIntroEntry("food_drink_tray"));
 
     public static final int CATEGORY_COLOR = 0xFFFFAA44;
 

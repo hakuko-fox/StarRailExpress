@@ -22,7 +22,7 @@ final class PendingCardSettlements extends SavedData {
     private final Map<UUID, Decision> decisions = new LinkedHashMap<>();
     private long nextRetry;
 
-    private record Decision(CardSettlement.Reservation reservation, String actualRole, int actualType) {}
+    private record Decision(CardSettlement.Reservation reservation, String actualRole, int actualType, long assignedAt) {}
 
     static PendingCardSettlements get(MinecraftServer server) {
         return server.overworld().getDataStorage().computeIfAbsent(
@@ -31,7 +31,11 @@ final class PendingCardSettlements extends SavedData {
     }
 
     void add(UUID id, CardSettlement.Reservation reservation, String actualRole, int actualType) {
-        if (decisions.putIfAbsent(id, new Decision(reservation, actualRole, actualType)) == null) setDirty();
+        add(id, reservation, actualRole, actualType, System.currentTimeMillis());
+    }
+
+    void add(UUID id, CardSettlement.Reservation reservation, String actualRole, int actualType, long assignedAt) {
+        if (decisions.putIfAbsent(id, new Decision(reservation, actualRole, actualType, assignedAt)) == null) setDirty();
     }
 
     List<UUID> players() {
@@ -55,7 +59,9 @@ final class PendingCardSettlements extends SavedData {
         var original = BackpackState.createDefault();
         original.copyFrom(state);
         try {
-            var result = decision.reservation.settleIfCurrent(state, decision.actualRole, decision.actualType);
+            // 断线或重启后重试时，职业冷却仍从原派角时间开始。
+            var result = decision.reservation.settleIfCurrent(state, decision.actualRole, decision.actualType,
+                    decision.assignedAt);
             if (result != CardSettlement.Result.NONE) persist.run();
             decisions.remove(id);
             setDirty();

@@ -42,10 +42,15 @@ class WorldRenderIdlePathTest {
 
     @Test void ordinaryItemsAvoidKnifeContextAndFakeKnifeAvoidsRoleLookup() throws Exception {
         String context = source("org/agmas/noellesroles/client/KnifeGlintContext.java");
-        before(context, "stack.getItem() instanceof KnifeItem || stack.getItem() instanceof FakeKnifeItem", "new Held(player, stack)");
-        before(context, "else if (previous == null)", "finally");
-        before(context, "if (fake) return Boolean.FALSE", "SREGameWorldComponent.KEY.get");
-        assertTrue(context.contains("else CURRENT.set(previous)"));
+        // 假人渲染也有独立的 finally，仅检查持刀上下文自己的快速路径和恢复逻辑。
+        int renderStart = context.indexOf("public static void render(");
+        int foilStart = context.indexOf("public static Boolean foil(");
+        String render = context.substring(renderStart, context.indexOf("\n    }", renderStart));
+        String foil = context.substring(foilStart, context.indexOf("\n    }", foilStart));
+        before(render, "stack.getItem() instanceof KnifeItem || stack.getItem() instanceof FakeKnifeItem", "new Held(player, stack)");
+        before(render, "else if (previous == null)", "finally");
+        before(render, "finally", "else CURRENT.set(previous)");
+        before(foil, "if (fake) return Boolean.FALSE", "SREGameWorldComponent.KEY.get");
     }
 
     @Test void waypointCallbackFlushesOnlyAfterSubmittingBeam() throws Exception {

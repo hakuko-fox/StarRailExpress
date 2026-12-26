@@ -24,6 +24,7 @@ import org.agmas.noellesroles.client.NoellesrolesClient;
 import org.agmas.noellesroles.client.intro.IntroMarkup;
 import org.agmas.noellesroles.utils.RoleUtils;
 
+import io.wifi.starrailexpress.api.RoleDisplayDisguise;
 import io.wifi.starrailexpress.api.SRERole;
 import io.wifi.starrailexpress.api.TMMRoles;
 import io.wifi.starrailexpress.client.gui.screen.WithParentScreenPauseScreen;
@@ -37,8 +38,10 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Mth;
 
@@ -138,6 +141,13 @@ public class VolunteerDraftScreen extends Screen {
     public void updateResult() {
         if (VolunteerCache.getPhase() == Phase.RESULT) {
             myFinalRoleId = VolunteerCache.getMyFinalRole();
+        }
+    }
+
+    /** 选择职业时的界面点击音效（与职业轮选 / 志愿海选界面保持一致）。 */
+    private void playClickSound() {
+        if (minecraft != null) {
+            minecraft.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0F));
         }
     }
 
@@ -413,6 +423,7 @@ public class VolunteerDraftScreen extends Screen {
             if (i > 0) {
                 int btnX = cardStartX + CARD_W + 4;
                 if (inside(mx, my, btnX, y, ARROW_BTN_SIZE, ARROW_BTN_SIZE)) {
+                    playClickSound();
                     moveUp(i);
                     return true;
                 }
@@ -420,12 +431,14 @@ public class VolunteerDraftScreen extends Screen {
             if (i < volunteerCount - 1) {
                 int btnX = cardStartX + CARD_W + 4;
                 if (inside(mx, my, btnX, y + CARD_H - ARROW_BTN_SIZE, ARROW_BTN_SIZE, ARROW_BTN_SIZE)) {
+                    playClickSound();
                     moveDown(i);
                     return true;
                 }
             }
             int randomX = cardStartX - RANDOM_BTN_SIZE - 4;
             if (inside(mx, my, randomX, y + (CARD_H - RANDOM_BTN_SIZE) / 2, RANDOM_BTN_SIZE, RANDOM_BTN_SIZE)) {
+                playClickSound();
                 toggleRandom(i);
                 return true;
             }
@@ -434,6 +447,7 @@ public class VolunteerDraftScreen extends Screen {
         for (int i = 0; i < volunteerCount; i++) {
             int y = VIEWPORT_TOP + i * (CARD_H + GAP) - (int) scrollY;
             if (inside(mx, my, cardStartX, y, CARD_W, CARD_H)) {
+                playClickSound();
                 draggingIndex = i;
                 dragOffsetX = (int) (mx - cardStartX);
                 dragOffsetY = (int) (my - y);
@@ -463,8 +477,10 @@ public class VolunteerDraftScreen extends Screen {
                     targetIndex = i;
                 }
             }
-            if (targetIndex >= 0)
+            if (targetIndex >= 0) {
+                playClickSound();
                 Collections.swap(currentOrder, draggingIndex, targetIndex);
+            }
             draggingIndex = -1;
             return true;
         }
@@ -512,7 +528,16 @@ public class VolunteerDraftScreen extends Screen {
         return team != null ? team.displayName() : Component.literal("?").withStyle(ChatFormatting.GRAY);
     }
 
+    /**
+     * 由职业 id 取「界面上要展示的职业」：统一套用展示替身，迷航者完全按船长展示
+     * （志愿卡片、结果面板与职业介绍页都走这里；志愿偏好按序号提交，不影响回传服务端的选角）。
+     */
     private SRERole getRoleByPath(String path) {
+        return RoleDisplayDisguise.display(resolveRoleByPath(path));
+    }
+
+    /** 由职业 id 取真实职业（不做展示替身转换）。 */
+    private SRERole resolveRoleByPath(String path) {
         if (path == null || path.isBlank())
             return null;
         ResourceLocation id = ResourceLocation.tryParse(path);

@@ -24,6 +24,7 @@ import org.agmas.harpymodloader.events.ModifierAssigned;
 import org.agmas.harpymodloader.events.ModifierRemoved;
 import org.agmas.harpymodloader.events.ResetPlayerEvent;
 import org.agmas.harpymodloader.modifiers.HMLModifiers;
+import org.agmas.harpymodloader.modifiers.ModifierType;
 import org.agmas.harpymodloader.modifiers.SREModifier;
 import org.agmas.noellesroles.Noellesroles;
 import org.agmas.noellesroles.content.effects.TrueDreamPolicy;
@@ -37,6 +38,7 @@ import org.agmas.noellesroles.game.modifier.introverted.IntrovertedModifier;
 import org.agmas.noellesroles.game.modifier.taxed.TaxedModifier;
 import org.agmas.noellesroles.role.ModRoles;
 import org.agmas.noellesroles.role.touhou.THMiscRoles;
+import pro.fazeclan.river.stupid_express.constants.SEModifiers;
 
 import java.awt.*;
 import java.util.HashSet;
@@ -55,7 +57,7 @@ public class NRModifiers {
                 SREGameWorldComponent game, List<ServerPlayer> players, String mapName) {
             return 0;
         }
-    }).setCanSetSpawnInfoInConfig(false).setDefaultEnableChance(0).setDefaultMax(0)
+    }).setModifierType(ModifierType.MARKER).setCanSetSpawnInfoInConfig(false).setDefaultEnableChance(0).setDefaultMax(0)
             .setAddedVersion("4.5");
 
     /** 体弱修饰符。拥有此修饰符的无需完成跑步任务：它会自动完成。 */
@@ -65,7 +67,7 @@ public class NRModifiers {
             null,
             null,
             false,
-            false))
+            false).setModifierType(ModifierType.NEGATIVE))
             .setCanSetSpawnInfoInConfig(true)
             .setDefaultEnableChance(1000)
             .setDefaultMax(1)
@@ -77,7 +79,7 @@ public class NRModifiers {
             null,
             null,
             false,
-            false))
+            false).setModifierType(ModifierType.MARKER))
             .setCanSetSpawnInfoInConfig(false)
             .setDefaultEnableChance(0)
             .setDefaultMax(0)
@@ -89,7 +91,7 @@ public class NRModifiers {
             null,
             null,
             false,
-            false))
+            false).setModifierType(ModifierType.MARKER))
             .setCanSetSpawnInfoInConfig(false)
             .setDefaultEnableChance(0)
             .setDefaultMax(0)
@@ -121,7 +123,7 @@ public class NRModifiers {
                 SREGameWorldComponent game, List<ServerPlayer> players, String mapName) {
             return 0;
         }
-    }).setHidden(true)
+    }).setModifierType(ModifierType.MARKER).setHidden(true)
             .setCanSetSpawnInfoInConfig(false)
             .setDefaultEnableChance(0)
             .setDefaultMax(0)
@@ -134,7 +136,7 @@ public class NRModifiers {
             null,
             null,
             false,
-            false))
+            false).setModifierType(ModifierType.ROLE_CHANGE))
             .setAddedVersion("3.2")
             .setDefaultEnableChance(5000);
 
@@ -145,7 +147,7 @@ public class NRModifiers {
             null,
             null,
             false,
-            false))
+            false).setModifierType(ModifierType.POSITIVE))
             .setServerGameTickEvent((p) -> IntrovertedModifier.serverTick(p))
             .setDefaultMax(2)
             .setDefaultEnableChance(5000);
@@ -157,7 +159,7 @@ public class NRModifiers {
             null,
             null,
             false,
-            false))
+            false).setModifierType(ModifierType.NEGATIVE))
             .setDefaultMax(1)
             .setDefaultEnableChance(2000);
 
@@ -168,7 +170,7 @@ public class NRModifiers {
             null,
             null,
             false,
-            false))
+            false).setModifierType(ModifierType.POSITIVE))
             .setDefaultMax(2)
             .setDefaultEnableChance(5000);
 
@@ -179,7 +181,7 @@ public class NRModifiers {
             null,
             null,
             false,
-            false))
+            false).setModifierType(ModifierType.NEUTRAL))
             .setDefaultMax(2)
             .setDefaultEnableChance(1500)
             .setAddedVersion("4.4"); // versiontag 4.4
@@ -191,7 +193,7 @@ public class NRModifiers {
             null,
             null,
             false,
-            false))
+            false).setModifierType(ModifierType.NEGATIVE))
             .setServerGameTickEvent((p) -> HoarseModifier.serverTick(p))
             .setDefaultMax(2)
             .setDefaultEnableChance(5000);
@@ -203,7 +205,7 @@ public class NRModifiers {
             null,
             null,
             false,
-            false))
+            false).setModifierType(ModifierType.NEGATIVE))
             .setServerGameTickEvent(CowardModifier::serverTick)
             .setDefaultMax(2)
             .setDefaultEnableChance(4000)
@@ -216,10 +218,10 @@ public class NRModifiers {
             null,
             null,
             false,
-            false))
+            false).setModifierType(ModifierType.NEGATIVE))
             .setServerGameTickEvent(RageModifier::serverTick)
             .setDefaultMax(2)
-            .setDefaultEnableChance(4000)
+            .setDefaultEnableChance(2200)
             .setAddedVersion("4.4");
 
     /** 怯懦修饰符：持续获得怯懦药水，附近有人死亡后一次性失控跑走 */
@@ -229,7 +231,7 @@ public class NRModifiers {
             null,
             null,
             false,
-            false))
+            false).setModifierType(ModifierType.NEGATIVE))
             .setServerGameTickEvent(CowardiceModifier::serverTick)
             .setDefaultMax(2)
             .setDefaultEnableChance(4000)
@@ -242,7 +244,7 @@ public class NRModifiers {
             Set.of(THMiscRoles.IBUKI_SUIKA),
             null,
             false,
-            false))
+            false).setModifierType(ModifierType.NEGATIVE))
             .setServerGameTickEvent(FatSkinnyModifier::serverTickFat)
             .setDefaultMax(2)
             .setDefaultEnableChance(1000)
@@ -255,7 +257,7 @@ public class NRModifiers {
             null,
             null,
             false,
-            false))
+            false).setModifierType(ModifierType.ROLE_CHANGE))
             .setHidden(true)
             .setDefaultMax(1)
             .setDefaultEnableChance(3000)
@@ -269,7 +271,7 @@ public class NRModifiers {
             null,
             null,
             false,
-            false))
+            false).setModifierType(ModifierType.MARKER))
             .setDefaultMax(0)
             .setDefaultEnableChance(0)
             .setAddedVersion("4.5");
@@ -281,7 +283,7 @@ public class NRModifiers {
             Set.of(THMiscRoles.IBUKI_SUIKA),
             null,
             false,
-            false))
+            false).setModifierType(ModifierType.POSITIVE))
             .setServerGameTickEvent(FatSkinnyModifier::serverTickSkinny)
             .setDefaultMax(2)
             .setDefaultEnableChance(1000)
@@ -299,7 +301,7 @@ public class NRModifiers {
             null,
             null,
             false,
-            false))
+            false).setModifierType(ModifierType.NEUTRAL))
             .setDefaultMax(1)
             .setDefaultEnableChance(TrueDreamPolicy.DREAMER_MODIFIER_CHANCE)
             .setAddedVersion("4.5");
@@ -330,6 +332,9 @@ public class NRModifiers {
         LOST_WAY.canOnlyBeAppliedTo = new HashSet<>(List.of(ModRoles.CONDUCTOR));
         LOST_WAY.addBothRelatedRole(ModRoles.CONDUCTOR);
         LOST_WAY.addBothRelatedRole(ModRoles.NAVIGATOR);
+        // 迷途与双生之子 / 双重人格互斥：迷途是强制修饰符，统一应用阶段排在最后（applyPriority = 3），
+        // 冲突时被顶掉的一定是双生之子 / 双重人格，不会是迷途本身；生成阶段也由强制分支先把它们剔除。
+        LOST_WAY.addTwoWayOpposingModifier(SEModifiers.TWIN_CHILDREN, SEModifiers.SPLIT_PERSONALITY);
         excludeLeonFromAllModifiers();
         assignModifierComponents();
         TaxedModifier.init();

@@ -194,7 +194,7 @@ public class SansRenderer {
 
     private void initSanityPostProcess() {
         Minecraft mc = Minecraft.getInstance();
-        m_post.addLazySinglePassEntry("insanity",
+        m_post.addLazySinglePassEntry(io.wifi.starrailexpress.client.post.ShaderRegistry.Program.INSANITY.path,
                 () -> mc.player != null && m_cap != null
                         && (m_cap.getMood() <= .35f || SREPlayerPsychoComponent.KEY.get(mc.player).psychoTicks > 0),
                 null,
@@ -287,7 +287,8 @@ public class SansRenderer {
         // return true;
         // });
         // });
-        m_post.addSinglePassEntry("chromatical", pass -> {
+        m_post.addLazySinglePassEntry(io.wifi.starrailexpress.client.post.ShaderRegistry.Program.CHROMATICAL.path,
+                () -> processPlayer(mc.player, cap -> cap.getMood() <= .35f), null, pass -> {
             return processPlayer(mc.player, cap -> {
                 if (cap.getMood() > .35f)
                     return false;
@@ -315,7 +316,8 @@ public class SansRenderer {
             });
         });
 
-        m_post.addSinglePassEntry("crazy", pass -> processPlayer(mc.player, cap -> {
+        m_post.addLazySinglePassEntry(io.wifi.starrailexpress.client.post.ShaderRegistry.Program.CRAZY.path,
+                () -> StupidExpressClient.getWeavingShaderStrength() > .001f, null, pass -> processPlayer(mc.player, cap -> {
             float weavingStrength = StupidExpressClient.getWeavingShaderStrength();
             if (weavingStrength <= 0.001f) {
                 return false;
@@ -350,7 +352,8 @@ public class SansRenderer {
 
             var chromaticUniform = effect.safeGetUniform("ChromaticAberration");
             if (chromaticUniform != null) {
-                chromaticUniform.set(0.003f + weavingStrength * 0.02f);
+                float pulse = org.agmas.noellesroles.client.RefugeeDesperadoClientFx.getPulseIntensity();
+                chromaticUniform.set(0.012f + weavingStrength * 0.030f + pulse * 0.045f);
             }
 
             var flickerUniform = effect.safeGetUniform("FlickerSpeed");
@@ -365,7 +368,8 @@ public class SansRenderer {
 
             var redStrengthUniform = effect.safeGetUniform("RedStrength");
             if (redStrengthUniform != null) {
-                redStrengthUniform.set(0.2f + weavingStrength * 0.45f);
+                float pulse = org.agmas.noellesroles.client.RefugeeDesperadoClientFx.getPulseIntensity();
+                redStrengthUniform.set(Math.min(1.0f, 0.24f + weavingStrength * 0.48f + pulse * 0.24f));
             }
 
             return true;

@@ -17,6 +17,7 @@ package io.wifi.starrailexpress.client.gui.screen.gamemode.role_rotation;
 
 import io.wifi.starrailexpress.client.ui.SRETheme;
 import io.wifi.starrailexpress.SREClientConfig;
+import io.wifi.starrailexpress.api.RoleDisplayDisguise;
 import io.wifi.starrailexpress.api.RoleTeam;
 import io.wifi.starrailexpress.api.SRERole;
 import io.wifi.starrailexpress.api.TMMRoles;
@@ -649,7 +650,7 @@ public class VolunteerOpenSelectScreen extends Screen {
         if (rolePath == null || rolePath.isEmpty()) {
             return Component.translatable("gui.sre.volunteer_open.random").withStyle(ChatFormatting.GOLD);
         }
-        SRERole role = getRoleByPath(rolePath);
+        SRERole role = displayRoleByPath(rolePath);
         if (role == null) {
             return Component.literal(rolePath).withStyle(ChatFormatting.AQUA);
         }
@@ -669,7 +670,7 @@ public class VolunteerOpenSelectScreen extends Screen {
         if (rolePath == null || rolePath.isEmpty()) {
             return null;
         }
-        SRERole role = getRoleByPath(rolePath);
+        SRERole role = displayRoleByPath(rolePath);
         if (role == null || role.isHiddenForRoleRotation()) {
             return null;
         }
@@ -826,7 +827,9 @@ public class VolunteerOpenSelectScreen extends Screen {
 
         if (index == VolunteerOpenCache.getMyPickIndex()) {
             g.fill(x + 1, y + 1, x + w - 1, y + 3, GREEN);
-        } else if (index == VolunteerOpenCache.getMyVolunteerIndex()) {
+            // 志愿高亮：一般只框志愿职业那一格；志愿的是带展示替身的职业（迷航者 → 船长）时，
+            // 服务端会把池里所有展示成船长的下标都下发，这里逐个框出来
+        } else if (VolunteerOpenCache.getVolunteerHighlightIndices().contains(index)) {
             g.fill(x + 1, y + 1, x + w - 1, y + 3, BLUE);
         }
 
@@ -843,7 +846,7 @@ public class VolunteerOpenSelectScreen extends Screen {
                     x, y, w, h, MUTED, textScale);
             return;
         }
-        SRERole role = getRoleByPath(roleId);
+        SRERole role = displayRoleByPath(roleId);
         if (role == null) {
             drawPoolCellText(g, Component.literal(trim(roleId, maxTextWidth)),
                     x, y, w, h, MUTED, textScale);
@@ -882,7 +885,7 @@ public class VolunteerOpenSelectScreen extends Screen {
         if (VolunteerOpenCache.getChosenIndices().contains(index)) {
             return RED;
         }
-        if (index == VolunteerOpenCache.getMyVolunteerIndex()) {
+        if (VolunteerOpenCache.getVolunteerHighlightIndices().contains(index)) {
             return BLUE;
         }
         return hover ? GOLD : CARD_BORDER;
@@ -899,7 +902,7 @@ public class VolunteerOpenSelectScreen extends Screen {
         if (VolunteerOpenCache.getHiddenRevealed().contains(index)) {
             return null;
         }
-        return getRoleByPath(roleId);
+        return displayRoleByPath(roleId);
     }
 
     // ==================== 通用绘制 ====================
@@ -1292,6 +1295,17 @@ public class VolunteerOpenSelectScreen extends Screen {
 
     // ==================== 工具 ====================
 
+    /**
+     * 由职业 id 取「界面上要展示的职业」，统一套用展示替身：迷航者完全按船长展示。
+     *
+     * <p>只用在「已经落到某人名下 / 已经摆进海选池」的职业上（左侧已选列表、海选池格子与简介）；
+     * 一阶段自己翻看的志愿职业目录仍用真实职业，避免与可点选的真实职业列表对不上。
+     */
+    private SRERole displayRoleByPath(String path) {
+        return RoleDisplayDisguise.display(getRoleByPath(path));
+    }
+
+    /** 由职业 id 取真实职业（不做展示替身转换）。 */
     private SRERole getRoleByPath(String path) {
         if (path == null || path.isBlank()) {
             return null;

@@ -6,8 +6,10 @@ import io.wifi.starrailexpress.api.impl.SimpleRoleData;
 import io.wifi.starrailexpress.cca.SREAbilityPlayerComponent;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import io.wifi.starrailexpress.event.GameplayExtensionEvents;
+import io.wifi.starrailexpress.event.MeetingParticipantEvent;
 import io.wifi.starrailexpress.game.GameConstants;
 import io.wifi.starrailexpress.game.GameUtils;
+import net.exmo.sre.meeting.MeetingApi;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
@@ -22,6 +24,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.agmas.noellesroles.content.entity.PuppeteerBodyEntity;
+import org.agmas.noellesroles.game.c4.C4Detonation;
 import org.agmas.noellesroles.game.roles.innocence.spirit_walker.SpiritWalkerRole;
 import org.agmas.noellesroles.init.ModEffects;
 import org.agmas.noellesroles.init.ModEntities;
@@ -88,6 +91,11 @@ public class SpiritWalkerRoleData extends SimpleRoleData {
         return soulOut;
     }
 
+    /** 灵魂离体时留在原地的玩家傀儡实体 UUID；不在灵魂离体状态时为 {@code null}。 */
+    public @Nullable UUID bodyEntityUuid() {
+        return bodyEntityUuid;
+    }
+
     /** 本体所在的 x / y / z 坐标（供测试与外部查询）。 */
     public Vec3 bodyPosition() {
         return new Vec3(bodyX, bodyY, bodyZ);
@@ -126,6 +134,9 @@ public class SpiritWalkerRoleData extends SimpleRoleData {
         bodyYaw = serverPlayer.getYRot();
         bodyPitch = serverPlayer.getXRot();
         createBodyEntity(serverPlayer);
+        // 灵魂离体瞬间：背在身上的 C4 直接脱落，并自动依附到留在原地的玩家傀儡身上
+        // （灵体状态既不能携带也不能黏附 C4；回归本体时再由 returnToBody 贴回玩家身上）。
+        C4Detonation.moveCarrierChargeToPuppet(serverPlayer, bodyEntityUuid);
 
         soulOut = true;
         soulEndTick = GameUtils.getTicksFromGameStart(level) + SpiritWalkerRole.SOUL_DURATION_TICKS;
@@ -166,6 +177,9 @@ public class SpiritWalkerRoleData extends SimpleRoleData {
         if (!soulOut) {
             return false;
         }
+        // 回归本体：贴在玩家傀儡身上的已激活 C4 重新贴回玩家身上（倒计时与放置者原样保留）。
+        // 必须在丢弃傀儡本体之前处理，否则傀儡消失时会把 C4 直接甩到地上。
+        C4Detonation.movePuppetChargeToCarrier(serverPlayer, bodyEntityUuid);
         discardBodyEntity(serverPlayer);
         removeSoulEffects(serverPlayer);
 
@@ -258,8 +272,7 @@ public class SpiritWalkerRoleData extends SimpleRoleData {
                 || reason.equals(GameConstants.DeathReasons.TOUCH_INCORRECT)
                 || reason.equals(GameConstants.DeathReasons.MANHOLE_SUFFOCATION)
                 || reason.equals(GameConstants.DeathReasons.STALACTITE_IMPALE)
-                || reason.equals(GameConstants.DeathReasons.BOULDER_CRUSH)
-                || reason.equals(GameConstants.DeathReasons.LOG_CRUSH)
+                || reason.equals(GameConstants.DeathReasons.CRUSH)
                 || reason.equals(GameConstants.DeathReasons.INCINERATOR_PUSHED);
     }
 
@@ -293,6 +306,17 @@ public class SpiritWalkerRoleData extends SimpleRoleData {
             }
             return !isEnvironmentalDeath(deathReason);
         });
+        // 开会时立即退出灵魂状态并返回本体。
+        // 会议流程（MeetingManager#startMeeting）先过滤参会者、再记录每位参会者的返回坐标，
+        // 因此必须在这个阶段就把灵界行者收回本体：会议结束时会把人送回本体位置，
+        // 否则记录的返回坐标会是灵魂所在位置，本体被直接传送到灵魂那边。
+        MeetingParticipantEvent.ALLOW_PARTICIPANT.register(player -> {
+            SpiritWalkerRoleData data = RoleData.getNullable(SpiritWalkerRoleData.class, player);
+            if (data != null && data.isSoulOut()) {
+                data.returnToBody(player, false);
+            }
+            return true;
+        });
     }
 
     /** 事件注册只做一次。 */
@@ -311,6 +335,12 @@ public class SpiritWalkerRoleData extends SimpleRoleData {
         if (!gameWorld.isRunning() || !gameWorld.isRole(serverPlayer, ModRoles.SPIRIT_WALKER)
                 || !GameUtils.isPlayerAliveAndSurvival(serverPlayer)) {
             cleanup(serverPlayer);
+            return;
+        }
+        // 会议期间不能处于灵魂态：开会瞬间已由 ALLOW_PARTICIPANT 把灵界行者收回本体，
+        // 这里兜底处理「离体与开会撞在同一 tick」的情况，避免灵魂被带进会议。
+        if (MeetingApi.isMeetingActive()) {
+            returnToBody(serverPlayer, false);
             return;
         }
         long now = GameUtils.getTicksFromGameStart(level);

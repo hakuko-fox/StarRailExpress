@@ -17,6 +17,7 @@ package io.wifi.starrailexpress.client.gui.screen;
 
 import io.wifi.starrailexpress.api.SRERole;
 import io.wifi.starrailexpress.api.TMMRoles;
+import io.wifi.starrailexpress.backpack.BackpackState;
 import io.wifi.starrailexpress.backpack.FactionCardCooldown;
 import io.wifi.starrailexpress.client.data.ClientPlayerDataCache;
 import io.wifi.starrailexpress.client.ui.SRETheme;
@@ -57,7 +58,8 @@ public class FactionCardTargetScreen extends Screen {
 
     private final LocalPlayer player;
     private final Screen parent;
-    private int ownedCustomCards;
+    /** 每次渲染和点击时重新获取，职业池不变时冷却和卡数也可能已更新。 */
+    private BackpackState backpack;
 
     /** 今日个人职业池（已解析成职业实例；注销 / 未知 ID 会被跳过）。 */
     private final List<SRERole> pool = new ArrayList<>();
@@ -81,11 +83,9 @@ public class FactionCardTargetScreen extends Screen {
     }
 
     private boolean canChooseTarget() {
-        var state = player == null ? null : ClientPlayerDataCache.backpackIfLoaded(player.getUUID());
-        if (state == null || !state.canActivateCard(FactionCardType.CUSTOM)
-                || FactionCardCooldown.isOnCooldown(state, FactionCardType.CUSTOM)) return false;
-        ownedCustomCards = state.cards.get(FactionCardType.CUSTOM);
-        return true;
+        backpack = player == null ? null : ClientPlayerDataCache.backpackIfLoaded(player.getUUID());
+        return backpack != null && backpack.canActivateCard(FactionCardType.CUSTOM)
+                && !FactionCardCooldown.isOnCooldown(backpack, FactionCardType.CUSTOM);
     }
 
     // =========================================================================
@@ -162,7 +162,8 @@ public class FactionCardTargetScreen extends Screen {
         g.fill(panelX + 1, panelY + 1, panelX + panelW - 1, panelY + 2, SRETheme.DECOR_LINE);
 
         g.drawCenteredString(font, title, panelX + panelW / 2, panelY + PAD + 2, SRETheme.TITLE);
-        g.drawCenteredString(font, Component.translatable("sre.backpack.custom.subtitle", ownedCustomCards),
+        g.drawCenteredString(font, Component.translatable("sre.backpack.custom.subtitle",
+                        backpack.cards.get(FactionCardType.CUSTOM)),
                 panelX + panelW / 2, panelY + PAD + 16, SRETheme.MUTED);
 
         if (pool.isEmpty()) {
@@ -190,8 +191,12 @@ public class FactionCardTargetScreen extends Screen {
         int y = rowY(row);
         int accent = role.getColor() | 0xFF000000;
         boolean hovered = inside(mouseX, mouseY, x, y, colW, ROW_H);
+        long remaining = FactionCardCooldown.remainingCustomRoleMs(backpack, role.identifier());
+        boolean cooling = remaining > 0L;
 
-        if (hovered) {
+        if (cooling) {
+            g.fill(x, y, x + colW, y + ROW_H, SRETheme.SCROLL_TRACK);
+        } else if (hovered) {
             g.fillGradient(x, y, x + colW, y + ROW_H,
                     SRETheme.blendColors(SRETheme.SURFACE_TOP, accent, 0.42F),
                     SRETheme.blendColors(SRETheme.SURFACE_BOTTOM, accent, 0.24F));
@@ -200,18 +205,24 @@ public class FactionCardTargetScreen extends Screen {
                     SRETheme.blendColors(SRETheme.SURFACE_TOP, accent, 0.18F),
                     SRETheme.blendColors(SRETheme.SURFACE_BOTTOM, accent, 0.08F));
         }
-        g.renderOutline(x, y, colW, ROW_H, hovered ? SRETheme.GOLD : SRETheme.CARD_BORDER);
-        g.fill(x + 1, y + 1, x + 3, y + ROW_H - 1, accent);
+        g.renderOutline(x, y, colW, ROW_H,
+                cooling ? SRETheme.blendColors(SRETheme.CARD_BORDER, SRETheme.BLACK, 0.45F)
+                        : (hovered ? SRETheme.GOLD : SRETheme.CARD_BORDER));
+        g.fill(x + 1, y + 1, x + 3, y + ROW_H - 1,
+                cooling ? SRETheme.withAlpha(accent, 0x55) : accent);
 
-        Component name = RoleUtils.getRoleName(role).withColor(role.getColor());
+        Component label = cooling
+                ? Component.translatable("sre.backpack.custom.role_cooldown",
+                        RoleUtils.getRoleName(role), FactionCardCooldown.formatRemaining(remaining))
+                : RoleUtils.getRoleName(role).withColor(role.getColor());
         // 名字太长时截断，避免顶出格子（自定义职业名可能很长）
-        String text = name.getString();
+        String text = label.getString();
         int maxWidth = colW - 12;
         while (font.width(text) > maxWidth && text.length() > 1) {
             text = text.substring(0, text.length() - 1);
         }
-        g.drawString(font, Component.literal(text).withStyle(name.getStyle()), x + 7, y + (ROW_H - 8) / 2,
-                hovered ? SRETheme.TEXT : SRETheme.BODY, false);
+        g.drawString(font, Component.literal(text).withStyle(label.getStyle()), x + 7, y + (ROW_H - 8) / 2,
+                cooling ? SRETheme.MUTED : (hovered ? SRETheme.TEXT : SRETheme.BODY), false);
     }
 
     private void renderFooter(GuiGraphics g) {
@@ -261,6 +272,16 @@ public class FactionCardTargetScreen extends Screen {
                             || org.agmas.harpymodloader.SREDisableManager.isRoleDisabled(role)) {
                         displayedPool = null;
                         refreshPool();
+                        return true;
+                    }
+                    long remaining = FactionCardCooldown.remainingCustomRoleMs(backpack, role.identifier());
+                    if (remaining > 0L) {
+                        if (player != null) {
+                            player.displayClientMessage(Component.translatable(
+                                    "message.sre.progression.custom_card_role_on_cooldown",
+                                    RoleUtils.getRoleName(role),
+                                    FactionCardCooldown.formatRemaining(remaining)), true);
+                        }
                         return true;
                     }
                     sendCommand("sre:pass activate " + FactionCardType.CUSTOM.questKey + " "

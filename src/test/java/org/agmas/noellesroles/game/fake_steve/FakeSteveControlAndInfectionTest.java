@@ -78,8 +78,8 @@ class FakeSteveControlAndInfectionTest {
     @Test
     void abilityKeyBypassesItsOwnBanWithoutTriggeringOriginalSkills() throws Exception {
         String client = read("client/ClientAbilityHandler.java");
-        assertTrue(client.indexOf("FakeSteveClient.handleAbilityKey(client, abilityPressed)")
-                < client.indexOf("EchoRollClient.handleAbility(client)"));
+        int controlKey = client.indexOf("FakeSteveClient.handleAbilityKey(client, abilityPressed)");
+        assertTrue(controlKey >= 0 && controlKey < client.indexOf("EchoRollClient.handleAbility(client)"));
         // 技能键分发已收拢到 ClientAbilityHandler：伪人分支是 handler() 的第一句，
         // 排在所有原职业 / 持续技能处理之前。
         String dispatch = read("client/ClientAbilityHandler.java");
@@ -90,14 +90,16 @@ class FakeSteveControlAndInfectionTest {
         assertTrue(fakeSteve > handler);
         assertTrue(fakeSteve < originalSkill);
         String key = read("mixin/client/general/MobEffectKeyMixin.java");
-        assertTrue(key.indexOf("FakeSteveDirector.isReplaced(player)") < key.indexOf("player.hasEffect(ModEffects.SKILL_BANED)"));
+        int bypass = key.indexOf("FakeSteveDirector.ownsBody(player)");
+        assertTrue(bypass >= 0 && bypass < key.indexOf("player.hasEffect(ModEffects.SKILL_BANED)"));
         String receiver = between(read("init/ModPacketsReciever.java"),
                 "registerGlobalReceiver(ModPackets.ABILITY_PACKET", "registerGlobalReceiver(ModPackets.INSANE_KILLER_ABILITY_PACKET");
         assertTrue(receiver.indexOf("FakeSteveDirector.handleAbilityInput(actor)")
                 < receiver.indexOf("actor.hasEffect(ModEffects.SAFE_TIME)"));
         assertTrue(receiver.contains("payload.phase() == RoleSkill.Phase.PRESS"));
-        // 统一技能包：伪人被替换时先拦截（不再往下走原职业的技能逻辑）
+        // 统一技能包只拦截身体仍被接管的伪人。
         assertTrue(receiver.contains("org.agmas.noellesroles.game.fake_steve.FakeSteveDirector.isReplaced(actor)"));
+        assertTrue(receiver.contains("FakeSteveDirector.ownsBody(actor)"));
         String director = read("game/fake_steve/FakeSteveDirector.java");
         String manual = between(director, "private static void applyManualControl(", "public static int pendingEvents(");
         for (String effect : new String[] {"MOVE_BANED", "TURN_BANED", "USED_BANED", "INVENTORY_BANED"}) {
@@ -106,6 +108,32 @@ class FakeSteveControlAndInfectionTest {
         assertTrue(manual.contains("addControl(player, ModEffects.SKILL_BANED)"));
         assertFalse(manual.contains("removeEffect(ModEffects.SKILL_BANED)"));
         assertTrue(read("mixin/fake_steve/FakeSteveServerInputMixin.java").contains("!FakeSteveDirector.isManualControl(self.player)"));
+    }
+
+    @Test
+    void clientUsesSyncedControlUntilDeathEvenDuringManualControl() throws Exception {
+        String director = read("game/fake_steve/FakeSteveDirector.java");
+        String owns = between(director, "public static boolean ownsBody(", "public static boolean isManualControl(");
+        int client = owns.indexOf("player.level().isClientSide()");
+        assertTrue(client >= 0 && client < owns.indexOf("player instanceof ServerPlayer"));
+        assertTrue(owns.contains("!player.isSpectator() && isReplaced(player)"));
+        assertTrue(owns.contains("TemporaryEffectPlayerComponent.KEY.get(player).isFakeSteveControlled()"));
+        assertTrue(owns.contains("current.agents.containsKey(serverPlayer.getUUID())"));
+        assertTrue(between(director, "private static void applyManualControl(", "public static int pendingEvents(")
+                .contains("setFakeSteveControlled(true)"));
+        assertTrue(between(director, "private static void applyControl(", "private static void addControl(")
+                .contains("setFakeSteveControlled(true)"));
+        String death = between(director, "private static void releaseBodyOnDeath(", "static boolean canOpenMomentDoor(");
+        assertTrue(death.contains("session.agents.remove(id)"));
+        assertTrue(death.contains("removeControl(player)"));
+        assertFalse(death.contains("removeModifier("));
+        assertTrue(between(director, "private static void removeControl(", "private static void clear(")
+                .contains("setFakeSteveControlled(false)"));
+        String effects = read("component/TemporaryEffectPlayerComponent.java");
+        assertTrue(effects.contains("if (fakeSteveControlled == controlled) return;"));
+        assertTrue(effects.contains("tag.putBoolean(\"fake_steve_controlled\", true)"));
+        assertTrue(effects.contains("this.fakeSteveControlled = tag.getBoolean(\"fake_steve_controlled\")"));
+        assertTrue(read("client/FakeSteveClient.java").contains("!FakeSteveDirector.ownsBody(client.player)"));
     }
 
     @Test

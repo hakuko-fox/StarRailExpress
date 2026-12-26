@@ -67,7 +67,7 @@ public abstract class MobEffectKeyMixin {
         }
         // 伪人复用技能键申请短暂手控；必须越过自身持续刷新的技能禁用效果。
         if (this.same(NoellesrolesClient.abilityBind)
-                && org.agmas.noellesroles.game.fake_steve.FakeSteveDirector.isReplaced(player)) {
+                && org.agmas.noellesroles.game.fake_steve.FakeSteveDirector.ownsBody(player)) {
             return false;
         }
         if (org.agmas.noellesroles.game.modes.breach.client.SmokeAim.active()

@@ -19,17 +19,18 @@ import io.wifi.starrailexpress.api.SRERole;
 import io.wifi.starrailexpress.api.TMMRoles;
 import io.wifi.starrailexpress.index.TMMItems;
 import net.minecraft.core.component.DataComponents;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.component.Unbreakable;
 
+import org.agmas.noellesroles.game.roles.shinjuku.ShinjukuWeapons;
 import org.agmas.noellesroles.role.ModMeetingRoles;
 import org.agmas.noellesroles.role.ModRoles;
 import org.agmas.noellesroles.role.TraitorAndModifiers;
 import org.agmas.noellesroles.role.vtuber.VtuberRoleItems;
 import org.agmas.noellesroles.role.bouns.BounsRoles;
-import org.agmas.noellesroles.role.touhou.THMiscRoles;
 import org.agmas.noellesroles.role.touhou.THRedHouseRoles;
 import org.agmas.noellesroles.utils.MCItemsUtils;
 import pro.fazeclan.river.stupid_express.constants.SEItems;
@@ -74,6 +75,11 @@ public class RoleInitialItems {
      */
     public static void addInitialItemsForRole(Player player, SRERole role) {
         if (role == null) {
+            return;
+        }
+        if (role == ModRoles.SUKUNA || role == ModRoles.GOJO) {
+            // 返车也走同一发放入口，不重复给武器，不覆盖已有冷却或误杀处置。
+            if (player instanceof ServerPlayer serverPlayer) ShinjukuWeapons.equip(serverPlayer);
             return;
         }
         List<Supplier<ItemStack>> itemSuppliers = RoleInitialItems.INITIAL_ITEMS_MAP.get(role);
@@ -133,6 +139,8 @@ public class RoleInitialItems {
      */
     public static void initializeInitialItems() {
         INITIAL_ITEMS_MAP.clear();
+        INITIAL_ITEMS_MAP.put(ModRoles.SUKUNA, List.of(ModItems.SUKUNA_DISMANTLE::getDefaultInstance));
+        INITIAL_ITEMS_MAP.put(ModRoles.GOJO, List.of(ModItems.GOJO_RED::getDefaultInstance));
 
         {
             // baseball
@@ -350,7 +358,7 @@ public class RoleInitialItems {
         // 警卫初始物品（无开局物品）
         INITIAL_ITEMS_MAP.put(ModRoles.SHERIFF, new ArrayList<>());
 
-        // 鬼眼·杨间通过警长任务奖励领取左轮手枪。
+        // 鬼眼·杨间 初始物品（无开局物品；由任务武器派发获得左轮手枪）
         INITIAL_ITEMS_MAP.put(ModRoles.GHOST_EYE, new ArrayList<>());
 
         // 广播员初始物品 - 对讲机
@@ -487,9 +495,7 @@ public class RoleInitialItems {
         INITIAL_ITEMS_MAP.put(ModRoles.RIVAL_BLADES, rivalBladesItems);
 
         // 把整套初始武器（包括配套弹药）改由任务发放，不改商店与近战装备。
-        for (SRERole role : List.of(TMMRoles.VIGILANTE, ModRoles.LEON, ModRoles.ELF, ModRoles.SWAST,
-                ModRoles.GUEST_GHOST, ModRoles.SEA_KING, ModRoles.STAR_GATHERER, ModRoles.MAGIC_APPRENTICE,
-                ModRoles.DICTATOR, ModRoles.THE_FOOL, BounsRoles.BEST_VIGILANTE, THMiscRoles.SHIKIEIKI,
+        for (SRERole role : List.of(ModRoles.LEON, ModRoles.SEA_KING, ModRoles.MAGIC_APPRENTICE,
                 THRedHouseRoles.MAID_SAKUYA)) {
             TaskWeaponRewards.deferInitialKit(role);
         }
@@ -497,7 +503,6 @@ public class RoleInitialItems {
         TaskWeaponRewards.register(ModRoles.GHOST_EYE, TMMItems.REVOLVER);
         TaskWeaponRewards.register(BounsRoles.SCOUT_CAPTAIN, TMMItems.REVOLVER);
         TaskWeaponRewards.register(ModRoles.CIVIL_POLICE, ModItems.SILENCED_REVOLVER);
-        TaskWeaponRewards.register(ModRoles.PATROLLER, ModItems.PATROLLER_REVOLVER);
     }
 
 }

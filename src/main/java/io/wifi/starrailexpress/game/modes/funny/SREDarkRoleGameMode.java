@@ -14,6 +14,7 @@ import io.wifi.starrailexpress.cca.SREGameRoundEndComponent;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import io.wifi.starrailexpress.cca.SRERoleWorldComponent;
 import io.wifi.starrailexpress.cca.gamemode.CustomRoleGameModeTeamsPlayerComponent;
+import io.wifi.starrailexpress.api.RoleDisplayDisguise;
 import io.wifi.starrailexpress.cca.gamemode.CustomRoleGameModeWorldComponent;
 import io.wifi.starrailexpress.game.GameUtils;
 import io.wifi.starrailexpress.game.GameUtils.WinStatus;
@@ -22,6 +23,8 @@ import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.player.Player;
 import org.agmas.harpymodloader.component.WorldModifierComponent;
 import org.agmas.harpymodloader.modded_murder.PlayerRoleWeightManager;
@@ -186,7 +189,7 @@ public class SREDarkRoleGameMode extends SRECustomRoleGameMode {
         groupCount = Math.min(DarkPickMenu.MAX_GROUPS, names.size());
         targetPool.addAll(names.keySet());
         Collections.shuffle(targetPool);
-        if (groupCount > 0) beginRound(true, selectionStart);
+        if (groupCount > 0) beginRound(true, selectionStart, world);
     }
 
     private List<Integer> availableTargetSlots(UUID chooser) {
@@ -224,8 +227,8 @@ public class SREDarkRoleGameMode extends SRECustomRoleGameMode {
             }
         }
         if (takenSlots.cardinality() == groupEnd) {
-            advanceGroup(now);
-            if (groupIndex >= groupCount && pickingTargets) beginRound(false, now);
+            advanceGroup(now, world);
+            if (groupIndex >= groupCount && pickingTargets) beginRound(false, now, world);
         }
         if (groupIndex < groupCount) {
             syncPickMenus(world);
@@ -242,7 +245,7 @@ public class SREDarkRoleGameMode extends SRECustomRoleGameMode {
         announceGoals(world);
     }
 
-    private void beginRound(boolean targetsRound, long now) {
+    private void beginRound(boolean targetsRound, long now, ServerLevel world) {
         pickingTargets = targetsRound;
         pickOrder.clear();
         pickOrder.addAll(names.keySet());
@@ -251,10 +254,10 @@ public class SREDarkRoleGameMode extends SRECustomRoleGameMode {
         groupIndex = -1;
         groupEnd = 0;
         revealedSlots.clear();
-        advanceGroup(now);
+        advanceGroup(now, world);
     }
 
-    private void advanceGroup(long now) {
+    private void advanceGroup(long now, ServerLevel world) {
         groupIndex++;
         if (groupIndex >= groupCount) return;
         groupStart = groupEnd;
@@ -268,6 +271,21 @@ public class SREDarkRoleGameMode extends SRECustomRoleGameMode {
         }
         phaseDeadline = now + groupSizeTicks + (groupIndex == 0 ? 60 : 0);
         offersDirty = true;
+        notifyTurnStart(world);
+    }
+
+    /**
+     * 「轮到自己」提示音：新一组开始抽选时，给这一组还没选的玩家各播一次
+     * 与职业轮选 / 志愿海选一致的 VILLAGER_YES。
+     */
+    private void notifyTurnStart(ServerLevel world) {
+        if (world == null) return;
+        for (UUID chooser : pickOrder.subList(groupStart, groupEnd)) {
+            if (hasPicked(chooser)) continue;
+            if (world.getPlayerByUUID(chooser) instanceof ServerPlayer player) {
+                RoleUtils.playSound(player, SoundEvents.VILLAGER_YES, SoundSource.MASTER, 1.0f, 1.0f);
+            }
+        }
     }
 
     private int groupSize(int index) {
@@ -337,7 +355,8 @@ public class SREDarkRoleGameMode extends SRECustomRoleGameMode {
     private Component slotLabel(int slot) {
         if (!revealedSlots.get(slot)) return Component.literal("???");
         if (pickingTargets) return Component.literal(names.get(targetPool.get(slot)));
-        SRERole role = pool.get(slot);
+        // 暗牌格子同样按展示替身显示：迷航者完全显示为船长，不当作隐藏职业显示成 ???
+        SRERole role = RoleDisplayDisguise.display(pool.get(slot));
         if (role.isHiddenForRoleRotation()) return Component.literal("???");
         return RoleUtils.getRoleOrModifierNameWithColor(role).copy()
                 .withStyle(style -> style.withHoverEvent(new HoverEvent(HoverEvent.Action.SHOW_TEXT,
@@ -467,9 +486,12 @@ public class SREDarkRoleGameMode extends SRECustomRoleGameMode {
         else if (pairVictory(chooser)) goal = "pair";
         else if (neutral(other)) goal = "neutral";
         else goal = followsKillerVictory(own, other) ? "killer" : "innocent";
+        // 目标职业与自身目标文案按展示替身显示（迷航者显示为船长），判定仍用真实职业
+        SRERole shownOther = RoleDisplayDisguise.display(other);
+        SRERole shownOwn = RoleDisplayDisguise.display(own);
         var message = Component.translatable("gui.sre.dark_pick.goal." + goal,
-                names.get(target), RoleUtils.getRoleOrModifierNameWithColor(other));
-        if (neutral(own)) message.append(" ").append(own.getGoal());
+                names.get(target), RoleUtils.getRoleOrModifierNameWithColor(shownOther));
+        if (neutral(own)) message.append(" ").append(shownOwn.getGoal());
         return message;
     }
 

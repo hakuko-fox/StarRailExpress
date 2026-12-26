@@ -39,8 +39,20 @@ public class CustomModifierData {
     @SerializedName("displayName")
     public String displayName = "";
 
+    /** 详细介绍：U 键介绍页「详细介绍」页签展示的正文（支持 {@code \n} 换行）。 */
     @SerializedName("description")
     public String description = "";
+
+    /**
+     * 简单介绍：U 键介绍页简介（「简单介绍」栏）与多数速览场景展示的文本（支持 {@code \n} 换行）。
+     * 留空时自动使用 {@link #description}（详细介绍）的文本。
+     */
+    @SerializedName("simpleDescription")
+    public String simpleDescription = "";
+
+    /** 故事：U 键介绍页「小故事」页签展示的背景故事（支持 {@code \n} 换行）。 */
+    @SerializedName("story")
+    public String story = "";
 
     /**
      * 自定义标签（可多个）。
@@ -72,6 +84,36 @@ public class CustomModifierData {
      */
     @SerializedName("markerOnly")
     public boolean markerOnly = false;
+
+    /**
+     * 修饰符类型（{@link org.agmas.harpymodloader.modifiers.ModifierType} 的枚举名或 key）：
+     * 正面 / 中性 / 负面 / 转职 / 标记。
+     *
+     * <p>
+     * 留空或写错都按中性（{@code NEUTRAL}）处理；U 键介绍页的「修饰符类型」栏直接显示它。
+     */
+    @SerializedName("modifierType")
+    public String modifierType = "NEUTRAL";
+
+    /**
+     * 连锁型修饰符：类似恋人 / 双重人格 / 双生之子 —— 被分配时还会把<b>同一个</b>修饰符随机分给
+     * 另一名符合「阵营 + 职业 + 互斥」判断的玩家（见 {@code SREModifier#setChainModifier}）。
+     *
+     * <p>
+     * 找不到合格伙伴时会移除本修饰符（不留单只）。
+     */
+    @SerializedName("chainModifier")
+    public boolean chainModifier = false;
+
+    /**
+     * 修饰符绑定（修饰符 id 列表，逗号分隔）：获得本修饰符时<b>必定</b>一并获得这些修饰符
+     * （见 {@code SREModifier#addBoundModifier}）。
+     *
+     * <p>
+     * 被绑定的修饰符同样要满足它自己的阵营 / 职业限制；与本修饰符互斥的绑定会作废。
+     */
+    @SerializedName("boundModifiers")
+    public List<String> boundModifiers = new ArrayList<>();
 
     // ==================== 关联设置（仅作用于介绍页面） ====================
     /** 双向关联职业（职业 id）。 */

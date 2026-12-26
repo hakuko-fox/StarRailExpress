@@ -64,6 +64,7 @@ import org.agmas.harpymodloader.events.ModdedRoleAssigned;
 import org.agmas.harpymodloader.events.ModifierAssigned;
 import org.agmas.harpymodloader.events.OnGamePlayerRolesConfirm;
 import org.agmas.harpymodloader.modded_murder.ForcedRolePlanner;
+import org.agmas.harpymodloader.modded_murder.NeutralRoleDraw;
 import org.agmas.harpymodloader.modded_murder.PlayerRoleAssigner;
 import org.agmas.harpymodloader.modded_murder.LunaYoruAssignments;
 import org.agmas.harpymodloader.modded_murder.PlayerRoleWeightManager;
@@ -379,11 +380,21 @@ public class SREMurderGameMode extends GameMode {
         // 不受刷新数量 / 生成概率 / 玩家修饰符上限限制（等价于内置职业在
         // SRERole#onAssignedModifiers 里自带修饰符，例如 hinanawi_tenshi 自带夜猫子）。
         // 放在随机刷新之后、职业自带修饰符之前，保证不与 onAssignedModifiers 的添加互相覆盖。
+        //
+        // 绑定优先于随机分配：这里会把与绑定修饰符互斥的「随机分配」从临时表里剔除，
+        // 否则两者会同时留在表里，靠 HashSet 的迭代顺序（对象身份哈希）决定谁被
+        // ModifierOpposingHelper 的「后到者优先」顶掉，表现为「绑定修饰符有概率失效」。
+        // 强制修饰符不剔除：强制优先于职业绑定，冲突留给统一应用阶段由强制修饰符顶掉。
+        Map<UUID, Set<SREModifier>> boundRoleGrants = new HashMap<>();
+        Map<UUID, List<SREModifier>> effectiveForcedModifiers = startingRound
+                ? resolvedForcedModifiers.effective() : Map.of();
         for (ServerPlayer player : players) {
             SRERole role = gameWorldComponent.getRole(player.getUUID());
             if (role == null) {
                 continue;
             }
+            Set<SREModifier> forcedForPlayer = new HashSet<>(
+                    effectiveForcedModifiers.getOrDefault(player.getUUID(), List.of()));
             for (SREModifier mod : HMLModifiers.getModifiersBoundToRole(role)) {
                 // 绑定职业只是「必然补发」，不能绕过修饰符自己的适用性限制
                 // （白名单 / 黑名单 / 阵营限制 / 杀手·平民专属 / 警长除外）：
@@ -391,7 +402,9 @@ public class SREMurderGameMode extends GameMode {
                 if (!RoleUtils.isModifierApplicable(mod, role)) {
                     continue;
                 }
+                removeOpposingAssignments(tempModifierAssignments, player.getUUID(), mod, forcedForPlayer);
                 addModifierAssignment(tempModifierAssignments, player.getUUID(), mod);
+                boundRoleGrants.computeIfAbsent(player.getUUID(), k -> new HashSet<>()).add(mod);
             }
         }
 
@@ -405,12 +418,21 @@ public class SREMurderGameMode extends GameMode {
             if (player instanceof ServerPlayer sp)
                 role.onAssignedModifiers(sp, modifiers);
 
-            // 强制修饰符最后应用：强制优先于随机分配与职业绑定修饰符，
-            // 这样互斥时留下的永远是管理员点名要的那个
+            // 应用顺序固定（数值小的先应用，数值大的后应用；互斥冲突里留下的是「后到者」）：
+            // 随机分配 / 职业自带 → 绑定职业补发的修饰符 → 自身声明了「绑定修饰符」的来源修饰符
+            // → 强制修饰符。绑定类必须晚于同批随机修饰符到达，才能兑现「必然获得」：
+            // 运行时的互斥兜底（ModifierOpposingHelper）是「后到者优先」，绑定修饰符若先应用，
+            // 就会被互斥的随机修饰符移除；而在事件里补发的绑定修饰符（ModifierBindingHelper）
+            // 同样要晚于同批随机修饰符才会赢。强制修饰符仍排最后：强制优先于随机与职业绑定。
+            // 同一档内按 identifier 排序，彻底避开 HashSet 迭代顺序（对象身份哈希）带来的随机结果。
             List<SREModifier> ordered = new ArrayList<>(modifiers);
-            ordered.sort(Comparator.comparingInt(
-                    mod -> forcedPlayers.containsKey(mod)
-                            && forcedPlayers.get(mod).contains(playerUuid) ? 1 : 0));
+            Set<SREModifier> boundHere = boundRoleGrants.getOrDefault(playerUuid, Set.of());
+            ordered.sort(Comparator
+                    .comparingInt((SREModifier mod) -> applyPriority(mod, playerUuid, boundHere, forcedPlayers))
+                    .thenComparing(mod -> {
+                        ResourceLocation id = mod.identifier();
+                        return id == null ? "" : id.toString();
+                    }));
 
             for (SREModifier mod : ordered) {
                 worldModifierComponent.addModifier(playerUuid, mod, false);
@@ -463,11 +485,61 @@ public class SREMurderGameMode extends GameMode {
      */
     private static void removeOpposingAssignments(Map<UUID, HashSet<SREModifier>> modifierAssignments, UUID playerUuid,
             SREModifier modifier) {
+        removeOpposingAssignments(modifierAssignments, playerUuid, modifier, Set.of());
+    }
+
+    /**
+     * 把玩家身上与指定修饰符互斥的修饰符从临时分配表里剔除，{@code kept} 里的修饰符除外。
+     *
+     * @param kept 不剔除的修饰符：绑定职业补发时传该玩家的强制修饰符，
+     *             保证「强制优先于职业绑定」（冲突留给统一应用阶段由强制修饰符顶掉），
+     *             传 {@code null} 或空集合表示「不保留任何修饰符」（强制分配的既有口径）
+     */
+    private static void removeOpposingAssignments(Map<UUID, HashSet<SREModifier>> modifierAssignments, UUID playerUuid,
+            SREModifier modifier, Set<SREModifier> kept) {
         Set<SREModifier> playerModifiers = modifierAssignments.get(playerUuid);
         if (playerModifiers == null || playerModifiers.isEmpty() || modifier == null) {
             return;
         }
-        playerModifiers.removeIf(other -> other != null && other != modifier && modifier.isOpposingModifier(other));
+        playerModifiers.removeIf(other -> other != null && other != modifier && modifier.isOpposingModifier(other)
+                && (kept == null || !kept.contains(other)));
+    }
+
+    /**
+     * 修饰符在「统一应用」阶段的优先级：数值小的先应用，数值大的后应用。
+     *
+     * <p>互斥冲突由 {@code ModifierOpposingHelper} 按「后到者优先」在运行时兜底，
+     * 所以优先级同时就是冲突时的胜负顺序：
+     * <ol>
+     * <li>0：随机分配、职业自带（{@code SRERole#onAssignedModifiers} 追加）等；</li>
+     * <li>1：本局「绑定职业」补发的修饰符；</li>
+     * <li>2：自身声明了「绑定修饰符」的来源修饰符 —— 它在 {@code ModifierAssigned} 事件里补发
+     * 被绑定的修饰符，补发出来的修饰符要晚于同批随机修饰符才会赢；</li>
+     * <li>3：强制修饰符（强制优先于随机分配与职业绑定修饰符）。</li>
+     * </ol>
+     *
+     * <p>绑定类之所以必须排在随机类之后：绑定补发（{@code ModifierBindingHelper}）只检查
+     * 「被绑定方与绑定来源」是否互斥，不会看玩家身上已有的随机修饰符；若绑定修饰符先应用，
+     * 就会被后应用的互斥随机修饰符移除，表现为「绑定有概率失效」。
+     *
+     * @param mod        待应用的修饰符
+     * @param playerUuid 正在应用的玩家
+     * @param boundHere  该玩家本局由「绑定职业」补发的修饰符
+     * @param forced     强制修饰符 → 被强制分配的玩家列表
+     * @return 应用优先级（0–3）
+     *
+     * @apiNote 包内可见：供同包的顺序单元测试直接断言；运行时只经 {@code assignModifiers} 的排序使用。
+     */
+    static int applyPriority(SREModifier mod, UUID playerUuid, Set<SREModifier> boundHere,
+            Map<SREModifier, ? extends Collection<UUID>> forced) {
+        Collection<UUID> forcedPlayers = forced.get(mod);
+        if (forcedPlayers != null && forcedPlayers.contains(playerUuid)) {
+            return 3;
+        }
+        if (mod.boundModifiers != null && !mod.boundModifiers.isEmpty()) {
+            return 2;
+        }
+        return boundHere.contains(mod) ? 1 : 0;
     }
 
     private static boolean canAssignModifierToPlayer(SREModifier modifier, ServerPlayer player,
@@ -499,29 +571,15 @@ public class SREMurderGameMode extends GameMode {
         if (isPlaceholderRole(role)) {
             return isUnrestrictedByRole(modifier);
         }
-        if (modifier.canOnlyBeAppliedTo != null && !modifier.canOnlyBeAppliedTo.isEmpty() && role != null
-                && !modifier.canOnlyBeAppliedTo.contains(role)) {
-            return false;
+        // 职业 / 阵营限制统一走 SREModifier#isApplicableTo（与强制修饰符、连锁配对、换职业清理同一口径）
+        if (role == null) {
+            // 职业未知（尚未落定 / 无职业）：只判与职业无关的限制，保持原有宽松行为
+            return modifier.isTeamApplicable(null)
+                    && !(modifier.killerOnly && !RoleTeam.isKiller(null))
+                    && !(modifier.civilianOnly && !RoleTeam.isInnocentCamp(null))
+                    && !(modifier.notVigilante && RoleTeam.isSheriff(null));
         }
-        if (modifier.cannotBeAppliedTo != null && role != null && modifier.cannotBeAppliedTo.contains(role)) {
-            return false;
-        }
-        // 按阵营限制（setCannotAppliedToTeam 黑名单 / setCanOnlyBeAppliedToTeam 白名单）
-        if (!modifier.isTeamApplicable(role)) {
-            return false;
-        }
-        // killerOnly 只给真实杀手阵营（RoleTeam.KILLER），不含杀手方中立；
-        // 其余阵营判断也走真实阵营（RoleTeam），隐藏身份不参与修饰符适用性判定。
-        if (modifier.killerOnly && !RoleTeam.isKiller(role)) {
-            return false;
-        }
-        if (modifier.civilianOnly && !RoleTeam.isInnocentCamp(role)) {
-            return false;
-        }
-        if (modifier.notVigilante && RoleTeam.isSheriff(role)) {
-            return false;
-        }
-        return true;
+        return modifier.isApplicableTo(role);
     }
 
     /** 占位职业：职业选择阶段尚未落定的玩家（见 {@code SpecialGameModeRoles#CUSTOM_PENDING}）。 */
@@ -682,14 +740,14 @@ public class SREMurderGameMode extends GameMode {
             pool.prioritizeCards(players);
         }
         return getAllRoles(killerCount, vigilanteCount, neutralsCount, playerSize, forcedRoleSize, killerPool,
-                neutralsPool, vigilantePool, civilianPool, true, forced, 10, cardRequests, role -> true);
+                neutralsPool, vigilantePool, civilianPool, true, forced, 10, playerSize, cardRequests, role -> true);
     }
 
     public static List<RoleInstance> getAllRoles(int killerCount, int vigilanteCount, int neutralsCount, int playerSize,
             int forcedRoleSize, RoleAssignmentPool killerPool, RoleAssignmentPool neutralsPool,
             RoleAssignmentPool vigilantePool, RoleAssignmentPool civilianPool, boolean haveOccupationRoles) {
         return getAllRoles(killerCount, vigilanteCount, neutralsCount, playerSize, forcedRoleSize, killerPool,
-                neutralsPool, vigilantePool, civilianPool, haveOccupationRoles, List.of());
+                neutralsPool, vigilantePool, civilianPool, haveOccupationRoles, ForcedRolePlanner.ForcedSet.empty());
     }
 
     public static List<RoleInstance> getAllRoles(int killerCount, int vigilanteCount, int neutralsCount, int playerSize,
@@ -720,9 +778,10 @@ public class SREMurderGameMode extends GameMode {
             RoleAssignmentPool vigilantePool, RoleAssignmentPool civilianPool, boolean haveOccupationRoles,
             List<SRERole> forcedRoles,
             int maxDepth) {
+        // 旧的外部池入口供非谋杀模式（门）和局部递归补抽使用，playerSize 不是实际参局人数。
         return getAllRoles(killerCount, vigilanteCount, neutralsCount, playerSize, forcedRoleSize, killerPool,
                 neutralsPool, vigilantePool, civilianPool, haveOccupationRoles,
-                ForcedRolePlanner.ForcedSet.of(forcedRoles), maxDepth);
+                ForcedRolePlanner.ForcedSet.of(forcedRoles), maxDepth, 0);
     }
 
     /**
@@ -735,7 +794,17 @@ public class SREMurderGameMode extends GameMode {
             ForcedRolePlanner.ForcedSet forced,
             int maxDepth) {
         return getAllRoles(killerCount, vigilanteCount, neutralsCount, playerSize, forcedRoleSize, killerPool,
-                neutralsPool, vigilantePool, civilianPool, haveOccupationRoles, forced, maxDepth, Map.of(), role -> true);
+                neutralsPool, vigilantePool, civilianPool, haveOccupationRoles, forced, maxDepth, playerSize);
+    }
+
+    /** 单选轮抽会增加候选，人数门槛必须使用实际参局人数而不是池容量。 */
+    public static List<RoleInstance> getAllRoles(int killerCount, int vigilanteCount, int neutralsCount, int playerSize,
+            int forcedRoleSize, RoleAssignmentPool killerPool, RoleAssignmentPool neutralsPool,
+            RoleAssignmentPool vigilantePool, RoleAssignmentPool civilianPool, boolean haveOccupationRoles,
+            ForcedRolePlanner.ForcedSet forced, int maxDepth, int participants) {
+        return getAllRoles(killerCount, vigilanteCount, neutralsCount, playerSize, forcedRoleSize, killerPool,
+                neutralsPool, vigilantePool, civilianPool, haveOccupationRoles, forced, maxDepth, participants,
+                Map.of(), role -> true);
     }
 
     protected static List<RoleInstance> getAllRoles(int killerCount, int vigilanteCount, int neutralsCount,
@@ -752,6 +821,17 @@ public class SREMurderGameMode extends GameMode {
             int playerSize, int forcedRoleSize, RoleAssignmentPool killerPool, RoleAssignmentPool neutralsPool,
             RoleAssignmentPool vigilantePool, RoleAssignmentPool civilianPool, boolean haveOccupationRoles,
             ForcedRolePlanner.ForcedSet forced, int maxDepth, Map<Integer, Integer> cardRequests,
+            java.util.function.Predicate<SRERole> allowFallbackRole) {
+        // 旗标模式使用独立的阵营名额和可用职业列表，不套用谋杀模式的中立分组。
+        return getAllRoles(killerCount, vigilanteCount, neutralsCount, playerSize, forcedRoleSize, killerPool,
+                neutralsPool, vigilantePool, civilianPool, haveOccupationRoles, forced, maxDepth, 0,
+                cardRequests, allowFallbackRole);
+    }
+
+    private static List<RoleInstance> getAllRoles(int killerCount, int vigilanteCount, int neutralsCount,
+            int playerSize, int forcedRoleSize, RoleAssignmentPool killerPool, RoleAssignmentPool neutralsPool,
+            RoleAssignmentPool vigilantePool, RoleAssignmentPool civilianPool, boolean haveOccupationRoles,
+            ForcedRolePlanner.ForcedSet forced, int maxDepth, int participants, Map<Integer, Integer> cardRequests,
             java.util.function.Predicate<SRERole> allowFallbackRole) {
         ForcedRolePlanner.ForcedSet forcedSet = forced == null ? ForcedRolePlanner.ForcedSet.empty() : forced;
         for (var role : forcedSet.primaries()) {
@@ -780,6 +860,8 @@ public class SREMurderGameMode extends GameMode {
         // 警卫的重复上限已在 6 参数重载建池前设置；此处再改 ROLE_MAX 对本局池无效。
         List<SRERole> assignedVigilantes = vigilantePool.selectRoles(vigilanteCount);
 
+        NeutralRoleDraw neutralDraw = haveOccupationRoles
+                ? NeutralRoleDraw.forRound(participants, neutralsCount, forcedSet) : null;
         List<SRERole> assignedNatures = new ArrayList<>();
         List<Integer> neutralCardTypes = new ArrayList<>();
         for (int type : List.of(2, 3)) {
@@ -788,10 +870,15 @@ public class SREMurderGameMode extends GameMode {
             }
         }
         Collections.shuffle(neutralCardTypes);
-        for (int type : neutralCardTypes) {
-            reserveCardRoles(assignedNatures, neutralsPool, neutralsCount, 1, type);
+        // 小局仍按原顺序抽；大局先等杀手、警长（含零占位补抽）确定，再预留他们绑定的中立。
+        if (neutralDraw == null) {
+            for (int type : neutralCardTypes) {
+                reserveCardRoles(assignedNatures, neutralsPool, neutralsCount, 1, type);
+            }
+            assignedNatures.addAll(neutralsPool.selectRoles(neutralsCount - assignedNatures.size()));
+        } else {
+            neutralsPool.prioritizeNeutralCards(neutralCardTypes);
         }
-        assignedNatures.addAll(neutralsPool.selectRoles(neutralsCount - assignedNatures.size()));
 
         // 处理 setOccupiedRoleCount(0) 的职业：这些职业不占用原有杀手/中立/警长名额，
         // 而是替换一个平民位。统计各阵营中 occupied=0 的数量，额外补充同阵营职业并减少平民数。
@@ -806,7 +893,7 @@ public class SREMurderGameMode extends GameMode {
         if (zeroVigilantes > 0) {
             assignedVigilantes.addAll(vigilantePool.selectRoles((int) zeroVigilantes));
         }
-        if (zeroNeutrals > 0) {
+        if (neutralDraw == null && zeroNeutrals > 0) {
             assignedNatures.addAll(neutralsPool.selectRoles((int) zeroNeutrals));
         }
 
@@ -814,13 +901,19 @@ public class SREMurderGameMode extends GameMode {
         // 缺额随后会被算进 civilianCount 变成平民，使警长阵营少于目标。
         // 按“占用槽位数”而不是“角色实例数”补满：独裁者等职业一人占 2 位，
         // 若按实例数补会把本来已经占满的 2 位误判为缺 1 位，多补一个警卫。
-        SRERole fallbackVigilante = vigilanteFallback();
-        int fallbackSlots = fallbackVigilante == null ? 0 : Math.max(1, fallbackVigilante.getOccupiedRoleCount());
         int assignedVigilanteSlots = getOccupiedSlotCount(assignedVigilantes);
+        SRERole fallbackVigilante = assignedVigilanteSlots < vigilanteCount ? vigilanteFallback() : null;
+        int fallbackSlots = fallbackVigilante == null ? 0 : Math.max(1, fallbackVigilante.getOccupiedRoleCount());
         while (fallbackVigilante != null && allowFallbackRole.test(fallbackVigilante)
                 && fallbackSlots > 0 && assignedVigilanteSlots < vigilanteCount) {
             assignedVigilantes.add(fallbackVigilante);
             assignedVigilanteSlots += fallbackSlots;
+        }
+        List<SRERole> specialRoles = new ArrayList<>(assignedKillers);
+        specialRoles.addAll(assignedVigilantes);
+        if (neutralDraw != null) {
+            int room = playerSize - forcedRoleSize - NeutralRoleDraw.playerCount(specialRoles);
+            assignedNatures.addAll(neutralDraw.select(neutralsPool, specialRoles, room));
         }
 
         // ===== 领袖特判 =====
@@ -830,8 +923,9 @@ public class SREMurderGameMode extends GameMode {
         // 其余好人方中立职业一律不可。
         // 若本次抽选出的中立职业中，除领袖外没有任何可招募对象，说明本局领袖必然空放技能，
         // 将其从池中移除，并补抽等量的中立职业（排除领袖），保证中立名额数量不变。
-        long leaderDrawn = assignedNatures.stream()
-                .filter(r -> r != null && ModRoles.LEADER_ID.equals(r.identifier())).count();
+        // 分组池在抽取时已按原配额处理领袖及补抽。以下保留小局的原有规则。
+        long leaderDrawn = neutralDraw != null ? 0 : assignedNatures.stream()
+                .filter(r -> ForcedRolePlanner.isLeaderRole(r) && ModRoles.LEADER_ID.equals(r.identifier())).count();
         if (leaderDrawn > 0) {
             boolean hasRecruitableNeutral = assignedNatures.stream()
                     .anyMatch(r -> r != null && !ModRoles.LEADER_ID.equals(r.identifier())
@@ -851,7 +945,9 @@ public class SREMurderGameMode extends GameMode {
         // 这样被作废的玩家仍然能正常拿到职业，池子里也不会多出空缺。
         int effectiveForcedRoleSize = forcedRoleSize;
         if (!forcedSet.safePrimaries().isEmpty()) {
-            boolean hasRecruitableNeutral = assignedNatures.stream()
+            boolean hasRecruitableNeutral = neutralDraw != null
+                    ? neutralDraw.hasRecruit(assignedNatures) || neutralDraw.hasRecruit(specialRoles)
+                    : assignedNatures.stream()
                     .anyMatch(r -> r != null && !ModRoles.LEADER_ID.equals(r.identifier())
                             && org.agmas.noellesroles.game.roles.neutral.leader.LeaderFollowerEffects
                                     .isRecruitableRole(r));
@@ -862,9 +958,17 @@ public class SREMurderGameMode extends GameMode {
                     }
                     forcedSet.markVoided(safePrimary);
                     int slots = Math.max(1, ForcedRolePlanner.slotCount(safePrimary));
-                    neutralsCount += slots;
-                    assignedNatures.addAll(neutralsPool.selectRoles(slots,
-                            r -> r != null && !ModRoles.LEADER_ID.equals(r.identifier())));
+                    if (neutralDraw == null) {
+                        assignedNatures.addAll(neutralsPool.selectRoles(slots,
+                                r -> r != null && !ModRoles.LEADER_ID.equals(r.identifier())));
+                    } else {
+                        neutralDraw.release(safePrimary);
+                        neutralsPool.excludeRole(safePrimary);
+                        List<SRERole> retained = new ArrayList<>(specialRoles);
+                        retained.addAll(assignedNatures);
+                        int room = playerSize - effectiveForcedRoleSize + 1 - NeutralRoleDraw.playerCount(retained);
+                        assignedNatures.addAll(neutralDraw.select(neutralsPool, retained, room));
+                    }
                     effectiveForcedRoleSize -= 1;
                     Harpymodloader.LOGGER.warn("[ForceRole] safe 强制职业 {} 场上没有可被招募的中立，已作废",
                             safePrimary.identifier().toString());
@@ -873,7 +977,8 @@ public class SREMurderGameMode extends GameMode {
         }
 
         // 第三步：计算平民数量（只分配基础非平民角色，不包含补充的平民角色）
-        int assignedSpecialCount = assignedKillers.size() + assignedVigilantes.size() + assignedNatures.size();
+        specialRoles.addAll(assignedNatures);
+        int assignedSpecialCount = neutralDraw == null ? specialRoles.size() : NeutralRoleDraw.playerCount(specialRoles);
         int civilianCount = playerSize - assignedSpecialCount - effectiveForcedRoleSize;
 
         civilianPool.setIgnoreRoleOccupiedCount(true);
@@ -889,10 +994,7 @@ public class SREMurderGameMode extends GameMode {
         }
 
         // 第四步：合并所有分配的角色（包括处理关联角色）
-        List<SRERole> allRoles = new ArrayList<>();
-        allRoles.addAll(assignedKillers);
-        allRoles.addAll(assignedVigilantes);
-        allRoles.addAll(assignedNatures);
+        List<SRERole> allRoles = new ArrayList<>(specialRoles);
         allRoles.addAll(assignedCivilians);
 
         // 展开关联角色
@@ -910,7 +1012,7 @@ public class SREMurderGameMode extends GameMode {
         // 不展开，仅在父级展开
         List<RoleInstance> newRoleInstantList = RoleAssignmentManager.removeOpposingJobs(roleInstantList, killerPool,
                 neutralsPool,
-                vigilantePool, civilianPool, false, maxDepth);
+                vigilantePool, civilianPool, false, maxDepth, neutralDraw);
         List<RoleInstance> resultRoleInstances = newRoleInstantList;
         if (haveOccupationRoles) {
             newRoleInstantList.sort(Comparator.comparing(instance -> requested.test(instance.role())));
@@ -926,7 +1028,8 @@ public class SREMurderGameMode extends GameMode {
                     }
                 }
             }
-            resultRoleInstances = RoleAssignmentManager.expandWithCompanionRoles(newRoleInstantList, protectedRoleIds);
+            resultRoleInstances = RoleAssignmentManager.expandWithCompanionRoles(newRoleInstantList, protectedRoleIds,
+                    neutralDraw != null);
         }
         int needCivilian = (playerSize - effectiveForcedRoleSize) - resultRoleInstances.size();
         if (needCivilian > 0) {

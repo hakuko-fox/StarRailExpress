@@ -64,6 +64,7 @@ import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -179,6 +180,9 @@ public final class BackpackManager {
             if (reservation == null || !entry.loaded) return;
             var result = pending.settle(id, entry.state, () -> markDirty(null, entry));
             if (result == CardSettlement.Result.NONE) return;
+            if (result == CardSettlement.Result.SUCCESS && reservation.card() == FactionCardType.CUSTOM) {
+                flushAfterMutation(entry);
+            }
             // 通知失败不能重扣卡，也不能中断其他玩家的结算。
             ServerPlayer player = server.getPlayerList().getPlayer(id);
             if (player == null) return;
@@ -397,7 +401,9 @@ public final class BackpackManager {
         /** 自定义卡必须带上目标阵营（命令里漏参数或传了非法阵营）。 */
         NEEDS_TARGET,
         /** 自定义卡指定的职业不在玩家今日的个人职业池里（或已经不是合法可选职业）。 */
-        ROLE_NOT_IN_DAILY_POOL
+        ROLE_NOT_IN_DAILY_POOL,
+        /** 自定义卡指定的职业仍在该玩家的成功兑现冷却中。 */
+        ROLE_ON_COOLDOWN
     }
 
     /** 固定目标阵营卡：目标就是卡自己的阵营。 */
@@ -410,7 +416,7 @@ public final class BackpackManager {
     }
 
     /**
-     * 使用自定义卡并指定一个<b>具体职业</b>：目标必须落在该玩家今日的个人 30 职业池里。
+     * 使用自定义卡并指定一个<b>具体职业</b>：目标必须落在该玩家今日的个人职业池里。
      *
      * <p>
      * 不写管理员强制表；只优先分配本局合法的职业实例，分不到则退卡。
@@ -436,6 +442,9 @@ public final class BackpackManager {
         }
         if (FactionCardCooldown.isOnCooldown(entry.state, consumed)) {
             return ActivateResult.ON_COOLDOWN;
+        }
+        if (FactionCardCooldown.isCustomRoleOnCooldown(entry.state, role.identifier())) {
+            return ActivateResult.ROLE_ON_COOLDOWN;
         }
         if (!entry.state.reserveCustomRole(role.identifier().toString(),
                 PlayerRoleWeightManager.getRoleType(role), System.currentTimeMillis())) {
@@ -468,7 +477,120 @@ public final class BackpackManager {
 
     public static List<String> dailyRolePool(UUID uuid) {
         long day = CustomCardRolePool.dayIndex(System.currentTimeMillis());
-        return CustomCardRolePool.build(uuid, day, selectableRoleIds(), SREConfig.instance().customCardDailyRoleCount);
+        return CustomCardRolePool.build(uuid, day, selectableRoleIds(), effectiveDailyRoleCount(uuid));
+    }
+
+    /** 玩家自定义卡每日职业池的容量上限覆盖值；0 表示跟随全局配置。 */
+    public static int customCardRolePoolLimit(UUID uuid) {
+        return getEntry(uuid).state.customCardDailyRoleCount;
+    }
+
+    /** 玩家今日职业池实际使用的容量：个人覆盖优先，其次全局配置，最后默认值。 */
+    public static int effectiveDailyRoleCount(UUID uuid) {
+        int override = customCardRolePoolLimit(uuid);
+        if (override > 0) {
+            return override;
+        }
+        int configured = SREConfig.instance().customCardDailyRoleCount;
+        return configured > 0 ? configured : CustomCardRolePool.DEFAULT_SIZE;
+    }
+
+    /**
+     * 设置单个玩家的自定义卡每日职业池容量上限（0 = 跟随全局配置），写入其背包数据并
+     * 经由背包分区持久化到数据库，同时立即向该玩家下发新的今日职业池。
+     */
+    public static void setCustomCardRolePoolLimit(ServerPlayer player, int limit) {
+        Entry entry = getEntry(player.getUUID());
+        entry.state.customCardDailyRoleCount = Math.max(0,
+                Math.min(CustomCardRolePool.MAX_SIZE, limit));
+        markDirty(player, entry);
+        sendPendingCard(player);
+        flushAfterMutation(entry);
+    }
+
+    // ====================== 自定义卡的职业冷却 ======================
+
+    /** 玩家自定义卡职业冷却时长的个人覆盖值（分钟）；{@code null} 表示跟随全局配置。 */
+    public static Integer customCardCooldownOverrideMinutes(UUID uuid) {
+        return getEntry(uuid).state.customCardCooldownMinutes;
+    }
+
+    /** 玩家当前实际生效的自定义卡职业冷却分钟数（个人覆盖优先，其次全局配置）。 */
+    public static int effectiveCustomCardCooldownMinutes(UUID uuid) {
+        return FactionCardCooldown.effectiveCustomRoleCooldownMinutes(getEntry(uuid).state);
+    }
+
+    public static long remainingCustomCardRoleCooldownMs(ServerPlayer player, ResourceLocation roleId) {
+        return player == null || roleId == null ? 0L
+                : remainingCustomCardRoleCooldownMs(player.getUUID(), roleId);
+    }
+
+    public static long remainingCustomCardRoleCooldownMs(UUID uuid, ResourceLocation roleId) {
+        return FactionCardCooldown.remainingCustomRoleMs(getEntry(uuid).state, roleId);
+    }
+
+    public static boolean isCustomCardRoleOnCooldown(ServerPlayer player, ResourceLocation roleId) {
+        return remainingCustomCardRoleCooldownMs(player, roleId) > 0L;
+    }
+
+    /**
+     * 设置单个玩家自定义卡成功兑现后的职业冷却分钟数（0 = 关闭；限制在
+     * 0..{@link FactionCardCooldown#MAX_CUSTOM_CARD_COOLDOWN_MINUTES}）。覆盖值写入背包分区并持久化。
+     */
+    public static void setCustomCardCooldownMinutes(ServerPlayer player, int minutes) {
+        Entry entry = getEntry(player.getUUID());
+        entry.state.customCardCooldownMinutes = Math.max(0,
+                Math.min(FactionCardCooldown.MAX_CUSTOM_CARD_COOLDOWN_MINUTES, minutes));
+        markDirty(player, entry);
+        flushAfterMutation(entry);
+    }
+
+    /** 清除单个玩家的冷却时长覆盖，恢复为跟随全局配置。 */
+    public static void resetCustomCardCooldownMinutes(ServerPlayer player) {
+        Entry entry = getEntry(player.getUUID());
+        entry.state.customCardCooldownMinutes = null;
+        markDirty(player, entry);
+        flushAfterMutation(entry);
+    }
+
+    /**
+     * 重置单个玩家当前全部自定义卡职业冷却记录（同时清理旧版自定义卡种时间戳）。
+     * 不改变其冷却时长覆盖；返回清除的职业记录条数。
+     */
+    public static int resetCustomCardCooldowns(ServerPlayer player) {
+        Entry entry = getEntry(player.getUUID());
+        int cleared = entry.state.clearCustomCardCooldowns();
+        markDirty(player, entry);
+        flushAfterMutation(entry);
+        return cleared;
+    }
+
+    /** 当前仍在冷却中的自定义卡职业及剩余毫秒数（供指令查看，不含已过期记录）。 */
+    public static Map<ResourceLocation, Long> activeCustomCardRoleCooldowns(UUID uuid, long now) {
+        Map<ResourceLocation, Long> active = new LinkedHashMap<>();
+        BackpackState state = getEntry(uuid).state;
+        if (state.customCardRoleLastUsedAt == null) {
+            return active;
+        }
+        for (String roleId : state.customCardRoleLastUsedAt.keySet()) {
+            ResourceLocation id = ResourceLocation.tryParse(roleId);
+            if (id == null) {
+                continue;
+            }
+            long remaining = FactionCardCooldown.remainingCustomRoleMs(state, id, now);
+            if (remaining > 0L) {
+                active.put(id, remaining);
+            }
+        }
+        return active;
+    }
+
+    private static void flushAfterMutation(Entry entry) {
+        // 没有远端基线或正在同步时，沿用背包日志的周期重试。
+        if (entry.loaded && entry.dirty && entry.expectedRevisions != null
+                && !entry.loadInFlight && entry.write == null && canSyncNow()) {
+            startWrite(entry);
+        }
     }
 
     /** Re-evaluate the live configuration; maxSpawn and enableChance can change without registry changes. */
@@ -1129,6 +1251,7 @@ public final class BackpackManager {
                             send(player, entry);
                             if (!wasLoaded || previous.pendingFactionCard != entry.state.pendingFactionCard
                                     || !previous.pendingCustomRoleId.equals(entry.state.pendingCustomRoleId)
+                                    || previous.customCardDailyRoleCount != entry.state.customCardDailyRoleCount
                                     || previous.pendingFactionCardRoleType() != entry.state.pendingFactionCardRoleType()) {
                                 sendPendingCard(player);
                             }
@@ -1337,7 +1460,8 @@ public final class BackpackManager {
         var config = SREConfig.instance();
         long window = FactionCardCooldown.durationMs(config.enableFactionCardTypeCooldown,
                 config.factionCardTypeCooldownMinutes);
-        String snapshot = snapshotIfLoaded(entry.state, entry.updatedAt, entry.loaded, System.currentTimeMillis(), window);
+        String snapshot = snapshotIfLoaded(entry.state, entry.updatedAt, entry.loaded, System.currentTimeMillis(),
+                window, config.customCardRoleCooldownMinutes);
         if (snapshot != null) {
             ServerPlayNetworking.send(player, new PlayerDataPartSyncPayload(player.getUUID(), PART, snapshot, entry.updatedAt));
         }
@@ -1348,12 +1472,21 @@ public final class BackpackManager {
     }
 
     static String snapshotIfLoaded(BackpackState state, long updatedAt, boolean loaded, long serverTime, long window) {
+        return snapshotIfLoaded(state, updatedAt, loaded, serverTime, window,
+                FactionCardCooldown.DEFAULT_CUSTOM_CARD_COOLDOWN_MINUTES);
+    }
+
+    static String snapshotIfLoaded(BackpackState state, long updatedAt, boolean loaded, long serverTime, long window,
+            int configuredRoleMinutes) {
         if (!loaded) return null;
         state.version = updatedAt;
         var json = CLIENT_GSON.toJsonTree(state.normalized()).getAsJsonObject();
         if (serverTime > 0) {
             json.addProperty("cooldownServerTime", serverTime);
             json.addProperty("cooldownWindowMs", window);
+            // 客户端只接收生效值，服务端存档仍区分个人覆盖和跟随全局配置。
+            json.addProperty("customCardCooldownMinutes",
+                    FactionCardCooldown.effectiveCustomRoleCooldownMinutes(state, configuredRoleMinutes));
         }
         return CLIENT_GSON.toJson(json);
     }
