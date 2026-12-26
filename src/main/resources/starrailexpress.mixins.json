@@ -49,6 +49,7 @@
     "item.ItemStackMixin",
     "item.ServerItemCooldownsMixin",
     "item.UseItemProgressionMixin",
+    "item.ItemUseOnModifierMixin",
     "network.ClickAntiCheatMixin",
     "network.NetworkStatisticsMixin",
     "network.ServerListFixMixin",
