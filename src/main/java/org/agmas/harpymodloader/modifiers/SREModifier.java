@@ -55,6 +55,14 @@ public class SREModifier extends SREAbstractInfoClass {
     public boolean civilianOnly = false;
     public boolean notVigilante = false;
     /**
+     * 阵营修饰符标记：拥有本修饰符的玩家会被纳入这个阵营（见 {@link #setCampMark(RoleTeam)}）。
+     *
+     * <p>
+     * 只接受 {@link RoleTeam#CIVILIAN}（平民阵营）与 {@link RoleTeam#KILLER}（杀手阵营），
+     * 其它阵营一律拒绝；默认 {@code null} 表示不标记。
+     */
+    private RoleTeam campMark = null;
+    /**
      * 绑定职业：拥有这些职业的玩家在分配修饰符时<b>必然</b>拿到本修饰符。
      *
      * <p>
@@ -622,6 +630,23 @@ public class SREModifier extends SREAbstractInfoClass {
      * @param role 目标职业；{@code null} 时返回 {@code false}
      */
     public boolean isApplicableTo(SRERole role) {
+        return isApplicableTo(role, role);
+    }
+
+    /**
+     * 玩家维度的适用性判定（开局分配 / 连锁配对 / 绑定补发 / 强制修饰符都走这个重载）。
+     *
+     * <p>职业白名单与黑名单按玩家的<b>能力职业</b>（{@code role}）判定；阵营限制
+     * （平民专属 / 杀手专属 / 警长除外 / 阵营白黑名单）按玩家的<b>实际阵营</b>
+     * （{@code campRole}，取自 {@code SREGameWorldComponent#getAllegianceRole}）判定。
+     *
+     * <p>例如潜伏中的迷途船长：能力职业是船长（平民），实际阵营是杀手 —— 按杀手阵营筛修饰符，
+     * 于是不会再被分到平民专属的修饰符（远征队等），杀手专属的修饰符也不会被阵营判定挡住。
+     *
+     * @param role     玩家的能力职业
+     * @param campRole 玩家的实际阵营职业；{@code null} 时退回 {@code role}
+     */
+    public boolean isApplicableTo(SRERole role, SRERole campRole) {
         if (role == null) {
             return false;
         }
@@ -631,17 +656,45 @@ public class SREModifier extends SREAbstractInfoClass {
         if (this.cannotBeAppliedTo != null && this.cannotBeAppliedTo.contains(role)) {
             return false;
         }
+        return isCampApplicable(campRole == null ? role : campRole);
+    }
+
+    /**
+     * 阵营限制判定：平民专属 / 杀手专属 / 警长除外 → {@link #isTeamApplicable}。
+     *
+     * <p>判定对象是玩家的实际阵营（{@link RoleTeam} 权威口径，隐藏身份不参与）。
+     *
+     * @param campRole 玩家的实际阵营职业
+     */
+    public boolean isCampApplicable(SRERole campRole) {
         // 阵营判定统一走真实阵营（RoleTeam，不看隐藏身份）；killerOnly 只给真实杀手阵营
-        if (this.civilianOnly && !RoleTeam.isInnocentCamp(role)) {
+        if (this.civilianOnly && !RoleTeam.isInnocentCamp(campRole)) {
             return false;
         }
-        if (this.killerOnly && !RoleTeam.isKiller(role)) {
+        if (this.killerOnly && !RoleTeam.isKiller(campRole)) {
             return false;
         }
-        if (this.notVigilante && RoleTeam.isSheriff(role)) {
+        if (this.notVigilante && RoleTeam.isSheriff(campRole)) {
             return false;
         }
-        return isTeamApplicable(role);
+        return isTeamApplicable(campRole);
+    }
+
+    /**
+     * 本修饰符是否属于「按阵营划分」的修饰符：平民专属 / 杀手专属 / 警长除外，
+     * 或声明了阵营白名单 / 黑名单（{@link #canOnlyBeAppliedToTeams} / {@link #cannotBeAppliedToTeams}）。
+     *
+     * <p>给「特殊潜伏职业」的过滤用：迷航者在船长阶段虽然按杀手阵营登记（所以要挡掉平民专属的），
+     * 但他终究是潜伏者 —— 平民专属与杀手专属的修饰符一律不发，只有按职业划分的限制照常生效。
+     */
+    public boolean isTeamScoped() {
+        if (this.civilianOnly || this.killerOnly || this.notVigilante) {
+            return true;
+        }
+        if (this.canOnlyBeAppliedToTeams != null && !this.canOnlyBeAppliedToTeams.isEmpty()) {
+            return true;
+        }
+        return this.cannotBeAppliedToTeams != null && !this.cannotBeAppliedToTeams.isEmpty();
     }
 
     // ==================== 职业白 / 黑名单（职业互斥） ====================
@@ -1082,6 +1135,50 @@ public class SREModifier extends SREAbstractInfoClass {
         return false;
     }
 
+    // ==================== 阵营修饰符标记 ====================
+
+    /**
+     * 阵营修饰符标记：声明「拥有本修饰符的玩家被纳入哪个阵营」，默认没有。
+     *
+     * <p>
+     * 与 {@link #civilianOnly} / {@link #killerOnly}（限制修饰符<b>发给谁</b>）不同，本方法决定
+     * <b>拿到之后</b>的阵营归属：玩家一旦持有本修饰符，所有走权威阵营判定的地方
+     * （{@link RoleTeam#isKiller(SRERole)}、{@link RoleTeam#isKillerTeam(SRERole)}、
+     * {@link RoleTeam#isInnocentCamp(SRERole)}、{@link RoleTeam#isInnocentTeam(SRERole)}
+     * 以及它们挂在 {@code SREGameWorldComponent#getAllegianceRole} 上的玩家维度入口）都会把他
+     * 按该阵营对待，能力职业不变。
+     *
+     * <p>
+     * 只接受 {@link RoleTeam#KILLER}（杀手阵营）与 {@link RoleTeam#CIVILIAN}（平民阵营），
+     * 其余阵营（警长 / 中立及其细分）一律拒绝；传 {@code null} 表示取消标记。
+     *
+     * @param team 要纳入的阵营，只能为 {@code KILLER} 或 {@code CIVILIAN}；{@code null} 取消标记
+     * @return this
+     * @throws IllegalArgumentException 传入了杀手 / 平民以外的阵营
+     */
+    public SREModifier setCampMark(RoleTeam team) {
+        if (team == null) {
+            this.campMark = null;
+            return this;
+        }
+        if (team != RoleTeam.KILLER && team != RoleTeam.CIVILIAN) {
+            throw new IllegalArgumentException(
+                    "campMark only accepts RoleTeam.KILLER or RoleTeam.CIVILIAN, got: " + team);
+        }
+        this.campMark = team;
+        return this;
+    }
+
+    /** 阵营修饰符标记：拥有本修饰符的玩家被纳入的阵营；未设置时为 {@code null}。 */
+    public RoleTeam getCampMark() {
+        return this.campMark;
+    }
+
+    /** 是否声明了阵营修饰符标记（默认没有）。 */
+    public boolean hasCampMark() {
+        return this.campMark != null;
+    }
+
     /**
      * 是否是"其它模式"的修饰符（用于U键职业介绍页面的模式筛选）
      * 
@@ -1102,6 +1199,24 @@ public class SREModifier extends SREAbstractInfoClass {
         if (isOtherModeRole)
             this.canSetSpawnInfoInConfig = false;
         this.addFlag("inner.other_gamemode");
+        return this;
+    }
+
+    /**
+     * 标记此修饰符「仅生成在以下模式」的修饰符（可填多个模式路径或完整 ID）。
+     *
+     * <p>只做标记与判断，不改变实际刷出逻辑；U 键介绍据此自动生成分类并索引到模式页。
+     */
+    @Override
+    public SREModifier setExclusiveModes(String... modes) {
+        super.setExclusiveModes(modes);
+        return this;
+    }
+
+    /** 追加一个「仅生成在以下模式」标记。 */
+    @Override
+    public SREModifier addExclusiveMode(String mode) {
+        super.addExclusiveMode(mode);
         return this;
     }
 

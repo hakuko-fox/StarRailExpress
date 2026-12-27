@@ -121,7 +121,8 @@ public final class ProgressionCommand {
             return 1;
         }
         if (result == ActivateResult.ON_COOLDOWN || result == ActivateResult.ROLE_ON_COOLDOWN
-                || result == ActivateResult.ALREADY_ACTIVE || result == ActivateResult.NO_CARD) {
+                || result == ActivateResult.ALREADY_ACTIVE || result == ActivateResult.NO_CARD
+                || result == ActivateResult.INSUFFICIENT_CARDS) {
             BackpackManager.resend(player);
         }
         Component message = switch (result) {
@@ -144,6 +145,9 @@ public final class ProgressionCommand {
             }
             case ALREADY_ACTIVE -> Component.translatable("message.sre.progression.faction_card_already_active");
             case NEEDS_TARGET -> Component.translatable("message.sre.progression.faction_card_needs_target");
+            case INSUFFICIENT_CARDS -> Component.translatable(
+                    "message.sre.progression.custom_card_not_enough_for_doubled",
+                    BackpackManager.CUSTOM_CARD_DAILY_NORMAL_USES, BackpackManager.CUSTOM_CARD_DOUBLED_COST);
             case ROLE_NOT_IN_DAILY_POOL -> Component.translatable(
                     "message.sre.progression.custom_card_role_not_in_pool", rawTarget == null ? "" : rawTarget);
             case INVALID, SUCCESS -> Component.translatable("message.sre.progression.faction_card_activate_failed",

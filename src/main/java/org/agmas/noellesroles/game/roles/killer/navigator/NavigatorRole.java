@@ -10,7 +10,6 @@ import io.wifi.starrailexpress.cca.SREPlayerShopComponent;
 import io.wifi.starrailexpress.cca.SREWorldBlackoutComponent;
 import io.wifi.starrailexpress.event.AllowGameEnd;
 import io.wifi.starrailexpress.event.AllowPlayerWin;
-import io.wifi.starrailexpress.event.RoleAllegianceEvents;
 import io.wifi.starrailexpress.event.GameplayExtensionEvents;
 import io.wifi.starrailexpress.event.SurvivingCountEvents;
 import io.wifi.starrailexpress.event.OnKillPlayerTriggered;
@@ -45,6 +44,7 @@ import org.agmas.harpymodloader.Harpymodloader;
 import org.agmas.harpymodloader.component.WorldModifierComponent;
 import org.agmas.harpymodloader.events.OnGamePlayerRolesConfirm;
 import org.agmas.harpymodloader.modded_murder.RoleAssignmentPool;
+import org.agmas.harpymodloader.modifiers.SREModifier;
 import org.agmas.noellesroles.Noellesroles;
 import org.agmas.noellesroles.content.item.NavigatorLanternItem;
 import org.agmas.noellesroles.game.modifier.NRModifiers;
@@ -187,9 +187,57 @@ public class NavigatorRole extends NormalRole {
         }
         SREGameWorldComponent game = SREGameWorldComponent.KEY.maybeGet(level).orElse(null);
         WorldModifierComponent modifiers = WorldModifierComponent.KEY.maybeGet(level).orElse(null);
-        return game != null && modifiers != null
-                && game.isRole(playerId, ModRoles.CONDUCTOR)
-                && modifiers.isModifier(playerId, NRModifiers.LOST_WAY);
+        if (game == null || modifiers == null || !game.isRole(playerId, ModRoles.CONDUCTOR)) {
+            return false;
+        }
+        return modifiers.isModifier(playerId, NRModifiers.LOST_WAY) || hasPendingLostWay(playerId);
+    }
+
+    /**
+     * 本局开局分配期间「还没落到组件里」的迷途（登记在 {@code Harpymodloader.FORCED_MODDED_MODIFIER}）。
+     *
+     * <p>随机分配 / 绑定补发 / 连锁配对判定阵营时，迷途还没被应用进 {@code WorldModifierComponent}，
+     * 只看组件会把迷途船长当成平民，于是把平民专属的修饰符（远征队等）发给他。
+     * 强制修饰符列表在分配结束后立刻清空（{@code SREMurderGameMode}），所以运行时不会误判。
+     */
+    private static boolean hasPendingLostWay(UUID playerId) {
+        List<SREModifier> pending = Harpymodloader.FORCED_MODDED_MODIFIER.get(playerId);
+        if (pending == null || pending.isEmpty()) {
+            return false;
+        }
+        for (SREModifier modifier : pending) {
+            if (modifier == NRModifiers.LOST_WAY) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * 迷途船长（潜伏中的迷航者）不能获得的修饰符：平民专属、杀手专属、以及带阵营白 / 黑名单的修饰符。
+     *
+     * <p>迷航者比较特殊：船长阶段在阵营判定里按<b>杀手阵营</b>登记（所以平民专属的远征队等已被挡掉），
+     * 但他终究是潜伏者，不是真杀手 —— 杀手专属的修饰符同样不发；只有按<b>职业</b>划分的限制继续生效
+     * （职业白 / 黑名单仍按船长的能力职业判）。
+     *
+     * <p>在随机分配、绑定职业补发、连锁配对、绑定修饰符补发这些「发修饰符」的入口调用。
+     *
+     * @param player   目标玩家
+     * @param modifier 待发放的修饰符
+     */
+    public static boolean blocksTeamScopedModifier(Player player, SREModifier modifier) {
+        if (player == null) {
+            return false;
+        }
+        return blocksTeamScopedModifier(player.level(), player.getUUID(), modifier);
+    }
+
+    /** 与 {@link #blocksTeamScopedModifier(Player, SREModifier)} 相同，只按世界 + UUID 判定。 */
+    public static boolean blocksTeamScopedModifier(Level level, UUID playerId, SREModifier modifier) {
+        if (modifier == null) {
+            return false;
+        }
+        return isLostWayConductor(level, playerId) && modifier.isTeamScoped();
     }
 
     /** 主动技能「迷失」：使自身周围 18x18 非杀手阵营玩家键位颠倒、黑暗、失明 7 秒。 */
@@ -261,11 +309,11 @@ public class NavigatorRole extends NormalRole {
             applyLostWayDisguiseForPlayers(roleAssignments);
         });
 
-        // 迷途修饰符的阵营判断：潜伏中的迷途船长一律按杀手阵营判定（能力职业仍是船长），
-        // 于是所有走 {@code getAllegianceRole} 的阵营判断（杀手本能同伙、报幕、频道、误杀结算等）
-        // 都会把这个修饰符持有者当成杀手同伙。
-        RoleAllegianceEvents.OVERRIDE.register((level, playerId) ->
-                isLostWayConductor(level, playerId) ? ModRoles.NAVIGATOR : null);
+        // 迷途修饰符的阵营判断：由修饰符自带的「阵营修饰符标记」统一声明
+        // （见 {@code NRModifiers.LOST_WAY#setCampMark(RoleTeam.KILLER)}）。
+        // 所有走 {@code getAllegianceRole} / {@code RoleTeam} 权威判定的地方
+        // （杀手本能同伙、报幕、频道、误杀结算、刽子手与连环杀手的目标筛选等）
+        // 都会把这个修饰符持有者当成杀手阵营，能力职业仍是船长。
 
         // 迷途修饰符：阻止随平民/时间获胜，随杀手一同获胜
         AllowPlayerWin.EVENT.register((world, player, playerRole, winStatus, roundEnd, gameComponent) -> {

@@ -32,6 +32,7 @@ public final class ModularWheelchairEntity extends WheelchairEntity {
         SynchedEntityData.defineId(ModularWheelchairEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<org.joml.Vector3f> BODY_SIZE =
         SynchedEntityData.defineId(ModularWheelchairEntity.class, EntityDataSerializers.VECTOR3);
+    // 保留旧版同步字段及编号，新版的主碰撞箱始终从实体脚底开始。
     private static final EntityDataAccessor<Float> CLEARANCE =
         SynchedEntityData.defineId(ModularWheelchairEntity.class, EntityDataSerializers.FLOAT);
     private static final EntityDataAccessor<org.joml.Vector3f> DRIVE =
@@ -240,6 +241,20 @@ public final class ModularWheelchairEntity extends WheelchairEntity {
     }
     private record BearingControl(String joint, boolean following, float yaw) {}
     private final Map<UUID, BearingControl> bearingControls = new HashMap<>();
+    private UUID rotorFollower;
+
+    // 多桨按挂点路径选取首个工作桨作为转轴，失电后必须重新启动。
+    private String activeRotor() {
+        boolean powered = hasPoweredMotor();
+        for (var entry : modules.entrySet()) {
+            var module = entry.getValue();
+            if (!module.enabled() || !behavior(module).equals("propeller")) continue;
+            if (powered) return entry.getKey();
+            entry.setValue(module.enabled(false));
+            revision++;
+        }
+        return "";
+    }
 
     private String seatBearing(String seat) {
         for (String joint = parent(seat); !joint.isEmpty(); joint = parent(joint)) {
@@ -252,6 +267,11 @@ public final class ModularWheelchairEntity extends WheelchairEntity {
     void toggleBearing(Player rider) {
         if (!hasPassenger(rider)) return;
         UUID uuid = rider.getUUID();
+        if (rider == getControllingPassenger() && entityData.get(ROTOR_ACTIVE)) {
+            rotorFollower = uuid.equals(rotorFollower) ? null : uuid;
+            tell(rider, rotorFollower == null ? "rotor_hold" : "rotor_follow");
+            return;
+        }
         String joint = seatBearing(passengerSeats.getOrDefault(uuid, ""));
         if (joint.isEmpty()) return;
         var control = bearingControls.get(uuid);
@@ -348,13 +368,10 @@ public final class ModularWheelchairEntity extends WheelchairEntity {
         return EntityDimensions.scalable(Math.max(size.x, size.z), size.y);
     }
 
-    // 原版移动和传送都会重新生成包围盒。实体坐标保留在轮下路面，净空仅作用于车身。
+    // 始终让原版移动、落地和传送共用实体脚底，轮组悬挂仅影响姿态与驱动。
     @Override protected AABB makeBoundingBox() {
         if (entityData == null) return super.makeBoundingBox();
-        var size = entityData.get(BODY_SIZE);
-        double bottom = getY() + entityData.get(CLEARANCE);
-        return new AABB(getX() - size.x * .5, bottom, getZ() - size.z * .5,
-                getX() + size.x * .5, bottom + size.y, getZ() + size.z * .5);
+        return ChairCollisionBounds.box(position(), entityData.get(BODY_SIZE));
     }
 
     @Override public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
@@ -363,30 +380,12 @@ public final class ModularWheelchairEntity extends WheelchairEntity {
             var size = entityData.get(BODY_SIZE);
             if (Math.abs(getBbWidth() - Math.max(size.x, size.z)) > .01 || Math.abs(getBbHeight() - size.y) > .01)
                 refreshDimensions();
-            else setBoundingBox(makeBoundingBox());
-        }
-        else if (CLEARANCE.equals(key)) setBoundingBox(makeBoundingBox());
-    }
-
-    @Override public void move(MoverType type, Vec3 movement) {
-        // 只有已验证的轮下支撑才抵消向下的重力位移。跳跃、坠落和水平越阶交给原版。
-        boolean supported = type == MoverType.SELF && movement.y < 0 && movement.y >= -.1
-                && entityData.get(CLEARANCE) > 0 && !entityData.get(ROTOR_ACTIVE);
-        if (!supported) {
-            super.move(type, movement);
-            return;
-        }
-        double before = getY();
-        super.move(type, new Vec3(movement.x, 0, movement.z));
-        if (getY() == before) {
-            setOnGround(true);
-            setDeltaMovement(getDeltaMovement().multiply(1, 0, 1));
-            resetFallDistance();
+            setBoundingBox(makeBoundingBox());
         }
     }
 
     /** 车身范围按模型的主要结构取值，不计座椅、门、灯、旋翼等附件。 */
-    private void updateCollisionBody(ChairBodyPose pose, Map<String, SlotSpec> mounts, boolean supported) {
+    private void updateCollisionBody(ChairBodyPose pose, Map<String, SlotSpec> mounts, boolean supported, boolean placing) {
         var bounds = new ChairCollisionBounds(pose, getYRot());
         bounds.add(Vec3.ZERO, 0, isFourWheel() ? .4375 : .4, isFourWheel() ? 1 : .4,
                 frame() == ChairFrame.BICYCLE ? .8 : .56);
@@ -399,10 +398,15 @@ public final class ModularWheelchairEntity extends WheelchairEntity {
             bounds.add(mount.position(), mount.yaw() + module.rotation(),
                     (mini ? .44 : .72) * scale, (mini ? .56 : 1.06) * scale, (mini ? 1.48 : .76) * scale);
         }
-        float lift = supported ? (float)Math.max(0, Math.min(.3, .125 + bounds.minY)) : 0;
-        var size = bounds.size();
-        if (entityData.get(CLEARANCE) != lift) entityData.set(CLEARANCE, lift);
-        if (!entityData.get(BODY_SIZE).equals(size)) entityData.set(BODY_SIZE, size);
+        var size = bounds.size(supported);
+        var previous = entityData.get(BODY_SIZE);
+        if (previous.equals(size)) return;
+        // 放置时必须交给物品逻辑检查完整尺寸，不能用旧的小盒绕过检查。
+        if (!placing) {
+            size = ChairCollisionBounds.fit(previous, size, candidate ->
+                    !level().getBlockCollisions(this, ChairCollisionBounds.box(position(), candidate)).iterator().hasNext());
+        }
+        if (!previous.equals(size)) entityData.set(BODY_SIZE, size);
     }
 
     // 转弯导致外包盒变宽时，禁止原版按正方形宽度自动挪车。放置时另行检查真实包围盒。
@@ -425,7 +429,7 @@ public final class ModularWheelchairEntity extends WheelchairEntity {
             resolved.put(path, mount);
             if (ChairGroundSupport.runningGear(def)) support.probe(this, path, mount.position(), def);
         }
-        updateCollisionBody(support.solve(), resolved, support.supportsBase());
+        updateCollisionBody(support.solve(), resolved, support.supportsBase(), true);
     }
 
     private boolean initialized;
@@ -635,10 +639,16 @@ public final class ModularWheelchairEntity extends WheelchairEntity {
         float steer=driver==null ? 0 : -driver.xxa;
         float throttle=driver==null ? 0 : driver.zza;
 
+        String rotor = activeRotor();
+        boolean flying = driver != null && !rotor.isEmpty();
+        entityData.set(ROTOR_ACTIVE, flying);
+        if (!flying || !driver.getUUID().equals(rotorFollower)) rotorFollower = null;
         int steeringMode=0;
         String seatRegion = seatBearing(riddenSeat);
         String viewPivot="";
-        if (driver!=null) for (var e : modules.entrySet()) {
+        if (flying) {
+            if (rotorFollower != null) viewPivot = rotor;
+        } else if (driver!=null) for (var e : modules.entrySet()) {
             if (!behavior(e.getValue()).equals("slew_bearing") || e.getKey().equals(seatRegion)) continue;
             String owner=parent(e.getKey());
             while (!owner.isEmpty()) {
@@ -653,6 +663,11 @@ public final class ModularWheelchairEntity extends WheelchairEntity {
         Map<String, Player> bearingRiders = new HashMap<>();
         CompoundTag viewLocks=new CompoundTag();
         for (var passenger:getPassengers()) if (passenger instanceof Player rider) {
+            // 飞行时驾驶员的 Alt 控制桨轴父侧，不再让座位轴承反向抵消机身转动。
+            if (flying && rider == driver) {
+                bearingControls.remove(rider.getUUID());
+                continue;
+            }
             String seat=passengerSeats.getOrDefault(rider.getUUID(),"");
             String joint = seatBearing(seat);
             var control = bearingControls.get(rider.getUUID());
@@ -695,8 +710,6 @@ public final class ModularWheelchairEntity extends WheelchairEntity {
             if (ChairGroundSupport.runningGear(def)) support.probe(this, id, mount.position(), def);
         }
         var groundPose = support.solve();
-        boolean flying = driver != null && modules.values().stream().anyMatch(m -> behavior(m).equals("propeller"));
-        entityData.set(ROTOR_ACTIVE, flying);
         if (flying) {
             // 原版骑乘输入的正横轴指向车左。限制斜向输入，避免同时按两键时倾角增大。
             float tilt = .34f / Math.max(1f, (float)Math.hypot(driver.xxa, driver.zza));
@@ -706,7 +719,7 @@ public final class ModularWheelchairEntity extends WheelchairEntity {
         } else {
             currentPose = groundPose;
         }
-        updateCollisionBody(currentPose, resolved, !flying && support.supportsBase());
+        updateCollisionBody(currentPose, resolved, !flying && support.supportsBase(), false);
         entityData.set(BODY_POSE, currentPose.packed());
         // 大装配只在附近有玩家时创建空挂点，分刻生成交互实体，物理计算不等待实体创建。
         boolean showEmpty = resolved.size() <= 128 || level().hasNearbyAlivePlayer(getX(), getY(), getZ(), 12);
@@ -717,7 +730,7 @@ public final class ModularWheelchairEntity extends WheelchairEntity {
             var module = modules.get(id);
             var def = module == null ? null : ChairCatalog.INSTANCE.definitions.get(module.type());
             String kind = def == null ? "" : def.behavior();
-            if (id.equals(viewPivot) && seatRegion.isEmpty()) {
+            if (id.equals(viewPivot) && (flying || seatRegion.isEmpty())) {
                 steeringMode=2;
                 entityData.set(PIVOT,currentPose.transform(mount.position()).toVector3f());
             }
@@ -769,7 +782,7 @@ public final class ModularWheelchairEntity extends WheelchairEntity {
             drive.contact(driven,grip,def.rollingResistance() * load,yaw,region.isEmpty()?contact.x:0,region.isEmpty()?contact.z:0,
                 differential,kind.equals("track"),def.mountSize());
             // 无驾驶员时不沿用差速轮上次的指令，视角控制期间也不积攒下一刻的转矩。
-            if (driver != null && driven && grip > 0 && !region.isEmpty() && !bearingRiders.containsKey(region)) {
+            if (!flying && driver != null && driven && grip > 0 && !region.isEmpty() && !bearingRiders.containsKey(region)) {
                 float command = differential == 0 ? throttle
                     : (leftWheel.value + rightWheel.value + differential * (leftWheel.value - rightWheel.value)) * .5f;
                 bearings.driveSlew(region, 4 * moment * command);
@@ -870,6 +883,7 @@ public final class ModularWheelchairEntity extends WheelchairEntity {
         super.removePassenger(passenger);
         if (getPassengers().isEmpty()) { resetDrive(); }
         bearingControls.remove(passenger.getUUID());
+        if (passenger.getUUID().equals(rotorFollower)) rotorFollower = null;
         if (passenger instanceof ServerPlayer player) {
             ChairCannon.endAim(player);
             ChairGrapple.endAim(player);
@@ -1052,6 +1066,12 @@ public final class ModularWheelchairEntity extends WheelchairEntity {
                     if (hit.isEmpty() || hit.get().y < box.maxY - .01) return;
                 }
                 modules.put(id, module.enabled(!module.enabled()));
+            }
+            case "propeller" -> {
+                if (!module.enabled() && !hasPoweredMotor()) { tell(p, "rotor_motor_required"); return; }
+                modules.put(id, module.enabled(!module.enabled()));
+                if (module.enabled()) tell(p, "rotor_off");
+                else tell(p, "rotor_on", Component.keybind("key.noellesroles.chair_follow"));
             }
             case "motor", "lamp" -> {
                 if (!module.enabled() && battery() == null) { tell(p, "no_power"); return; }

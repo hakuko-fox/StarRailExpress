@@ -18,6 +18,15 @@ package io.wifi.starrailexpress.api;
 import net.minecraft.network.chat.Component;
 import io.wifi.starrailexpress.cca.SREGameWorldComponent;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.Level;
+import org.agmas.harpymodloader.component.WorldModifierComponent;
+import org.agmas.harpymodloader.modifiers.SREModifier;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 职业阵营 —— <b>全项目唯一权威的阵营来源</b>。
@@ -240,14 +249,116 @@ public enum RoleTeam {
         return this.isTeamRepresentative() || this.matches(role);
     }
 
-    /** 玩家维度的实际阵营判断；职业池筛选仍使用 {@link #matches(SRERole)}。 */
+    /**
+     * 玩家维度的实际阵营判断；职业池筛选仍使用 {@link #matches(SRERole)}。
+     * <p><b>真实层</b>：与 {@link #matches(SRERole)} 一样不看伪装（{@link SRERole#setHiddenTeam} 不参与），
+     * {@link #campMarkOf} 阵营修饰符标记优先于真实阵营。
+     */
     public boolean matchesPlayer(Player player) {
-        return player != null && matches(SREGameWorldComponent.getInstance(player).getAllegianceRole(player));
+        if (player == null) {
+            return false;
+        }
+        // 阵营修饰符标记优先：持有带标记的修饰符即被纳入该阵营（如迷途船长 = 杀手阵营）
+        RoleTeam mark = campMarkOf(player);
+        if (mark != null) {
+            return mark == this;
+        }
+        return matches(SREGameWorldComponent.getInstance(player).getAllegianceRole(player));
     }
 
     /** 取得玩家实际阵营，不改变复制职业本身的静态阵营。 */
     public static RoleTeam ofPlayer(Player player) {
-        return player == null ? null : of(SREGameWorldComponent.getInstance(player).getAllegianceRole(player));
+        if (player == null) {
+            return null;
+        }
+        RoleTeam mark = campMarkOf(player);
+        return mark != null ? mark : of(SREGameWorldComponent.getInstance(player).getAllegianceRole(player));
+    }
+
+    // ───────────────────────── 阵营修饰符标记（玩家维度） ─────────────────────────
+
+    /**
+     * 读取玩家身上修饰符声明的「阵营修饰符标记」
+     * （{@link SREModifier#setCampMark(RoleTeam)}，修饰符定义侧调用）。
+     *
+     * <p>
+     * 拥有该修饰符的玩家会被纳入标记指定的阵营。标记只可能是 {@link #KILLER} 或
+     * {@link #CIVILIAN}；同一名玩家同时带有两种标记时按杀手阵营算；没有任何标记时返回
+     * {@code null}，由调用方回退到权威实际阵营。
+     *
+     * @param player 玩家，{@code null} 时返回 {@code null}
+     */
+    public static @Nullable RoleTeam campMarkOf(@Nullable Player player) {
+        return player == null ? null : campMarkOf(player.level(), player.getUUID());
+    }
+
+    /** 与 {@link #campMarkOf(Player)} 相同，只按世界 + UUID 判定（离线 / 只有 UUID 的场合用）。 */
+    public static @Nullable RoleTeam campMarkOf(@Nullable Level level, @Nullable UUID uuid) {
+        if (level == null || uuid == null) {
+            return null;
+        }
+        WorldModifierComponent modifiers = WorldModifierComponent.KEY.maybeGet(level).orElse(null);
+        if (modifiers == null) {
+            return null;
+        }
+        RoleTeam result = null;
+        for (SREModifier modifier : modifiers.getModifiers(uuid)) {
+            if (modifier == null) {
+                continue;
+            }
+            RoleTeam mark = modifier.getCampMark();
+            if (mark == null) {
+                continue;
+            }
+            if (mark == KILLER) {
+                return KILLER;
+            }
+            result = mark;
+        }
+        return result;
+    }
+
+    /** 阵营修饰符标记的代表职业缓存：键为「标记|伪装团队」，懒创建，按世界无关的静态定义复用。 */
+    private static final Map<String, SRERole> CAMP_MARK_REPRESENTATIVES = new ConcurrentHashMap<>();
+
+    /**
+     * 阵营修饰符标记对应的「代表职业」：只用于把标记玩家纳入阵营判定，<b>不改变</b>能力职业。
+     *
+     * <p>
+     * 标记属于<b>真实阵营</b>：代表职业的真实阵营就是标记阵营（杀手 → {@link TMMRoles#KILLER}，
+     * 平民 → {@link TMMRoles#CIVILIAN}），所以 {@code isKiller} / {@code isInnocentCamp} /
+     * {@code isKillerTeamReal} / {@code isInnocentTeamReal} / {@code matches} / {@code of} 这些
+     * 真实层判定一律按标记算。
+     * <p>
+     * 玩家同时还伪装成别的团队（{@link SRERole#setHiddenTeam}，如魔术师隐藏成杀手团队）时，代表职业会
+     * 带上同一个隐藏身份：判定层（{@code isKillerTeam} / {@code isInnocentTeam} /
+     * {@code matchesJudged}）继续按伪装算，真实层仍按标记算，两层都不丢。
+     *
+     * @param mark       阵营修饰符标记，只接受 {@link #KILLER} / {@link #CIVILIAN}
+     * @param hiddenTeam 需要一并保留的伪装团队，没有伪装时传 {@code null}
+     * @return 代表职业；标记不是杀手 / 平民阵营（或为 {@code null}）时返回 {@code null}
+     */
+    public static @Nullable SRERole campMarkRepresentative(@Nullable RoleTeam mark, @Nullable Team hiddenTeam) {
+        if (mark != KILLER && mark != CIVILIAN) {
+            return null;
+        }
+        SRERole base = mark == KILLER ? TMMRoles.KILLER : TMMRoles.CIVILIAN;
+        // 没有伪装，或伪装成自己本来就在的团队：直接用基础代表职业
+        if (hiddenTeam == null || hiddenTeam == mark.team()) {
+            return base;
+        }
+        return CAMP_MARK_REPRESENTATIVES.computeIfAbsent(mark.name() + "|" + hiddenTeam.name(), key -> {
+            SRERole role = new NormalRole(
+                    base.identifier().withSuffix("_camp_mark_as_" + hiddenTeam.name().toLowerCase(Locale.ROOT)),
+                    base.color(), base.isInnocent(), base.canUseKiller(), base.getMoodType(), -1, true);
+            role.setHiddenTeam(hiddenTeam);
+            return role;
+        });
+    }
+
+    /** 与 {@link #campMarkRepresentative(RoleTeam, RoleTeam.Team)} 相同，不保留伪装。 */
+    public static @Nullable SRERole campMarkRepresentative(@Nullable RoleTeam mark) {
+        return campMarkRepresentative(mark, null);
     }
 
     // ───────────────────────── 团队判定（权威入口） ─────────────────────────
@@ -362,6 +473,112 @@ public enum RoleTeam {
             return false;
         }
         return CIVILIAN.matches(role) || SHERIFF.matches(role) || NEUTRAL_INNOCENT.matches(role);
+    }
+
+    // ───────────────────────── 玩家维度入口（接入伪装与阵营修饰符标记） ─────────────────────────
+    //
+    // 与职业维度完全对齐的两层口径：
+    // - 真实层（matches / of / isKiller / isInnocentCamp / isKillerTeamReal ...）不看伪装，
+    //   阵营修饰符标记优先于真实阵营；
+    // - 判定层（matchesJudged / isKillerTeam / isInnocentCampJudged / isInnocentTeam ...）里
+    //   伪装（{@link SRERole#setHiddenTeam}，如魔术师隐藏成杀手团队）是「门面」，优先级最高：
+    //   伪装 → 阵营修饰符标记 → 真实阵营。
+
+    /**
+     * 玩家当前能力职业的伪装团队（{@link SRERole#setHiddenTeam(RoleTeam.Team)}）；
+     * 没有伪装或玩家没有职业时返回 {@code null}。
+     */
+    private static @Nullable Team hiddenTeamOf(Player player) {
+        SRERole ability = SREGameWorldComponent.getInstance(player).getRole(player);
+        return ability == null ? null : ability.getHiddenTeam();
+    }
+
+    /**
+     * 玩家维度：真正的杀手（{@link #isKiller(SRERole)}）。
+     * <p><b>真实层</b>：不看伪装，{@link #campMarkOf} 标记优先于真实阵营。
+     */
+    public static boolean isKiller(Player player) {
+        if (player == null) {
+            return false;
+        }
+        RoleTeam mark = campMarkOf(player);
+        if (mark != null) {
+            return mark == KILLER;
+        }
+        return isKiller(SREGameWorldComponent.getInstance(player).getAllegianceRole(player));
+    }
+
+    /**
+     * 玩家维度：杀手团队（{@link #isKillerTeam(SRERole)}）。
+     * <p><b>判定层</b>：伪装优先于阵营修饰符标记，标记优先于真实阵营。伪装成杀手团队的职业
+     * （如魔术师）按杀手团队算，即使他挂着把真实阵营划成平民的标记也一样。
+     */
+    public static boolean isKillerTeam(Player player) {
+        if (player == null) {
+            return false;
+        }
+        Team hidden = hiddenTeamOf(player);
+        if (hidden != null) {
+            return hidden == Team.KILLER;
+        }
+        RoleTeam mark = campMarkOf(player);
+        if (mark != null) {
+            return mark == KILLER;
+        }
+        return isKillerTeam(SREGameWorldComponent.getInstance(player).getAllegianceRole(player));
+    }
+
+    /**
+     * 玩家维度：好人阵营本体（{@link #isInnocentCamp(SRERole)}）。
+     * <p><b>真实层</b>：不看伪装，{@link #campMarkOf} 标记优先于真实阵营。
+     */
+    public static boolean isInnocentCamp(Player player) {
+        if (player == null) {
+            return false;
+        }
+        RoleTeam mark = campMarkOf(player);
+        if (mark != null) {
+            return mark == CIVILIAN;
+        }
+        return isInnocentCamp(SREGameWorldComponent.getInstance(player).getAllegianceRole(player));
+    }
+
+    /**
+     * 玩家维度：好人阵营判定层（{@link #isInnocentCampJudged(SRERole)}）。
+     * <p><b>判定层</b>：伪装优先 → 阵营修饰符标记 → 真实阵营。
+     */
+    public static boolean isInnocentCampJudged(Player player) {
+        if (player == null) {
+            return false;
+        }
+        Team hidden = hiddenTeamOf(player);
+        if (hidden != null) {
+            return hidden == Team.INNOCENT;
+        }
+        RoleTeam mark = campMarkOf(player);
+        if (mark != null) {
+            return mark == CIVILIAN;
+        }
+        return isInnocentCampJudged(SREGameWorldComponent.getInstance(player).getAllegianceRole(player));
+    }
+
+    /**
+     * 玩家维度：好人团队（{@link #isInnocentTeam(SRERole)}）。
+     * <p><b>判定层</b>：伪装优先 → 阵营修饰符标记 → 真实阵营。
+     */
+    public static boolean isInnocentTeam(Player player) {
+        if (player == null) {
+            return false;
+        }
+        Team hidden = hiddenTeamOf(player);
+        if (hidden != null) {
+            return hidden == Team.INNOCENT;
+        }
+        RoleTeam mark = campMarkOf(player);
+        if (mark != null) {
+            return mark == CIVILIAN;
+        }
+        return isInnocentTeam(SREGameWorldComponent.getInstance(player).getAllegianceRole(player));
     }
 
     /**

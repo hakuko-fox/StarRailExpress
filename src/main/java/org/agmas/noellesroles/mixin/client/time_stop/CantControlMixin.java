@@ -67,6 +67,7 @@ public abstract class CantControlMixin {
                     this.same(options.keyDown) ||
                     this.same(options.keyRight) ||
                     this.same(NoellesrolesClient.abilityBind) ||
+                    this.same(NoellesrolesClient.skillWheelBind) ||
                     this.same(options.keyAttack) ||
                     this.same(options.keyShift) ||
                     this.same(options.keyInventory) ||

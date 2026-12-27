@@ -43,7 +43,7 @@ public abstract class MobEffectKeyMixin {
             if (this.same(options.keyDrop)
                     || this.same(options.keySwapOffhand) || this.same(options.keyPickItem)
                     || this.same(options.keyInventory) || this.same(options.keyTogglePerspective)
-                    || this.same(NoellesrolesClient.abilityBind)) {
+                    || this.same(NoellesrolesClient.abilityBind) || this.same(NoellesrolesClient.skillWheelBind)) {
                 return true;
             }
             for (KeyMapping hotbar : options.keyHotbarSlots) {
@@ -62,7 +62,7 @@ public abstract class MobEffectKeyMixin {
         final var options = instance.options;
         if (player.hasEffect(ModEffects.UNSTABLE_SHIFT)
                 && (this.same(NoellesrolesClient.abilityBind) || this.same(NoellesrolesClient.nextAbilityBind)
-                    || this.same(options.keyDrop))) {
+                    || this.same(NoellesrolesClient.skillWheelBind) || this.same(options.keyDrop))) {
             return true;
         }
         // 伪人复用技能键申请短暂手控；必须越过自身持续刷新的技能禁用效果。
@@ -93,7 +93,7 @@ public abstract class MobEffectKeyMixin {
         if (player.hasEffect(ModEffects.SKILL_BANED) || player.hasEffect(ModEffects.OTHERWORLD_AURA)
                 || player.hasEffect(ModEffects.TAROT_ASSEMBLY)
                 || player.hasEffect(ModEffects.GHOST_CURSE)) {
-            if (this.same(NoellesrolesClient.abilityBind)) {
+            if (this.same(NoellesrolesClient.abilityBind) || this.same(NoellesrolesClient.skillWheelBind)) {
                 return true;
             }
         }
@@ -107,6 +107,10 @@ public abstract class MobEffectKeyMixin {
             if (this.same(options.keyLeft) || this.same(options.keyRight)
                     || this.same(options.keyUp) || this.same(options.keyDown))
                 return true;
+        }
+        // 禁止跳跃：只静默跳跃键，其它移动照常。
+        if (player.hasEffect(ModEffects.NO_JUMP) && this.same(options.keyJump)) {
+            return true;
         }
 
         if (player.hasEffect(ModEffects.TAROT_ASSEMBLY) || player.hasEffect(ModEffects.INVENTORY_BANED)) {

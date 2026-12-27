@@ -557,18 +557,49 @@ public class SREGameWorldComponent implements AutoSyncedComponent, ServerTicking
         return roleWorldComponent.getRole(uuid);
     }
 
-    /** 查询玩家实际阵营身份，不改变当前能力职业；具体身份规则由业务模块覆盖。 */
+    /**
+     * 查询玩家实际阵营身份，不改变当前能力职业；具体身份规则由业务模块覆盖。
+     *
+     * <p>
+     * 解析顺序：{@link RoleAllegianceEvents#OVERRIDE}（业务模块的特殊身份覆盖）→ 修饰符声明的
+     * 「阵营修饰符标记」（{@link RoleTeam#campMarkOf}，如带「迷途」修饰符的船长被纳入杀手阵营）
+     * → 能力职业本身。标记属于真实阵营；带伪装的职业（{@link SRERole#setHiddenTeam}，如魔术师）
+     * 会连同伪装团队一起折算，判定层仍按伪装算、真实层按标记算。
+     */
     public @Nullable SRERole getAllegianceRole(@Nullable Player player) {
         if (player == null) return null;
         SRERole override = RoleAllegianceEvents.OVERRIDE.invoker().resolve(player.level(), player.getUUID());
-        return override != null ? override : getRole(player);
+        if (override != null) return override;
+        SRERole marked = campMarkedRole(player.level(), player.getUUID());
+        return marked != null ? marked : getRole(player);
     }
 
-    /** 按 UUID 查询实际阵营，支持离线身份及世界修饰符，不依赖在线玩家实例。 */
+    /** 按 UUID 查询实际阵营，支持离线身份、世界修饰符与阵营修饰符标记，不依赖在线玩家实例。 */
     public @Nullable SRERole getAllegianceRole(@Nullable UUID uuid) {
         if (uuid == null) return null;
         SRERole override = RoleAllegianceEvents.OVERRIDE.invoker().resolve(world, uuid);
-        return override != null ? override : getRole(uuid);
+        if (override != null) return override;
+        SRERole marked = campMarkedRole(world, uuid);
+        return marked != null ? marked : getRole(uuid);
+    }
+
+    /**
+     * 把玩家身上修饰符的「阵营修饰符标记」折算成阵营代表职业；没有标记时返回 {@code null}。
+     * 见 {@link SREModifier#setCampMark(RoleTeam)}。
+     *
+     * <p>
+     * 标记是<b>真实阵营</b>：代表职业的真实阵营即标记阵营，所以真实层判定（{@code isKiller} /
+     * {@code isInnocentCamp} / {@code isKillerTeamReal} / {@code isInnocentTeamReal}）按标记算。
+     * 玩家同时还伪装成别的团队（{@link SRERole#setHiddenTeam}，如魔术师隐藏成杀手团队）时，代表职业
+     * 会把同一个隐藏身份一并带上：判定层继续按伪装算，真实层仍按标记算，两层都不会丢。
+     */
+    private @Nullable SRERole campMarkedRole(@Nullable net.minecraft.world.level.Level level, @Nullable UUID uuid) {
+        RoleTeam mark = RoleTeam.campMarkOf(level, uuid);
+        if (mark == null) {
+            return null;
+        }
+        SRERole ability = getRole(uuid);
+        return RoleTeam.campMarkRepresentative(mark, ability == null ? null : ability.getHiddenTeam());
     }
 
     /**

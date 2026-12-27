@@ -111,6 +111,27 @@ class FakeSteveControlAndInfectionTest {
     }
 
     @Test
+    void dedicatedWheelCannotRequestManualControlOrCastAfterPossession() throws Exception {
+        String bindings = read("client/NoellesrolesClient.java");
+        assertTrue(bindings.contains("new KeyMapping(\"key.noellesroles.skill_wheel\""));
+        String dispatch = read("client/ClientAbilityHandler.java");
+        String tick = between(dispatch, "public static void tickSkillKeys(", "public static void castWheelSkill(");
+        int control = tick.indexOf("FakeSteveClient.handleAbilityKey(client, abilityPressed)");
+        int wheel = tick.indexOf("NoellesrolesClient.skillWheelBind.isDown()");
+        assertTrue(control >= 0 && control < wheel && tick.substring(control, wheel).contains("return;"));
+        assertTrue(tick.contains("SkillWheelScreen.Mode.CAST, NoellesrolesClient.skillWheelBind"));
+        assertTrue(tick.contains("SkillWheelScreen.Mode.SELECT, NoellesrolesClient.nextAbilityBind"));
+        for (String method : new String[]{"castWheelSkill", "selectWheelSkill"}) {
+            String confirm = between(dispatch, "public static void " + method + "(", "ClientPlayNetworking.send(");
+            assertTrue(confirm.contains("if (FakeSteveDirector.ownsBody(body) || isBlockedSplitObserver(client)) return;"));
+        }
+        String bans = read("mixin/client/general/MobEffectKeyMixin.java");
+        assertTrue(between(bans, "player.hasEffect(ModEffects.SKILL_BANED)", "player.hasEffect(ModEffects.MOVE_BANED)")
+                .contains("this.same(NoellesrolesClient.skillWheelBind)"));
+        assertTrue(read("mixin/client/time_stop/CantControlMixin.java").contains("this.same(NoellesrolesClient.skillWheelBind)"));
+    }
+
+    @Test
     void clientUsesSyncedControlUntilDeathEvenDuringManualControl() throws Exception {
         String director = read("game/fake_steve/FakeSteveDirector.java");
         String owns = between(director, "public static boolean ownsBody(", "public static boolean isManualControl(");

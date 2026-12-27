@@ -41,6 +41,10 @@ public final class FactionCardCooldown {
 
     /** 客户端只使用接收快照后的单调时钟差值，不依赖系统时钟或本机配置。 */
     public record ClientClock(long serverTime, long windowMs, long receivedAt) {
+        public long now() {
+            return serverTime + Math.max(0L, net.minecraft.Util.getMillis() - receivedAt);
+        }
+
         long remaining(long lastUsedAt, long now) {
             return remaining(lastUsedAt, now, windowMs);
         }

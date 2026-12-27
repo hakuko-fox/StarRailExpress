@@ -32,6 +32,9 @@ import io.wifi.starrailexpress.index.IntroMobEffect;
 import io.wifi.starrailexpress.index.TMMDescEffects;
 import io.wifi.starrailexpress.index.TMMDescItems;
 import io.wifi.starrailexpress.index.TermIntroEntry;
+import io.wifi.starrailexpress.customitem.CustomItemData;
+import io.wifi.starrailexpress.customitem.CustomItemIntroEntry;
+import io.wifi.starrailexpress.customitem.CustomItemLoader;
 import io.wifi.starrailexpress.util.ShopEntry;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -194,8 +197,8 @@ public class RoleIntroduceScreen extends Screen {
                 item -> item instanceof SRERole r && RoleTeam.NEUTRAL.matches(r)));
         CATEGORIES.add(new RoleCategory("screen.roleintroduce.category.modifier", 0xFF8877BB,
                 item -> item instanceof SREModifier));
-        CATEGORIES
-                .add(new RoleCategory("screen.roleintroduce.category.item", 0x55FF22BB, item -> item instanceof Item));
+        CATEGORIES.add(new RoleCategory("screen.roleintroduce.category.item", 0x55FF22BB,
+                item -> item instanceof Item || item instanceof CustomItemIntroEntry));
         CATEGORIES.add(new RoleCategory("screen.roleintroduce.category.potion", 0xFF66CCEE,
                 item -> item instanceof IntroMobEffect || (item instanceof Item it && TMMDescEffects.isPotionItem(it))));
         // 地图模式：本张地图的信息 + 全部游戏模式（含分类、最少开局人数与模式介绍）
@@ -619,6 +622,17 @@ public class RoleIntroduceScreen extends Screen {
                     || PinYinUtils.contains(searchContent, name))
                 filteredItems.add(item);
         }
+        CustomItemLoader.ensureClientIndexLoaded();
+        for (CustomItemData data : CustomItemLoader.getAllData()) {
+            CustomItemIntroEntry entry = new CustomItemIntroEntry(data.id);
+            if (!cat.filter.test(entry) || !matchesCustomItemMode(entry))
+                continue;
+            String name = entry.displayName().getString();
+            if (searchContent == null || name.toLowerCase().contains(searchContent.toLowerCase())
+                    || entry.id().contains(searchContent.toLowerCase())
+                    || PinYinUtils.contains(searchContent, name))
+                filteredItems.add(entry);
+        }
         for (IntroMobEffect effect : TMMDescEffects.introEffects) {
             if (!cat.filter.test(effect) || !matchesEffectMode(effect))
                 continue;
@@ -638,7 +652,7 @@ public class RoleIntroduceScreen extends Screen {
 
         // 地图模式：列出游戏模式（对局中只列本局模式），最少人数等数值都直接读代码
         for (GameModeIntroEntry entry : mapModeEntries()) {
-            if (!cat.filter.test(entry))
+            if (!cat.filter.test(entry) || !matchesGameModeIntroMode())
                 continue;
             String name = entry.getName().getString();
             if (searchContent == null || name.toLowerCase().contains(searchContent.toLowerCase())
@@ -647,7 +661,7 @@ public class RoleIntroduceScreen extends Screen {
                 filteredItems.add(entry);
         }
         for (Item item : io.wifi.starrailexpress.client.data.ClientSponsorCache.getPlushItems()) {
-            if (!cat.filter.test(item))
+            if (!cat.filter.test(item) || !matchesSponsorPlushMode())
                 continue;
             String name = item.getDescription().getString();
             if (searchContent == null || name.toLowerCase().contains(searchContent.toLowerCase())
@@ -655,9 +669,9 @@ public class RoleIntroduceScreen extends Screen {
                     || PinYinUtils.contains(searchContent, name))
                 filteredItems.add(item);
         }
-        // 专有名词：与对局无关，任何模式下都可在「所有」与「专有名词」类别中查阅
+        // 专有名词：与对局无关，除标签筛选外都可在「所有」与「专有名词」类别中查阅（标签筛选规则见 matchesTermMode）
         for (TermIntroEntry term : TermIntroEntry.ALL) {
-            if (!cat.filter.test(term))
+            if (!cat.filter.test(term) || !matchesTermMode())
                 continue;
             String name = term.getName().getString();
             if (searchContent == null || name.toLowerCase().contains(searchContent.toLowerCase())
@@ -831,6 +845,23 @@ public class RoleIntroduceScreen extends Screen {
     }
 
 
+    /** 自定义列车物品按 id 过滤：所有自定义物品共用同一个注册物品，只能按栈上的自定义 id 区分。 */
+    private boolean matchesCustomItemMode(CustomItemIntroEntry entry) {
+        return switch (currentMode) {
+            case ALL, MURDER -> true;
+            case ECHO -> false;
+            case FILTER -> filterFlags.isEmpty();
+            case CURRENT -> {
+                if (this.minecraft.player == null || this.minecraft.player.getInventory() == null)
+                    yield false;
+                String id = entry.id();
+                yield this.minecraft.player.getInventory().hasAnyMatching(
+                        (stack) -> id.equals(CustomItemLoader.getCustomItemId(stack)));
+            }
+            case CURRENT_ROUND -> false;
+        };
+    }
+
     private boolean isOtherModeItem(String path) {
         return path.equals("magnifying_glass") || path.equals("chewing") || path.equals("clip")
                 || path.equals("steel_ball") || path.equals("reversing_card") || path.equals("telephone")
@@ -853,6 +884,40 @@ public class RoleIntroduceScreen extends Screen {
                 }
                 yield false;
             }
+        };
+    }
+
+    /**
+     * 地图模式条目在各筛选模式下的可见性。
+     *
+     * <p>地图模式条目没有职业/修饰符那样的标签，标签筛选时与物品、效果保持一致：
+     * 选了「包含标签」就不再混进列表，只设「排除标签」时才保留。
+     */
+    private boolean matchesGameModeIntroMode() {
+        return switch (currentMode) {
+            case ALL, MURDER, CURRENT, CURRENT_ROUND, ECHO -> true;
+            case FILTER -> filterFlags.isEmpty();
+        };
+    }
+
+    /**
+     * 专有名词在各筛选模式下的可见性。
+     *
+     * <p>专有名词与对局无关，除标签筛选外都可查阅；标签筛选时与物品、效果一致，
+     * 只在未选包含标签时列出，避免筛选结果里永远夹着全部专有名词。
+     */
+    private boolean matchesTermMode() {
+        return switch (currentMode) {
+            case ALL, MURDER, CURRENT, CURRENT_ROUND, ECHO -> true;
+            case FILTER -> filterFlags.isEmpty();
+        };
+    }
+
+    /** 赞助者玩偶（物品）在各筛选模式下的可见性：标签筛选时与物品一致。 */
+    private boolean matchesSponsorPlushMode() {
+        return switch (currentMode) {
+            case ALL, MURDER, CURRENT, CURRENT_ROUND, ECHO -> true;
+            case FILTER -> filterFlags.isEmpty();
         };
     }
 
@@ -2223,6 +2288,19 @@ public class RoleIntroduceScreen extends Screen {
                     }
                 }
 
+                // 「仅生成在以下模式」分类（自动生成）：打了模式标记的职业/修饰符才生成该分类，
+                // 模式名称按模式注册信息解析，自动索引到对应模式介绍页。
+                if (selectedRole instanceof SREAbstractInfoClass info && info.hasExclusiveModes()) {
+                    List<IntroLink> modes = new ArrayList<>();
+                    for (GameModeIntroEntry mode : GameModeIntroEntry.all()) {
+                        if (info.isExclusiveToMode(mode.identifier())) modes.add(IntroLink.of(mode));
+                    }
+                    if (!modes.isEmpty()) {
+                        document.section("screen.roleintroduce.detail.exclusive_modes");
+                        document.links(modes);
+                    }
+                }
+
                 // 从注册信息生成快捷入口，无需在每份旧文案里重复编写引用。
                 if (selectedRole instanceof SRERole role) {
                     List<IntroLink> skills = new ArrayList<>();
@@ -2248,6 +2326,14 @@ public class RoleIntroduceScreen extends Screen {
                 } else if (selectedRole instanceof Item item) {
                     appendSources("tooltip.starrailexpress.item.start_header", ShopItemTooltipIndex.startingRolesFor(item));
                     appendSources("tooltip.starrailexpress.item.shop_header", ShopItemTooltipIndex.rolesFor(item));
+                } else if (selectedRole instanceof CustomItemIntroEntry entry) {
+                    ItemStack stack = entry.iconStack();
+                    if (!stack.isEmpty()) {
+                        appendSources("tooltip.starrailexpress.item.start_header",
+                                ShopItemTooltipIndex.startingRolesFor(stack));
+                        appendSources("tooltip.starrailexpress.item.shop_header",
+                                ShopItemTooltipIndex.rolesFor(stack));
+                    }
                 }
                 if (selectedRole instanceof SREAbstractInfoClass info && !info.getFlags().isEmpty()) {
                     document.section("screen.roleintroduce.detail.flags");
@@ -2278,6 +2364,10 @@ public class RoleIntroduceScreen extends Screen {
                 if (selectedRole instanceof Item item) {
                     return RoleUtils.hasItemExtraDescription(item) || IntroLink.hasItemSummary(item)
                             && Language.getInstance().has(item.getDescriptionId() + ".desc");
+                }
+                if (selectedRole instanceof CustomItemIntroEntry) {
+                    // 配置里的描述已经显示在「简介」栏，自定义物品没有额外长文
+                    return false;
                 }
                 if (selectedRole instanceof IntroMobEffect effect) {
                     return RoleUtils.hasEffectExtraDescription(effect);
@@ -2493,6 +2583,8 @@ public class RoleIntroduceScreen extends Screen {
     }
 
     private String getObjectPath(Object it) {
+        if (it instanceof CustomItemIntroEntry entry)
+            return entry.id();
         if (it instanceof Item)
             return RoleUtils.getRoleOrModifierOrItemIdentifier(it).toLanguageKey();
         return RoleUtils.getRoleOrModifierOrItemIdentifier(it).getPath();
@@ -2503,6 +2595,8 @@ public class RoleIntroduceScreen extends Screen {
             return "effect";
         if (it instanceof Item)
             return "item";
+        if (it instanceof CustomItemIntroEntry)
+            return "customitem";
         if (it instanceof SREModifier)
             return "modifier";
         if (it instanceof SRERole)
@@ -2796,6 +2890,11 @@ public class RoleIntroduceScreen extends Screen {
         } else if (role instanceof Item it) {
             iconOk = true;
             g.renderItem(it.getDefaultInstance(), iconX + 5, iconY + 5);
+        } else if (role instanceof CustomItemIntroEntry entry) {
+            iconOk = true;
+            ItemStack stack = entry.iconStack();
+            if (!stack.isEmpty())
+                g.renderItem(stack, iconX + 5, iconY + 5);
         } else if (role instanceof IntroMobEffect effect && this.minecraft != null) {
             iconOk = true;
             TextureAtlasSprite sprite = this.minecraft.getMobEffectTextures().get(effect.holder);
@@ -2878,8 +2977,9 @@ public class RoleIntroduceScreen extends Screen {
             return text;
         }
 
-        if (role instanceof IntroMobEffect effect) {
-            return RoleUtils.getEffectCategoryName(effect);
+        if (role instanceof CustomItemIntroEntry entry) {
+            // 卡片副标题显示配置里的 id，方便按 id 对照
+            return Component.literal(entry.id()).withColor(0x8FA89E);
         }
         return Component.literal("");
     }
@@ -2955,6 +3055,10 @@ public class RoleIntroduceScreen extends Screen {
                     bIconY + (bIconSize - 16) / 2);
         } else if (selectedRole instanceof Item it) {
             g.renderItem(it.getDefaultInstance(), bIconX + (bIconSize - 16) / 2, bIconY + (bIconSize - 16) / 2);
+        } else if (selectedRole instanceof CustomItemIntroEntry entry) {
+            ItemStack stack = entry.iconStack();
+            if (!stack.isEmpty())
+                g.renderItem(stack, bIconX + (bIconSize - 16) / 2, bIconY + (bIconSize - 16) / 2);
         } else if (selectedRole instanceof IntroMobEffect effect && this.minecraft != null) {
             TextureAtlasSprite sprite = this.minecraft.getMobEffectTextures().get(effect.holder);
             g.blit(bIconX + (bIconSize - 16) / 2, bIconY + (bIconSize - 16) / 2, 0, 16, 16, sprite);

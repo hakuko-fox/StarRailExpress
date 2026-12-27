@@ -14,8 +14,7 @@ import io.wifi.starrailexpress.index.TermIntroEntry;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.core.registries.BuiltInRegistries;
-import io.wifi.starrailexpress.customitem.CustomItemData;
-import io.wifi.starrailexpress.customitem.CustomItemLoader;
+import io.wifi.starrailexpress.customitem.CustomItemIntroEntry;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
@@ -43,6 +42,9 @@ public final class IntroLink {
     private final Component detail;
     private final Integer customColor;
 
+    /** 游戏币图标素材：与金币共用 {@code coins} 词条说明，两者只有图形不同。 */
+    private static final ResourceLocation MINIGAME_COIN = SRE.id("textures/item/minigame_coin.png");
+
     private IntroLink(Object entry, String skill, ResourceLocation texture) {
         this(entry, skill, texture, false, null, null, null, null);
     }
@@ -64,12 +66,38 @@ public final class IntroLink {
         ItemStack icon = switch (entry) {
             case null -> ItemStack.EMPTY;
             case Item item -> item.getDefaultInstance();
+            case CustomItemIntroEntry custom -> custom.iconStack();
             case GameModeIntroEntry mode -> mode.group().icon.getDefaultInstance();
             case TermIntroEntry term -> Items.BOOK.getDefaultInstance();
             case SREModifier modifier -> Items.NAME_TAG.getDefaultInstance();
             default -> skill == null ? ItemStack.EMPTY : Items.ENCHANTED_BOOK.getDefaultInstance();
         };
         this.stack = iconOverride != null ? iconOverride : potionStyle ? new ItemStack(Items.POTION) : icon;
+    }
+
+    /** 复制已有链接并替换显示图标：条目、名称、说明、颜色与跳转目标都保持原样。 */
+    private IntroLink(IntroLink source, ResourceLocation texture, ItemStack stack) {
+        this.entry = source.entry;
+        this.skill = source.skill;
+        this.texture = texture;
+        this.potionStyle = source.potionStyle;
+        this.label = source.label;
+        this.detail = source.detail;
+        this.customColor = source.customColor;
+        this.stack = stack;
+    }
+
+    /**
+     * 应用引用里的 {@code |icon:...} 绘制参数，例如 {@code term:coins|icon:minigame_coin}。
+     *
+     * <p>参数写法与 {@code icon:} 引用一致，只替换链接显示的图形，索引目标、名称与说明不变；
+     * 图标解析不到时保留原图标，所以不写参数时就是条目原本的默认图标。
+     */
+    IntroLink withIcon(String value, Object owner) {
+        if (value == null || value.isBlank()) return this;
+        IntroLink icon = icon(value, owner);
+        if (icon == null || icon.texture == null && icon.stack.isEmpty()) return this;
+        return new IntroLink(this, icon.texture, icon.stack);
     }
 
     public static IntroLink of(Object entry) {
@@ -93,33 +121,17 @@ public final class IntroLink {
      * 自定义列车物品索引（{@code customitem:对应id}）。
      *
      * <p>所有自定义列车物品共用同一个注册物品，只有配置里的 id 不同，所以图标 / 名称 / 描述都按 id 现查
-     * {@link CustomItemLoader}：名称取该物品栈的显示名（配置的 displayName，没配置时是通用的「自定义列车物品」），
-     * 描述默认取该物品配置里的 tooltip 文本。没有独立介绍页，属于只展示名称与说明的条目。
+     * {@link CustomItemIntroEntry}：名称取该物品栈的显示名（配置的 displayName，没配置时是通用的「自定义列车物品」），
+     * 描述默认取该物品配置里的 tooltip 文本。条目已进入 U 键介绍页的「物品」分类，点击可跳转到该条目。
      *
      * @param id 自定义列车物品 id（不区分大小写，配置里存的是小写）
      * @return 解析不到（id 为空 / 拿不到自定义物品本体）时返回 {@code null}
      */
     public static IntroLink customItem(String id) {
         if (id == null || id.isBlank()) return null;
-        String key = id.trim().toLowerCase(java.util.Locale.ROOT);
-        CustomItemLoader.ensureClientIndexLoaded();
-        CustomItemData data = CustomItemLoader.get(key);
-        ItemStack icon = data != null ? CustomItemLoader.buildStack(data, 1)
-                : CustomItemLoader.buildPlaceholder(key, 1);
-        if (icon.isEmpty()) return null;
-        return badge(icon.getHoverName(), customItemDescription(data), 0x90E4CF, icon);
-    }
-
-    /** 自定义列车物品的介绍描述：直接取配置里的 tooltip（每行一条，都没配时为空）。 */
-    private static Component customItemDescription(CustomItemData data) {
-        if (data == null || data.tooltip == null || data.tooltip.isEmpty()) return Component.empty();
-        net.minecraft.network.chat.MutableComponent text = Component.empty();
-        for (String line : data.tooltip) {
-            if (line == null || line.isBlank()) continue;
-            if (!text.getSiblings().isEmpty()) text.append("\n");
-            text.append(Component.literal(line));
-        }
-        return text;
+        CustomItemIntroEntry entry = new CustomItemIntroEntry(id);
+        IntroLink link = new IntroLink(entry, null, null);
+        return link.stack.isEmpty() ? null : link;
     }
 
 
@@ -184,6 +196,7 @@ public final class IntroLink {
         if (skill != null) return 0x88DDF9;
         if (potionStyle) return 0xF5BA72;
         if (entry instanceof Item) return 0x90E4CF;
+        if (entry instanceof CustomItemIntroEntry) return 0x90E4CF;
         if (entry instanceof SREModifier) return 0xDCB6FF;
         if (entry instanceof TermIntroEntry term) {
             return switch (term.id()) {
@@ -281,24 +294,37 @@ public final class IntroLink {
         return null;
     }
 
+    /**
+     * 附魔索引。附魔是数据包注册表：已连接服务器时按注册表取名称与 ID，
+     * 标题界面、车站入口等拿不到连接的界面按附魔名称键兜底，避免引用原样显示。
+     */
     private static IntroLink enchant(String value, ResourceLocation id, boolean full) {
         var connection = Minecraft.getInstance().getConnection();
-        if (connection == null) return null;
-        var registry = connection.registryAccess().registryOrThrow(Registries.ENCHANTMENT);
-        var enchantment = registry.get(id);
-        if (enchantment == null && !full) {
-            for (var entry : registry.entrySet()) {
-                if (entry.getKey().location().getPath().equals(value)) {
-                    enchantment = entry.getValue();
-                    break;
+        var registry = connection == null ? null
+                : connection.registryAccess().registry(Registries.ENCHANTMENT).orElse(null);
+        if (registry != null) {
+            var enchantment = registry.get(id);
+            if (enchantment == null && !full) {
+                for (var entry : registry.entrySet()) {
+                    if (entry.getKey().location().getPath().equals(value)) {
+                        enchantment = entry.getValue();
+                        break;
+                    }
                 }
             }
+            if (enchantment != null) return enchantBadge(registry.getKey(enchantment), enchantment.description());
         }
-        if (enchantment == null) return null;
-        ResourceLocation key = registry.getKey(enchantment);
+        ResourceLocation key = full ? id : ResourceLocation.withDefaultNamespace(value);
+        String nameKey = "enchantment." + key.getNamespace() + "." + key.getPath();
+        // 没有注册表时用附魔名称键判断是否存在，未知附魔仍保留原文，不猜一个链接。
+        if (!Language.getInstance().has(nameKey)) return null;
+        return enchantBadge(key, Component.translatable(nameKey));
+    }
+
+    private static IntroLink enchantBadge(ResourceLocation key, Component name) {
         String descKey = "enchantment." + key.getNamespace() + "." + key.getPath() + ".desc";
         Component detail = Language.getInstance().has(descKey) ? Component.translatable(descKey) : Component.empty();
-        return badge(enchantment.description(), detail, 0xD8B4FF, Items.ENCHANTED_BOOK.getDefaultInstance());
+        return badge(name, detail, 0xD8B4FF, Items.ENCHANTED_BOOK.getDefaultInstance());
     }
 
     private static IntroLink entity(String value, ResourceLocation id, boolean full) {
@@ -417,8 +443,8 @@ public final class IntroLink {
             case "event_neutral" -> Noellesroles.id("textures/gui/sprites/hud/mood_neu_event.png");
             case "virtual_health" ->
                     ResourceLocation.withDefaultNamespace("textures/gui/sprites/hud/heart/full.png");
-            case "shield", "normal_shield", "timed_shield", "weak_shield", "virtual_shield" ->
-                    Noellesroles.id("textures/item/riot_shield.png");
+            case "hunger" ->
+                    ResourceLocation.withDefaultNamespace("textures/gui/sprites/hud/food_full.png");
             case "stamina", "warmth", "thirst", "pollution" ->
                     Noellesroles.id("textures/gui/sprites/stamina/" + id + "_icon.png");
             default -> null;
@@ -435,13 +461,16 @@ public final class IntroLink {
         String term = switch (value) {
             case "coin", "coins" -> "coins";
             case "heart", "health" -> "virtual_health";
-            case "shield", "stamina", "warmth", "pollution", "thirst" -> value;
+            case "shield", "stamina", "warmth", "pollution", "thirst", "hunger" -> value;
             default -> null;
         };
         if (term != null) {
             ResourceLocation icon = termTexture(term);
             if (icon != null) return new IntroLink(new TermIntroEntry(term), null, icon);
         }
+        // 游戏币与金币共用 coins 词条说明，只是图形换成游戏币素材；不写图标时仍是金币图标。
+        if (value.equals("minigame_coin") || value.equals("game_coin") || value.equals("minigame_token"))
+            return new IntroLink(new TermIntroEntry("coins"), null, MINIGAME_COIN);
         if (value.endsWith(".png")) {
             ResourceLocation path = ResourceLocation.tryParse(value);
             if (path != null && path.getPath().startsWith("textures/") && !value.contains("..")

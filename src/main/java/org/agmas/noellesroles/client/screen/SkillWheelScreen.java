@@ -44,7 +44,7 @@ import java.util.List;
 
 /**
  * 统一技能轮盘界面：
- * - {@link Mode#CAST}：长按技能键呼出，鼠标瞄准扇区并松开后直接释放该技能；
+ * - {@link Mode#CAST}：按住技能轮盘键呼出，鼠标瞄准扇区并松开后直接释放该技能；
  * - {@link Mode#SELECT}：按住切换技能键呼出，鼠标瞄准扇区并松开后将该技能设为当前选中技能。
  */
 public class SkillWheelScreen extends Screen {

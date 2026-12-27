@@ -64,6 +64,7 @@ public class FactionCardTargetScreen extends Screen {
     /** 今日个人职业池（已解析成职业实例；注销 / 未知 ID 会被跳过）。 */
     private final List<SRERole> pool = new ArrayList<>();
     private List<String> displayedPool;
+    private int displayedCost;
 
     private int page;
     private int pageCount = 1;
@@ -82,10 +83,13 @@ public class FactionCardTargetScreen extends Screen {
         this.parent = parent;
     }
 
-    private boolean canChooseTarget() {
+    /** 按最新背包快照计算费用；不可选择时返回零。 */
+    private int selectableCost() {
         backpack = player == null ? null : ClientPlayerDataCache.backpackIfLoaded(player.getUUID());
-        return backpack != null && backpack.canActivateCard(FactionCardType.CUSTOM)
-                && !FactionCardCooldown.isOnCooldown(backpack, FactionCardType.CUSTOM);
+        if (backpack == null || !backpack.canActivateCard(FactionCardType.CUSTOM)
+                || FactionCardCooldown.isOnCooldown(backpack, FactionCardType.CUSTOM)) return 0;
+        int cost = backpack.cardCost(FactionCardType.CUSTOM);
+        return backpack.cards.get(FactionCardType.CUSTOM) >= cost ? cost : 0;
     }
 
     // =========================================================================
@@ -147,7 +151,8 @@ public class FactionCardTargetScreen extends Screen {
 
     @Override
     public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
-        if (!canChooseTarget()) {
+        displayedCost = selectableCost();
+        if (displayedCost == 0) {
             onClose();
             return;
         }
@@ -165,6 +170,11 @@ public class FactionCardTargetScreen extends Screen {
         g.drawCenteredString(font, Component.translatable("sre.backpack.custom.subtitle",
                         backpack.cards.get(FactionCardType.CUSTOM)),
                 panelX + panelW / 2, panelY + PAD + 16, SRETheme.MUTED);
+        if (displayedCost > 1) {
+            g.drawCenteredString(font, Component.translatable("sre.backpack.custom_doubled_cost",
+                            backpack.customCardDailyUseCount, displayedCost),
+                    panelX + panelW / 2, panelY + PAD + 29, SRETheme.GOLD);
+        }
 
         if (pool.isEmpty()) {
             g.drawCenteredString(font, Component.translatable(displayedPool == null
@@ -252,12 +262,13 @@ public class FactionCardTargetScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
-        if (!canChooseTarget()) {
+        int cost = selectableCost();
+        if (cost == 0) {
             onClose();
             return true;
         }
-        // Never apply a click intended for an old grid to the replacement pool.
-        if (!java.util.Objects.equals(displayedPool, serverPool())) return true;
+        // 职业池或费用刚发生变化时，先刷新显示，避免按旧画面选错职业或多扣卡。
+        if (cost != displayedCost || !java.util.Objects.equals(displayedPool, serverPool())) return true;
         if (button == 0 && !pool.isEmpty()) {
             for (int i = 0; i < layout.pageSize(); i++) {
                 int poolIndex = layout.index(page, i);

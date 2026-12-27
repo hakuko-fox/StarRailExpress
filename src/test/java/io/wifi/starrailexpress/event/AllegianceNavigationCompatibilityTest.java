@@ -14,14 +14,25 @@ class AllegianceNavigationCompatibilityTest {
         String game = read("io/wifi/starrailexpress/cca/SREGameWorldComponent.java");
         String byPlayer = method(game, "public @Nullable SRERole getAllegianceRole(@Nullable Player player)");
         String byId = method(game, "public @Nullable SRERole getAllegianceRole(@Nullable UUID uuid)");
-        assertTrue(byPlayer.indexOf("if (player == null) return null;") < byPlayer.indexOf("OVERRIDE.invoker()"));
-        assertTrue(byId.indexOf("if (uuid == null) return null;") < byId.indexOf("OVERRIDE.invoker()"));
-        assertTrue(byPlayer.contains("resolve(player.level(), player.getUUID())"));
-        assertTrue(byId.contains("resolve(world, uuid)"));
-        assertTrue(byPlayer.contains("override != null ? override : getRole(player)"));
-        assertTrue(byId.contains("override != null ? override : getRole(uuid)"));
-        assertFalse(byPlayer.contains("CloneDoctor"));
-        assertFalse(byId.contains("CloneDoctor"));
+        assertAllegianceOrder(byPlayer, "player", "player.level(), player.getUUID()");
+        assertAllegianceOrder(byId, "uuid", "world, uuid");
+
+        String marked = method(game, "private @Nullable SRERole campMarkedRole(").replaceAll("\\s+", " ");
+        assertTrue(marked.contains("RoleTeam.campMarkOf(level, uuid)"));
+        int noMark = marked.indexOf("if (mark == null) { return null; }");
+        assertTrue(noMark >= 0 && noMark < marked.indexOf("getRole(uuid)"));
+        assertTrue(marked.contains("RoleTeam.campMarkRepresentative(mark, ability == null ? null : ability.getHiddenTeam())"));
+    }
+
+    private static void assertAllegianceOrder(String body, String subject, String args) {
+        int guard = body.indexOf("if (" + subject + " == null) return null;");
+        int resolve = body.indexOf("RoleAllegianceEvents.OVERRIDE.invoker().resolve(" + args + ")");
+        int override = body.indexOf("if (override != null) return override;");
+        int mark = body.indexOf("campMarkedRole(" + args + ")");
+        int fallback = body.indexOf("return marked != null ? marked : getRole(" + subject + ");");
+        assertTrue(guard >= 0 && guard < resolve && resolve < override && override < mark && mark < fallback, body);
+        assertTrue(body.indexOf("getRole(") > fallback, body);
+        assertFalse(body.contains("CloneDoctor"));
     }
 
     @Test

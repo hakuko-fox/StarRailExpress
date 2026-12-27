@@ -67,12 +67,18 @@ public final class FactionCardForcing {
      * @param card           当场消耗掉的那张卡（自定义卡就是 {@link FactionCardType#CUSTOM}）
      * @param targetRoleType 目标扮演类型（口径同 {@code PlayerRoleWeightManager.getRoleType}）
      * @param targetRole     指定角色卡的目标职业；{@code null} 表示按阵营强制的老口径
+     * @param cardCost       激活时预扣的张数，最终退款以持久化的预约为准
      */
-    public record Pending(FactionCardType card, int targetRoleType, ResourceLocation targetRole) {
+    public record Pending(FactionCardType card, int targetRoleType, ResourceLocation targetRole, int cardCost) {
 
         /** 老口径（只指定阵营）的便捷构造。 */
         public Pending(FactionCardType card, int targetRoleType) {
-            this(card, targetRoleType, null);
+            this(card, targetRoleType, null, 1);
+        }
+
+        /** 指定目标职业、不翻倍消耗的便捷构造。 */
+        public Pending(FactionCardType card, int targetRoleType, ResourceLocation targetRole) {
+            this(card, targetRoleType, targetRole, 1);
         }
 
         /** 这张卡是不是「指定某个角色」而不是「指定某个阵营」。 */
@@ -106,10 +112,15 @@ public final class FactionCardForcing {
 
     /** 使用卡后的登记：记录消耗的是哪张卡、目标是谁，并叠加本局选人加成。 */
     public static void register(UUID uuid, FactionCardType card, int targetRoleType) {
+        register(uuid, card, targetRoleType, 1);
+    }
+
+    /** 使用卡后的登记，保留当场实际扣掉的张数（自定义卡当日超限时翻倍为 2），退款按原数退回。 */
+    public static void register(UUID uuid, FactionCardType card, int targetRoleType, int cardCost) {
         if (uuid == null || card == null || card == FactionCardType.NONE || targetRoleType <= 0) {
             return;
         }
-        PENDING.put(uuid, new Pending(card, targetRoleType));
+        PENDING.put(uuid, new Pending(card, targetRoleType, null, normalizeCost(cardCost)));
         PlayerRoleWeightManager.setCardFactionBoost(uuid, targetRoleType, PICK_BOOST_MULTIPLIER);
     }
 
@@ -117,12 +128,24 @@ public final class FactionCardForcing {
      * 登记指定职业；分配阶段优先兑现合法的现有职业实例，不写管理员强制表。
      */
     public static void registerRole(UUID uuid, FactionCardType card, SRERole role) {
+        registerRole(uuid, card, role, 1);
+    }
+
+    /**
+     * 登记指定职业；分配阶段优先兑现合法的现有职业实例，不写管理员强制表。
+     * {@code cardCost} 是当场实际扣掉的张数，退款时按原数退回。
+     */
+    public static void registerRole(UUID uuid, FactionCardType card, SRERole role, int cardCost) {
         if (uuid == null || card == null || card == FactionCardType.NONE || role == null) {
             return;
         }
         int roleType = PlayerRoleWeightManager.getRoleType(role);
-        PENDING.put(uuid, new Pending(card, roleType, role.identifier()));
+        PENDING.put(uuid, new Pending(card, roleType, role.identifier(), normalizeCost(cardCost)));
         PlayerRoleWeightManager.setCardRoleBoost(uuid, role.identifier(), DEFAULT_ROLE_BOOST_MULTIPLIER);
+    }
+
+    private static int normalizeCost(int cardCost) {
+        return Math.max(1, cardCost);
     }
 
     /** 登记里的目标职业实例；没有登记、目标不是职业、或该职业已注销时返回 {@code null}。 */
@@ -216,7 +239,7 @@ public final class FactionCardForcing {
     }
 
     /**
-     * 退还一张卡并抹掉登记与加成。
+     * 按预约的实际张数退款并抹掉登记与加成。
      *
      * @return 实际退还的卡类型；{@link FactionCardType#NONE} 表示这次没有可退的卡
      */

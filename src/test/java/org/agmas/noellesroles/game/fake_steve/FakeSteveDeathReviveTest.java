@@ -58,9 +58,16 @@ class FakeSteveDeathReviveTest {
         assertTrue(tick.contains("session(level) != session"));
         assertTrue(tick.contains("session.pendingDeathRevives.clear()"));
         assertTrue(tick.contains("player == null || player.serverLevel() != level || !isReallyDead(player)"));
-        assertTrue(tick.contains("level.getGameTime() < session.pendingDeathRevives.get(id)"));
-        assertTrue(tick.lastIndexOf("session.pendingDeathRevives.remove(id)")
-                < tick.indexOf("tryReviveDeadPlayer(level, session, player)"));
+        assertTrue(tick.contains("long now = GameUtils.getTicksFromGameStart(level)"));
+        assertTrue(tick.contains("long due = session.pendingDeathRevives.get(id)"));
+        int reset = tick.indexOf("if (due > now + FakeSteveRules.DEATH_REVIVE_DELAY_TICKS)");
+        int reschedule = tick.indexOf("session.pendingDeathRevives.put(id, now + FakeSteveRules.DEATH_REVIVE_DELAY_TICKS)");
+        int wait = tick.indexOf("if (now < due)");
+        int consume = tick.lastIndexOf("session.pendingDeathRevives.remove(id)");
+        assertTrue(reset >= 0 && reset < reschedule && reschedule < wait && wait < consume);
+        assertTrue(tick.substring(reschedule, wait).contains("continue;"));
+        assertTrue(tick.substring(wait, consume).contains("continue;"));
+        assertTrue(consume < tick.indexOf("tryReviveDeadPlayer(level, session, player)"));
         assertTrue(source.contains("OnGameEnd.EVENT.register((level, game) -> clear(level))"));
         assertTrue(source.contains("previous.pendingDeathRevives.clear()"));
         assertTrue(source.contains("removed.pendingDeathRevives.clear()"));

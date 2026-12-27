@@ -55,7 +55,8 @@ class LastGaspTest {
         int defer = mode.indexOf("GameplayExtensionEvents.DEFER_PLAYER_DEATH.invoker()");
         int commit = mode.indexOf("private void commitDeath(");
         assertTrue(defense >= 0 && defer > defense && commit > defer);
-        for (var call : List.of("killerStats.incrementTotalKills()", "victimStats.incrementTotalDeaths()",
+        for (var call : List.of("SRE.REPLAY_MANAGER.recordPlayerKill(",
+                "killerStats.incrementTotalKills()", "victimStats.incrementTotalDeaths()",
                 "GameUtils.spawnBodyEntity(", "OnPlayerDeath.EVENT.invoker().onPlayerDeath(",
                 "OnPlayerDeathWithKiller.EVENT.invoker().onPlayerDeath(")) {
             assertTrue(mode.indexOf(call) > commit, call);

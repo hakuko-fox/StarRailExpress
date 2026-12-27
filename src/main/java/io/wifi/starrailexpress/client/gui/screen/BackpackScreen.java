@@ -15,6 +15,7 @@
 
 package io.wifi.starrailexpress.client.gui.screen;
 
+import io.wifi.starrailexpress.backpack.BackpackManager;
 import io.wifi.starrailexpress.backpack.BackpackState;
 import io.wifi.starrailexpress.backpack.FactionCardCooldown;
 import io.wifi.starrailexpress.client.data.ClientPlayerDataCache;
@@ -209,7 +210,10 @@ public class BackpackScreen extends Screen {
         long remaining = FactionCardCooldown.remainingMs(backpack, type);
         boolean cooling = remaining > 0L;
         var customRole = pendingCustomRole();
-        boolean usable = backpack.canActivateCard(type) && !cooling;
+        int cost = backpack.cardCost(type);
+        boolean canActivate = backpack.canActivateCard(type);
+        boolean showCost = canActivate && !cooling && cost > 1;
+        boolean usable = canActivate && !cooling && count >= cost;
         int x = rowX;
         int y = rowY(index);
         boolean hovered = usable && inside(mouseX, mouseY, x, y, rowW, layout.rowHeight());
@@ -238,18 +242,25 @@ public class BackpackScreen extends Screen {
                     role == null ? Component.literal(customRole.toString()) : RoleUtils.getRoleName(role));
         } else if (backpack.pendingFactionCard == type) {
             hint = Component.translatable("sre.backpack.pending_faction");
-        } else if (owned && !backpack.canActivateCard(type)) {
+        } else if (owned && !canActivate) {
             hint = Component.translatable("sre.backpack.cancel_first");
         } else if (cooling) {
             hint = Component.translatable("sre.backpack.cooldown", FactionCardCooldown.formatRemaining(remaining));
+        } else if (showCost) {
+            hint = Component.translatable("sre.backpack.custom_doubled_cost", backpack.customCardDailyUseCount, cost);
         } else {
             hint = Component.translatable(owned ? "sre.backpack.click_activate" : "sre.backpack.unavailable");
         }
         String countText = "×" + count;
         int cw = font.width(countText);
         g.drawString(font, font.plainSubstrByWidth(hint.getString(), rowW - cw - 32),
-                x + 12, y + layout.rowHeight() / 2 + 2, usable ? 0xFFB8C9A8 : 0xFF6A5A48, false);
+                x + 12, y + layout.rowHeight() / 2 + 2, showCost ? GOLD : usable ? 0xFFB8C9A8 : 0xFF6A5A48, false);
         g.drawString(font, countText, x + rowW - 14 - cw, y + layout.rowHeight() / 2 - 4, owned ? (accent | 0xFF000000) : MUTED, false);
+        if (showCost && count < cost && inside(mouseX, mouseY, x, y, rowW, layout.rowHeight())) {
+            Component reason = Component.translatable("message.sre.progression.custom_card_not_enough_for_doubled",
+                    BackpackManager.CUSTOM_CARD_DAILY_NORMAL_USES, cost);
+            g.renderTooltip(font, font.split(reason, Math.min(rowW, 220)), mouseX, mouseY);
+        }
     }
 
     @Override
@@ -272,6 +283,7 @@ public class BackpackScreen extends Screen {
             for (int i = 0; i < DISPLAY_ORDER.length; i++) {
                 FactionCardType type = DISPLAY_ORDER[i];
                 if (backpack.canActivateCard(type)
+                        && count(type) >= backpack.cardCost(type)
                         && !FactionCardCooldown.isOnCooldown(backpack, type)
                         && inside(mouseX, mouseY, rowX, rowY(i), rowW, layout.rowHeight())) {
                     if (type == FactionCardType.CUSTOM && minecraft != null) {

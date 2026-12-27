@@ -33,6 +33,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 
 import org.agmas.noellesroles.client.screen.SkillWheelScreen;
+import org.agmas.noellesroles.game.fake_steve.FakeSteveDirector;
 import org.agmas.noellesroles.game.modifier.UnstablePersonModifier;
 import org.agmas.noellesroles.role_data.killer.ImitatorRoleData;
 import org.agmas.noellesroles.game.roles.neutral.puppeteer.PuppeteerPlayerComponent;
@@ -47,7 +48,7 @@ import java.util.function.Predicate;
 
 public class ClientAbilityHandler {
     /**
-     * 长按技能键 / 切换技能键呼出轮盘所需的按住时长。
+     * 长按切换技能键呼出选择轮盘所需的按住时长。
      * 0.5 秒（500ms）。
      */
     private static final long WHEEL_HOLD_THRESHOLD_MS = 500L;
@@ -55,9 +56,7 @@ public class ClientAbilityHandler {
     private static boolean unifiedSkillHeld;
     private static int heldSlot = -1;
 
-    private static boolean abilityKeyTracking = false;
-    private static long abilityHoldStartMs = 0L;
-    private static boolean abilityWheelOpened = false;
+    private static boolean skillWheelOpened = false;
 
     private static boolean nextKeyTracking = false;
     private static long nextHoldStartMs = 0L;
@@ -74,8 +73,7 @@ public class ClientAbilityHandler {
     }
 
     public static void onWheelClosed() {
-        abilityKeyTracking = false;
-        abilityWheelOpened = false;
+        skillWheelOpened = false;
         nextKeyTracking = false;
         nextWheelOpened = false;
     }
@@ -88,8 +86,7 @@ public class ClientAbilityHandler {
         }
         if (client.player == null || client.level == null || client.screen != null || isBlockedSplitObserver(client)) {
             if (client.screen == null) {
-                abilityKeyTracking = false;
-                abilityWheelOpened = false;
+                skillWheelOpened = false;
                 nextKeyTracking = false;
                 nextWheelOpened = false;
             }
@@ -103,43 +100,27 @@ public class ClientAbilityHandler {
             onWheelClosed();
             return;
         }
-        boolean hasUnified = RoleSkill.hasUnifiedSkills(role)
-                && !org.agmas.noellesroles.game.fake_steve.FakeSteveDirector.ownsBody(body);
+        boolean hasUnified = RoleSkill.hasUnifiedSkills(role) && !FakeSteveDirector.ownsBody(body);
 
-        // ── 技能键：短按直接释放，长按呼出释放轮盘 ─────────────────────────
-        boolean abilityDown = NoellesrolesClient.abilityBind.isDown();
-        if (abilityPressed && !abilityKeyTracking) {
-            if (org.agmas.noellesroles.game.modes.echo.client.EchoRollClient.handleAbility(client)) {
-                abilityDown = false;
-            } else {
-                abilityKeyTracking = true;
-                abilityHoldStartMs = Util.getMillis();
-                abilityWheelOpened = false;
-            }
-        } else if (abilityDown && !abilityKeyTracking) {
-            abilityKeyTracking = true;
-            abilityHoldStartMs = Util.getMillis();
-            abilityWheelOpened = false;
+        // ── 技能键：短按直接释放 ───────────────────────────────────────────
+        if (abilityPressed && !org.agmas.noellesroles.game.modes.echo.client.EchoRollClient.handleAbility(client)) {
+            handler(client);
         }
 
-        if (abilityKeyTracking && abilityDown && !abilityWheelOpened) {
-            if (hasUnified && Util.getMillis() - abilityHoldStartMs >= WHEEL_HOLD_THRESHOLD_MS) {
-                // 只列出当前可见（已解锁）的技能，避免露出尚未解锁的技能槽位
+        // ── 技能轮盘键（默认 ~）：按住呼出释放轮盘 ─────────────────────────
+        boolean wheelDown = NoellesrolesClient.skillWheelBind.isDown();
+        if (wheelDown && !skillWheelOpened) {
+            if (hasUnified) {
                 List<Definition> defs = RoleSkill.getVisibleDefinitions(role, body);
                 if (!defs.isEmpty()) {
-                    abilityWheelOpened = true;
+                    skillWheelOpened = true;
                     client.execute(() -> client.setScreen(
-                            new SkillWheelScreen(SkillWheelScreen.Mode.CAST, NoellesrolesClient.abilityBind, role, defs)));
+                            new SkillWheelScreen(SkillWheelScreen.Mode.CAST, NoellesrolesClient.skillWheelBind, role, defs)));
                     return;
                 }
             }
-        } else if (abilityKeyTracking && !abilityDown) {
-            boolean opened = abilityWheelOpened;
-            abilityKeyTracking = false;
-            abilityWheelOpened = false;
-            if (!opened && !org.agmas.noellesroles.game.modes.echo.client.EchoRollClient.handleAbility(client)) {
-                handler(client);
-            }
+        } else if (!wheelDown) {
+            skillWheelOpened = false;
         }
 
         // ── 切换技能键：短按顺次切换，长按呼出选择轮盘 ──────────────────────
@@ -174,6 +155,8 @@ public class ClientAbilityHandler {
             return;
         }
         Player body = bodyPlayer(client);
+        // 轮盘打开期间可能刚被夺舍，松开轮盘键不能变成一次手控申请。
+        if (FakeSteveDirector.ownsBody(body) || isBlockedSplitObserver(client)) return;
         List<Definition> defs = RoleSkill.getVisibleDefinitions(role, body);
         List<Definition> subList = defs.stream().filter(d -> d.shifted() == def.shifted()).toList();
         int slot = Math.max(0, subList.indexOf(def));
@@ -192,6 +175,7 @@ public class ClientAbilityHandler {
             return;
         }
         Player body = bodyPlayer(client);
+        if (FakeSteveDirector.ownsBody(body) || isBlockedSplitObserver(client)) return;
         if (def.modeSwitch()) {
             List<Definition> defs = RoleSkill.getVisibleDefinitions(role, body);
             List<Definition> subList = defs.stream().filter(d -> d.shifted() == def.shifted()).toList();
@@ -335,7 +319,7 @@ public class ClientAbilityHandler {
             return;
         }
         Player body = bodyPlayer(client);
-        if (org.agmas.noellesroles.game.fake_steve.FakeSteveDirector.ownsBody(body)
+        if (FakeSteveDirector.ownsBody(body)
                 || isBlockedSplitObserver(client)) {
             unifiedSkillHeld = false;
             heldSlot = -1;
@@ -375,7 +359,7 @@ public class ClientAbilityHandler {
             return;
         }
         Player body = bodyPlayer(client);
-        if (org.agmas.noellesroles.game.fake_steve.FakeSteveDirector.ownsBody(body)) return;
+        if (FakeSteveDirector.ownsBody(body)) return;
 
         // ==================== 傀儡师：优先检测操控假人状态 ====================
         // 必须放在所有角色之前，因为傀儡师操控假人时角色会临时变成其他杀手

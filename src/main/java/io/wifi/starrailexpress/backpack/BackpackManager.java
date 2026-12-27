@@ -89,6 +89,10 @@ public final class BackpackManager {
     public static final String PART = "backpack";
     public static final UUID CUSTOM_CARD_CATALOG_UUID = UUID.fromString("00000000-0000-0000-0000-000000000001");
     public static final String CUSTOM_CARD_CATALOG_KEY = "custom_card_role_pool_catalog";
+    /** 自定义卡当日按原价（1 张）计费的次数上限：当天第 1～{@value} 次各消耗 1 张，之后每次消耗翻倍。 */
+    public static final int CUSTOM_CARD_DAILY_NORMAL_USES = 5;
+    /** 自定义卡当日用满 {@link #CUSTOM_CARD_DAILY_NORMAL_USES} 次后每次消耗的张数。 */
+    public static final int CUSTOM_CARD_DOUBLED_COST = 2;
     private static final Gson GSON = new GsonBuilder().create();
     private static final Gson CLIENT_GSON = new GsonBuilder().addSerializationExclusionStrategy(new ExclusionStrategy() {
         @Override
@@ -178,9 +182,10 @@ public final class BackpackManager {
             bind(server, entry);
             var reservation = pending.reservation(id);
             if (reservation == null || !entry.loaded) return;
+            int reservedCost = entry.state.pendingFactionCardCost();
             var result = pending.settle(id, entry.state, () -> markDirty(null, entry));
             if (result == CardSettlement.Result.NONE) return;
-            if (result == CardSettlement.Result.SUCCESS && reservation.card() == FactionCardType.CUSTOM) {
+            if (reservation.card() == FactionCardType.CUSTOM) {
                 flushAfterMutation(entry);
             }
             // 通知失败不能重扣卡，也不能中断其他玩家的结算。
@@ -197,6 +202,7 @@ public final class BackpackManager {
             });
             player.sendSystemMessage(message);
             player.displayClientMessage(message, true);
+            if (result == CardSettlement.Result.FACTION_REFUNDED) sendRefundReminder(player, reservedCost);
         } catch (RuntimeException failure) {
             LOGGER.error("无法完成玩家 {} 的卡片结算或通知", id, failure);
         } finally {
@@ -403,7 +409,9 @@ public final class BackpackManager {
         /** 自定义卡指定的职业不在玩家今日的个人职业池里（或已经不是合法可选职业）。 */
         ROLE_NOT_IN_DAILY_POOL,
         /** 自定义卡指定的职业仍在该玩家的成功兑现冷却中。 */
-        ROLE_ON_COOLDOWN
+        ROLE_ON_COOLDOWN,
+        /** 自定义卡当日使用已超过翻倍阈值，本次需要消耗 2 张而当前持有不足。 */
+        INSUFFICIENT_CARDS
     }
 
     /** 固定目标阵营卡：目标就是卡自己的阵营。 */
@@ -430,8 +438,11 @@ public final class BackpackManager {
         if (consumed != FactionCardType.CUSTOM || current < 1) {
             return ActivateResult.INVALID;
         }
+        long now = System.currentTimeMillis();
+        long day = CustomCardRolePool.dayIndex(now);
+        int cost = cardCost(entry.state, consumed, now);
         SRERole role = roleId == null ? null : TMMRoles.getRole(roleId);
-        if (!isSelectableForCustomCard(role) || !dailyRolePool(player).contains(role.identifier().toString())) {
+        if (!isSelectableForCustomCard(role) || !dailyRolePool(player.getUUID(), day).contains(role.identifier().toString())) {
             resendDailyPool(player);
             return ActivateResult.ROLE_NOT_IN_DAILY_POOL;
         }
@@ -446,8 +457,11 @@ public final class BackpackManager {
         if (FactionCardCooldown.isCustomRoleOnCooldown(entry.state, role.identifier())) {
             return ActivateResult.ROLE_ON_COOLDOWN;
         }
+        if (current < cost) {
+            return ActivateResult.INSUFFICIENT_CARDS;
+        }
         if (!entry.state.reserveCustomRole(role.identifier().toString(),
-                PlayerRoleWeightManager.getRoleType(role), System.currentTimeMillis())) {
+                PlayerRoleWeightManager.getRoleType(role), now)) {
             return ActivateResult.INVALID;
         }
         if (!persistSelection(player.getUUID(), false, () -> markDirty(null, entry))) return ActivateResult.NOT_SAVED;
@@ -457,7 +471,50 @@ public final class BackpackManager {
                 role.getName());
         player.sendSystemMessage(message);
         player.displayClientMessage(message, true);
+        sendCustomCardCostReminder(player, entry.state, consumed, cost, day);
         return ActivateResult.SUCCESS;
+    }
+
+    /**
+     * 本次使用要消耗几张卡：固定阵营卡恒为 1；自定义卡当日已用满
+     * {@link #CUSTOM_CARD_DAILY_NORMAL_USES} 次后翻倍为 {@link #CUSTOM_CARD_DOUBLED_COST} 张。
+     */
+    public static int cardCost(BackpackState state, FactionCardType consumed, long now) {
+        if (state == null || consumed != FactionCardType.CUSTOM) {
+            return 1;
+        }
+        return state.customCardDailyUses(CustomCardRolePool.dayIndex(now)) >= CUSTOM_CARD_DAILY_NORMAL_USES
+                ? CUSTOM_CARD_DOUBLED_COST : 1;
+    }
+
+    /** 玩家今日自定义卡已使用次数。 */
+    public static int customCardDailyUses(ServerPlayer player, long now) {
+        return getEntry(player.getUUID()).state.customCardDailyUses(CustomCardRolePool.dayIndex(now));
+    }
+
+    private static void sendRefundReminder(ServerPlayer player, int cost) {
+        if (cost > 1) {
+            player.sendSystemMessage(Component.translatable("message.sre.pass.faction.card_refunded.doubled", cost));
+        }
+    }
+
+    /** 自定义卡消耗提醒：本次消耗翻倍时说明原因与张数；刚好用满当日正常次数时预告之后翻倍。 */
+    static void sendCustomCardCostReminder(ServerPlayer player, BackpackState state, FactionCardType consumed,
+            int cost, long day) {
+        if (consumed != FactionCardType.CUSTOM) {
+            return;
+        }
+        if (cost > 1) {
+            player.sendSystemMessage(Component.translatable(
+                    "message.sre.progression.custom_card_doubled_cost",
+                    CUSTOM_CARD_DAILY_NORMAL_USES, CUSTOM_CARD_DOUBLED_COST));
+            return;
+        }
+        if (state.customCardDailyUses(day) == CUSTOM_CARD_DAILY_NORMAL_USES) {
+            player.sendSystemMessage(Component.translatable(
+                    "message.sre.progression.custom_card_double_cost_reminder",
+                    CUSTOM_CARD_DAILY_NORMAL_USES, CUSTOM_CARD_DOUBLED_COST));
+        }
     }
 
     // ====================== 自定义卡的每日职业池 ======================
@@ -476,7 +533,10 @@ public final class BackpackManager {
     }
 
     public static List<String> dailyRolePool(UUID uuid) {
-        long day = CustomCardRolePool.dayIndex(System.currentTimeMillis());
+        return dailyRolePool(uuid, CustomCardRolePool.dayIndex(System.currentTimeMillis()));
+    }
+
+    private static List<String> dailyRolePool(UUID uuid, long day) {
         return CustomCardRolePool.build(uuid, day, selectableRoleIds(), effectiveDailyRoleCount(uuid));
     }
 
@@ -602,9 +662,11 @@ public final class BackpackManager {
         return ids;
     }
 
-    /** 单个职业能不能被自定义卡选中：非模式专属、非原版特殊职业、且当前没被禁用 / 关掉。 */
+    /** 单个职业能不能被自定义卡选中：非模式专属、非原版特殊职业、未排除且当前没被禁用 / 关掉。 */
     public static boolean isSelectableForCustomCard(SRERole role) {
-        return isStructurallySelectable(role) && !SREDisableManager.isRoleDisabled(role)
+        return isStructurallySelectable(role)
+                && !isExcludedFromCustomCardPool(role)
+                && !SREDisableManager.isRoleDisabled(role)
                 && (!HarpyModLoaderConfig.HANDLER.instance().useCustomRoleWeights
                     || ModdedWeights.getRoleWeight(role) > 0)
                 && Harpymodloader.getOccupationRoles(role).stream()
@@ -621,6 +683,30 @@ public final class BackpackManager {
         var spawn = role.spawnInfo;
         return spawn == null || (playerCount >= spawn.minEnabledPlayer
                 && (spawn.maxEnabledPlayer < 0 || playerCount <= spawn.maxEnabledPlayer));
+    }
+
+    /** 管理员在自定义卡管理页中显式排除的职业，不进入每日刷新池也不允许兑现。 */
+    public static boolean isExcludedFromCustomCardPool(SRERole role) {
+        if (role == null) {
+            return true;
+        }
+        HarpyModLoaderConfig config = HarpyModLoaderConfig.HANDLER.instance();
+        return config != null && config.isCustomCardRoleDisabled(role.identifier().toString());
+    }
+
+    /** 自定义卡刷新池排除列表变更后立即刷新在线玩家每日池与数据库目录。 */
+    public static void refreshDailyPoolsNow(MinecraftServer server) {
+        if (server == null) {
+            return;
+        }
+        List<String> enabled = selectableRoleIds();
+        enabled.sort(Comparator.naturalOrder());
+        long now = System.currentTimeMillis();
+        lastDailyPoolFingerprint = CustomCardRolePool.dayIndex(now) + "|"
+                + SREConfig.instance().customCardDailyRoleCount + "|" + String.join(",", enabled);
+        nextDailyPoolSyncAt = now + 5_000L;
+        server.getPlayerList().getPlayers().forEach(BackpackManager::sendPendingCard);
+        publishCustomCardCatalogIfChanged(true);
     }
 
     /** 与运行期启用状态无关的那部分过滤（可缓存）。 */
@@ -706,9 +792,15 @@ public final class BackpackManager {
         if (FactionCardCooldown.isOnCooldown(entry.state, consumed)) {
             return ActivateResult.ON_COOLDOWN;
         }
+        long now = System.currentTimeMillis();
+        long day = CustomCardRolePool.dayIndex(now);
+        int cost = cardCost(entry.state, consumed, now);
+        if (current < cost) {
+            return ActivateResult.INSUFFICIENT_CARDS;
+        }
         try {
             if (!FactionCardForcing.activate(player.getUUID(), entry.state, consumed, target.getTypeRoleId(),
-                    System.currentTimeMillis(), () -> markDirty(null, entry))) return ActivateResult.INVALID;
+                    now, () -> markDirty(null, entry))) return ActivateResult.INVALID;
         } catch (UncheckedIOException failure) {
             LOGGER.error("阵营卡预留写入失败 {}", player.getUUID(), failure);
             return ActivateResult.NOT_SAVED;
@@ -722,6 +814,7 @@ public final class BackpackManager {
                         Component.translatable(consumed.displayName));
         player.sendSystemMessage(message);
         player.displayClientMessage(message, true);
+        sendCustomCardCostReminder(player, entry.state, consumed, cost, day);
         return ActivateResult.SUCCESS;
     }
 
@@ -789,10 +882,14 @@ public final class BackpackManager {
             return ChoiceResult.ALREADY_FORCED;
         }
         boolean replaced = entry.state.pendingFactionCard != FactionCardType.NONE;
+        int reservedCost = entry.state.pendingFactionCardCost();
         if (!entry.state.reserveRoleChoice(role.identifier().toString())) return ChoiceResult.NO_CARD;
         if (!persistSelection(player.getUUID(), replaced, () -> markDirty(null, entry))) return ChoiceResult.NOT_SAVED;
         send(player, entry);
-        if (replaced) sendPendingCard(player);
+        if (replaced) {
+            sendPendingCard(player);
+            sendRefundReminder(player, reservedCost);
+        }
         return ChoiceResult.SUCCESS;
     }
 
@@ -804,12 +901,14 @@ public final class BackpackManager {
             return ChoiceResult.GAME_RUNNING;
         }
         Entry entry = getEntry(player.getUUID());
+        int reservedCost = entry.state.pendingFactionCardCost();
         if (CardSettlement.settle(entry.state, null, -1) == CardSettlement.Result.NONE) {
             return ChoiceResult.NO_SELECTION;
         }
         if (!persistSelection(player.getUUID(), true, () -> markDirty(null, entry))) return ChoiceResult.NOT_SAVED;
         send(player, entry);
         sendPendingCard(player);
+        sendRefundReminder(player, reservedCost);
         return ChoiceResult.SUCCESS;
     }
 
@@ -829,7 +928,7 @@ public final class BackpackManager {
             ResourceLocation roleId = ResourceLocation.tryParse(reservation.customRole());
             SRERole role = roleId == null ? null : TMMRoles.getRole(roleId);
             if (isSelectableForCustomCard(role, players.size())) {
-                FactionCardForcing.registerRole(id, reservation.card(), role);
+                FactionCardForcing.registerRole(id, reservation.card(), role, entry.state.pendingFactionCardCost());
             }
         }
     }
@@ -1051,13 +1150,16 @@ public final class BackpackManager {
         var pending = PendingCardSettlements.get(entry.server);
         var reservation = CardSettlement.Reservation.capture(entry.state);
         if (reservation == null) return false;
+        int reservedCost = entry.state.pendingFactionCardCost();
         pending.add(entry.id, reservation, null, -1);
         var result = pending.settle(entry.id, entry.state, () -> markDirty(null, entry));
         entry.awaitingSettlement = pending.reservation(entry.id) != null;
         if (result == CardSettlement.Result.NONE) return false;
+        if (reservation.card() == FactionCardType.CUSTOM) flushAfterMutation(entry);
         if (player != null) {
             send(player, entry);
             sendPendingCard(player);
+            sendRefundReminder(player, reservedCost);
         }
         return true;
     }

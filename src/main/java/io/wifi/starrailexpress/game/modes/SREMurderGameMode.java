@@ -76,6 +76,7 @@ import org.agmas.harpymodloader.modifiers.HMLModifiers;
 import org.agmas.harpymodloader.modifiers.ModifierOpposingHelper;
 import org.agmas.harpymodloader.modifiers.SREModifier;
 import org.agmas.noellesroles.CustomWinnerClass;
+import org.agmas.noellesroles.game.roles.killer.navigator.NavigatorRole;
 import org.agmas.noellesroles.role_data.neutral.MercenaryRoleData;
 import org.agmas.noellesroles.role.ModRoles;
 import org.agmas.noellesroles.role.vtuber.LunaRole;
@@ -288,11 +289,14 @@ public class SREMurderGameMode extends GameMode {
         // 强制修饰符解析：safe 模式下，玩家当前的职业 / 阵营不满足该修饰符的适用条件时，
         // 这条强制修饰符作废（成对修饰符的配对、职业绑定等仍照常由局内逻辑处理）。
         Map<UUID, SRERole> playerRoles = new HashMap<>();
+        // 实际阵营（潜伏中的迷途船长 = 杀手）单独一张表：safe 模式的阵营判定按它来，不再把迷途船长当平民
+        Map<UUID, SRERole> playerCampRoles = new HashMap<>();
         for (ServerPlayer player : players) {
             playerRoles.put(player.getUUID(), gameWorldComponent.getRole(player.getUUID()));
+            playerCampRoles.put(player.getUUID(), gameWorldComponent.getAllegianceRole(player));
         }
         ForcedModifierPlanner.Resolved resolvedForcedModifiers = ForcedModifierPlanner.resolve(
-                Harpymodloader.FORCED_MODDED_MODIFIER, playerRoles);
+                Harpymodloader.FORCED_MODDED_MODIFIER, playerRoles, playerCampRoles);
         for (SREModifier voided : resolvedForcedModifiers.voidedModifiers()) {
             Harpymodloader.LOGGER.warn("[ForceModifier] 强制修饰符 {} 不适用于玩家当前的职业/阵营，已忽略（safe 模式）",
                     voided.identifier().toString());
@@ -399,7 +403,9 @@ public class SREMurderGameMode extends GameMode {
                 // 绑定职业只是「必然补发」，不能绕过修饰符自己的适用性限制
                 // （白名单 / 黑名单 / 阵营限制 / 杀手·平民专属 / 警长除外）：
                 // 不满足时跳过，口径与随机分配、ForcedModifierPlanner 保持一致
-                if (!RoleUtils.isModifierApplicable(mod, role)) {
+                // 阵营限制按玩家的实际阵营判定（潜伏中的迷途船长 = 杀手，不再当平民）
+                if (NavigatorRole.blocksTeamScopedModifier(player, mod)
+                        || !RoleUtils.isModifierApplicable(mod, role, gameWorldComponent.getAllegianceRole(player))) {
                     continue;
                 }
                 removeOpposingAssignments(tempModifierAssignments, player.getUUID(), mod, forcedForPlayer);
@@ -564,7 +570,13 @@ public class SREMurderGameMode extends GameMode {
         if (modifier.canOnlyBeAppliedToUnresolved) {
             return false;
         }
+        // 迷途船长（潜伏中的迷航者）：阵营判定按杀手记，但平民专属 / 杀手专属 / 按阵营划分的修饰符一律不发
+        if (NavigatorRole.blocksTeamScopedModifier(player, modifier)) {
+            return false;
+        }
         var role = gameWorldComponent.getRole(player);
+        // 阵营限制按玩家的实际阵营判定（潜伏中的迷途船长 = 杀手，不再被当成平民拿到远征队这类平民专属修饰符）
+        var campRole = gameWorldComponent.getAllegianceRole(player);
         // 占位职业（自选 / 抢选模式的选职业阶段）：职业相关限制此刻无从判定，
         // 不能拿占位职业去判（否则白名单 / 黑名单 / 阵营限制在选完职业后就失效或误判），
         // 只放行完全没有职业或阵营限制、也没有绑定职业的修饰符。
@@ -575,11 +587,11 @@ public class SREMurderGameMode extends GameMode {
         if (role == null) {
             // 职业未知（尚未落定 / 无职业）：只判与职业无关的限制，保持原有宽松行为
             return modifier.isTeamApplicable(null)
-                    && !(modifier.killerOnly && !RoleTeam.isKiller(null))
-                    && !(modifier.civilianOnly && !RoleTeam.isInnocentCamp(null))
+                    && !(modifier.killerOnly && !RoleTeam.isKiller((SRERole) null))
+                    && !(modifier.civilianOnly && !RoleTeam.isInnocentCamp((SRERole) null))
                     && !(modifier.notVigilante && RoleTeam.isSheriff(null));
         }
-        return modifier.isApplicableTo(role);
+        return modifier.isApplicableTo(role, campRole);
     }
 
     /** 占位职业：职业选择阶段尚未落定的玩家（见 {@code SpecialGameModeRoles#CUSTOM_PENDING}）。 */

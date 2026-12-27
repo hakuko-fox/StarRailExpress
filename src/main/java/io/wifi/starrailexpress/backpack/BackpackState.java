@@ -56,6 +56,8 @@ public final class BackpackState {
     UUID pendingReservationId;
     /** 已啟用但尚未結算的陣營卡；與 pendingRoleId 互斥。 */
     public FactionCardType pendingFactionCard = FactionCardType.NONE;
+    /** 预扣张数随预约持久化。没有此字段的旧预约只退一张，不回滚每日次数。 */
+    int pendingFactionCardCost;
     /** Exact target of a custom faction card. Empty for faction-only cards and regular role choices. */
     public String pendingCustomRoleId = "";
     /** Cooldown timestamp to restore if the pending card is refunded. */
@@ -87,6 +89,13 @@ public final class BackpackState {
      * {@code customCardDailyRoleCount}；非 0 时按该玩家自己的上限生成今日职业池。
      */
     public int customCardDailyRoleCount = 0;
+    /**
+     * 自定义卡当日已使用次数与其所属自然日索引（{@link CustomCardRolePool#dayIndex}）。
+     * 当日用满 {@code BackpackManager.CUSTOM_CARD_DAILY_NORMAL_USES} 次后，之后每次使用消耗翻倍；
+     * 退卡时回滚，跨日自动归零。
+     */
+    public long customCardDailyUseDay = -1L;
+    public int customCardDailyUseCount = 0;
     public long version;
 
     public static BackpackState createDefault() {
@@ -145,6 +154,8 @@ public final class BackpackState {
         if (pendingFactionCard != FactionCardType.CUSTOM || pendingCustomRoleId == null) {
             pendingCustomRoleId = "";
         }
+        pendingFactionCardCost = pendingFactionCard == FactionCardType.NONE ? 0
+                : Math.clamp(pendingFactionCardCost, 0, pendingFactionCardCost());
         if (pendingRoleId.isBlank() && pendingFactionCard == FactionCardType.NONE) pendingReservationId = null;
         pendingFactionCardPreviousUsedAt = pendingFactionCard == FactionCardType.NONE
                 ? 0L : Math.max(0L, pendingFactionCardPreviousUsedAt);
@@ -158,6 +169,8 @@ public final class BackpackState {
                     Math.min(FactionCardCooldown.MAX_CUSTOM_CARD_COOLDOWN_MINUTES, customCardCooldownMinutes));
         }
         customCardDailyRoleCount = Math.max(0, Math.min(CustomCardRolePool.MAX_SIZE, customCardDailyRoleCount));
+        customCardDailyUseDay = Math.max(-1L, customCardDailyUseDay);
+        customCardDailyUseCount = Math.max(0, customCardDailyUseCount);
         return this;
     }
 
@@ -217,21 +230,28 @@ public final class BackpackState {
         if (type == null || delta == 0) return false;
         long previous = cardBalance(type);
         if (delta < 0 && previous < -(long) delta) return false;
-        long limit = reserved(type) ? Integer.MAX_VALUE - 1L : Integer.MAX_VALUE;
+        long limit = Integer.MAX_VALUE - reservedCount(type);
         if (delta > 0 && previous > limit - delta) return false;
         setCardBalance(type, previous + delta);
         return true;
     }
 
     boolean setCardCount(FactionCardType type, int value) {
-        if (type == null || value < 0 || (reserved(type) && value == Integer.MAX_VALUE)) return false;
+        if (type == null || value < 0 || value > Integer.MAX_VALUE - reservedCount(type)) return false;
         setCardBalance(type, value);
-        cardSets.put(type, BalanceSet.create(value + (reserved(type) ? 1L : 0L)));
+        cardSets.put(type, BalanceSet.create(value + reservedCount(type)));
         return true;
     }
 
-    boolean reserved(FactionCardType type) {
-        return type == FactionCardType.NONE ? !pendingRoleId.isBlank() : pendingFactionCard == type;
+    public int pendingFactionCardCost() {
+        if (pendingFactionCard == FactionCardType.NONE) return 0;
+        return pendingFactionCard == FactionCardType.CUSTOM && pendingFactionCardCost == BackpackManager.CUSTOM_CARD_DOUBLED_COST
+                ? BackpackManager.CUSTOM_CARD_DOUBLED_COST : 1;
+    }
+
+    int reservedCount(FactionCardType type) {
+        if (type == FactionCardType.NONE) return pendingRoleId.isBlank() ? 0 : 1;
+        return pendingFactionCard == type ? pendingFactionCardCost() : 0;
     }
 
     long cardBalance(FactionCardType type) {
@@ -242,7 +262,7 @@ public final class BackpackState {
     }
 
     void setCardBalance(FactionCardType type, long balance) {
-        int limit = reserved(type) ? Integer.MAX_VALUE - 1 : Integer.MAX_VALUE;
+        int limit = Integer.MAX_VALUE - reservedCount(type);
         int count = (int) Math.clamp(balance, 0L, limit);
         long debt = balance < 0 ? -Math.max(-Long.MAX_VALUE, balance) : 0;
         if (type == FactionCardType.NONE) {
@@ -258,9 +278,17 @@ public final class BackpackState {
     }
 
     /** 客户端预览与服务端扣款共用相同的抵债、上限规则。 */
-    public record CardPurchase(int current, long debt, boolean reserved) {
+    public record CardPurchase(int current, long debt, int reservedCount) {
         public CardPurchase(int current, long debt) {
-            this(current, debt, false);
+            this(current, debt, 0);
+        }
+
+        public CardPurchase(int current, long debt, boolean reserved) {
+            this(current, debt, reserved ? 1 : 0);
+        }
+
+        public boolean reserved() {
+            return reservedCount > 0;
         }
 
         public boolean repaysDebt() {
@@ -268,7 +296,7 @@ public final class BackpackState {
         }
 
         public boolean atLimit() {
-            return current >= (reserved ? Integer.MAX_VALUE - 1 : Integer.MAX_VALUE);
+            return current >= Integer.MAX_VALUE - reservedCount;
         }
 
         public int after() {
@@ -281,7 +309,7 @@ public final class BackpackState {
     }
 
     public CardPurchase previewFactionCard(FactionCardType type) {
-        return new CardPurchase(cards.getOrDefault(type, 0), factionCardDebts.getOrDefault(type, 0L), reserved(type));
+        return new CardPurchase(cards.getOrDefault(type, 0), factionCardDebts.getOrDefault(type, 0L), reservedCount(type));
     }
 
     boolean buyRoleChoiceCard(int price) {
@@ -344,7 +372,13 @@ public final class BackpackState {
         return pendingCustomRoleId.isBlank() && (roleChoiceCards > 0 || !pendingRoleId.isBlank());
     }
 
-    /** 检查数量和预约冲突，冷却与当前局状态另行检查。 */
+    /** 客户端以服务器时钟为准，避免本机日期不准导致翻倍提示错误。 */
+    public int cardCost(FactionCardType type) {
+        long now = cooldownClock == null ? System.currentTimeMillis() : cooldownClock.now();
+        return BackpackManager.cardCost(this, type, now);
+    }
+
+    /** 检查持卡和预约冲突，实际扣费张数、冷却与当前局状态另行检查。 */
     public boolean canActivateCard(FactionCardType type) {
         return type != null && type != FactionCardType.NONE && cards.getOrDefault(type, 0) > 0
                 && pendingFactionCard == FactionCardType.NONE
@@ -376,13 +410,19 @@ public final class BackpackState {
     boolean reserveFactionCard(FactionCardType type, int targetRoleType, long now) {
         if (targetRoleType <= 0 || !canActivateCard(type)) return false;
         int count = cards.get(type);
+        int cost = BackpackManager.cardCost(this, type, now);
+        if (count < cost) return false;
         pendingFactionCardPreviousUsedAt = lastUsedAt(type);
         pendingFactionCard = type;
+        pendingFactionCardCost = cost;
         pendingReservationId = UUID.randomUUID();
         pendingCustomRoleId = "";
         pendingFactionCardTargetRoleType = targetRoleType;
-        cards.put(type, count - 1);
+        cards.put(type, count - cost);
         markUsed(type, now);
+        if (type == FactionCardType.CUSTOM) {
+            addCustomCardDailyUse(CustomCardRolePool.dayIndex(now), 1);
+        }
         return true;
     }
 
@@ -390,13 +430,17 @@ public final class BackpackState {
         if (type == FactionCardType.NONE || pendingFactionCard != type) {
             return false;
         }
-        cards.put(type, (int) Math.min(Integer.MAX_VALUE, (long) cards.getOrDefault(type, 0) + 1L));
+        int cost = pendingFactionCardCost();
+        if (pendingCustomUseOn(customCardDailyUseDay)) {
+            addCustomCardDailyUse(customCardDailyUseDay, -1);
+        }
         if (pendingFactionCardPreviousUsedAt > 0L) {
             cardLastUsedAt.put(type, pendingFactionCardPreviousUsedAt);
         } else {
             cardLastUsedAt.remove(type);
         }
         consumeFactionCard();
+        setCardBalance(type, Math.min(Long.MAX_VALUE - cost, cardBalance(type)) + cost);
         return true;
     }
 
@@ -405,6 +449,7 @@ public final class BackpackState {
             markUsed(pendingFactionCard, pendingFactionCardPreviousUsedAt);
         }
         pendingFactionCard = FactionCardType.NONE;
+        pendingFactionCardCost = 0;
         pendingReservationId = null;
         pendingCustomRoleId = "";
         pendingFactionCardPreviousUsedAt = 0L;
@@ -418,6 +463,30 @@ public final class BackpackState {
         }
         Long value = customCardRoleLastUsedAt.get(roleId);
         return value == null ? 0L : Math.max(0L, value);
+    }
+
+    /** 只有计费当日的预约才算入当日次数，跨日退款不扣新一天的次数。 */
+    boolean pendingCustomUseOn(long day) {
+        return day >= 0 && pendingFactionCard == FactionCardType.CUSTOM && pendingFactionCardCost > 0
+                && CustomCardRolePool.dayIndex(lastUsedAt(FactionCardType.CUSTOM)) == day;
+    }
+
+    /** 指定自然日内自定义卡已使用次数；不是该天则返回 {@code 0}。 */
+    public int customCardDailyUses(long day) {
+        return day >= 0L && customCardDailyUseDay == day ? Math.max(0, customCardDailyUseCount) : 0;
+    }
+
+    /** 记（{@code delta = 1}）或回滚（{@code delta = -1}）一次当日自定义卡使用，跨日自动重置；返回该日新计数。 */
+    public int addCustomCardDailyUse(long day, int delta) {
+        if (day < 0L || delta == 0) {
+            return customCardDailyUses(day);
+        }
+        if (customCardDailyUseDay != day) {
+            customCardDailyUseDay = day;
+            customCardDailyUseCount = 0;
+        }
+        customCardDailyUseCount = Math.clamp((long) customCardDailyUseCount + delta, 0, Integer.MAX_VALUE);
+        return customCardDailyUseCount;
     }
 
     /** 记录一次自定义卡成功兑现到具体职业。 */
@@ -467,6 +536,7 @@ public final class BackpackState {
         this.pendingRoleId = other.pendingRoleId;
         this.pendingReservationId = other.pendingReservationId;
         this.pendingFactionCard = other.pendingFactionCard;
+        this.pendingFactionCardCost = other.pendingFactionCardCost;
         this.pendingCustomRoleId = other.pendingCustomRoleId;
         this.pendingFactionCardPreviousUsedAt = other.pendingFactionCardPreviousUsedAt;
         this.pendingFactionCardTargetRoleType = other.pendingFactionCardTargetRoleType;
@@ -485,6 +555,8 @@ public final class BackpackState {
         this.customCardRoleLastUsedAt = other.customCardRoleLastUsedAt;
         this.customCardCooldownMinutes = other.customCardCooldownMinutes;
         this.customCardDailyRoleCount = other.customCardDailyRoleCount;
+        this.customCardDailyUseDay = other.customCardDailyUseDay;
+        this.customCardDailyUseCount = other.customCardDailyUseCount;
         normalized();
     }
 

@@ -3,10 +3,13 @@ package org.agmas.noellesroles.game.dragon;
 /** 不依赖世界或实体的双人规则。 */
 final class DragonRules {
     static final int REVIVE_COST = 150;
+    /** 伙伴复活倒计时（30 秒），挂在冻结感知的局内时钟上，会议/时停期间不推进。 */
+    static final int REVIVE_DELAY_TICKS = 30 * 20;
     static final int AID_INTERVAL = 5 * 20;
     static final int AID_AMOUNT = 5;
     static final int PSYCHO_DELAY = 20;
     static final int SOLO_PSYCHO_COST = 400;
+    static final double MAX_FLIGHT_HEIGHT = 30.0;
 
     static boolean needsSummon(double distanceSquared) {
         return distanceSquared > 6 * 6;
@@ -20,8 +23,25 @@ final class DragonRules {
         return dragonDead && !reviving && balance < REVIVE_COST;
     }
 
+    static double maxFeetY(double mapMaxY, double worldMaxY, double dragonHeight,
+            boolean hasRider, double riderFeetOffset, double riderHeight) {
+        double mapLimit = Double.isFinite(mapMaxY)
+                ? mapMaxY - (hasRider ? Math.max(1.25, riderFeetOffset) + 0.25 : 0.25)
+                : Double.POSITIVE_INFINITY;
+        double topHeight = hasRider
+                ? Math.max(dragonHeight, Math.max(1.25, riderFeetOffset) + riderHeight)
+                : dragonHeight;
+        double worldLimit = worldMaxY - topHeight - 0.05;
+        return Math.min(mapLimit, worldLimit);
+    }
+
     static double verticalSpeed(double height, double requested) {
-        return Math.min(requested, Math.max(-.65, 15 - height));
+        return verticalSpeed(height, 0.0, Double.POSITIVE_INFINITY, requested);
+    }
+
+    static double verticalSpeed(double height, double currentY, double maxFeetY, double requested) {
+        double remaining = Math.min(MAX_FLIGHT_HEIGHT - height, maxFeetY - currentY);
+        return Math.min(requested, Math.max(0.0, remaining));
     }
 
     static boolean covers(long summonTick, long hitTick) {

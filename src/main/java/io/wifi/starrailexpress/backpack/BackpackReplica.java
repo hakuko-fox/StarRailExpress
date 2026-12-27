@@ -88,6 +88,8 @@ final class BackpackReplica {
                 || !baseline.rewardHistory.sameResults(current.rewardHistory)
                 || !baseline.cardLastUsedAt.equals(current.cardLastUsedAt)
                 || baseline.customCardDailyRoleCount != current.customCardDailyRoleCount
+                || baseline.customCardDailyUseDay != current.customCardDailyUseDay
+                || baseline.customCardDailyUseCount != current.customCardDailyUseCount
                 || !Objects.equals(baseline.customCardCooldownMinutes, current.customCardCooldownMinutes)
                 || !Objects.equals(baseline.customCardRoleLastUsedAt, current.customCardRoleLastUsedAt)
                 || baseline.pendingFactionCardPreviousUsedAt != current.pendingFactionCardPreviousUsedAt
@@ -107,6 +109,7 @@ final class BackpackReplica {
             merged.pendingRoleId = local.pendingRoleId;
             merged.pendingReservationId = local.pendingReservationId;
             merged.pendingFactionCard = local.pendingFactionCard;
+            merged.pendingFactionCardCost = local.pendingFactionCardCost;
             merged.pendingCustomRoleId = local.pendingCustomRoleId;
             merged.pendingFactionCardTargetRoleType = local.pendingFactionCardTargetRoleType;
             merged.pendingFactionCardPreviousUsedAt = local.pendingFactionCardPreviousUsedAt;
@@ -129,7 +132,7 @@ final class BackpackReplica {
         coins = coins.add(VtuberRewardHistory.reconcile(before, local, merged));
         merged.writeCoinBalance(coins.max(MIN_COUNT).min(MAX_COUNT).longValue());
 
-        // 总张数包含预留的那一张。两个服务器同时取消或替换预留也只退还对应的一张。
+        // 总张数包含预留的全部卡片。两服同时取消或替换时，按实际预扣张数退回一次。
         for (FactionCardType type : FactionCardType.values()) {
             var cardReset = reconcileSets(before.cardSets.get(type), local.cardSets.get(type), remote.cardSets.get(type));
             if (cardReset.latest() != null) merged.cardSets.put(type, cardReset.latest());
@@ -143,7 +146,7 @@ final class BackpackReplica {
                     merged.migrationGrant.put(type, local.migrationGrant.get(type));
                 }
             }
-            if (merged.reserved(type)) balance = balance.subtract(BigInteger.ONE);
+            balance = balance.subtract(BigInteger.valueOf(merged.reservedCount(type)));
             merged.setCardBalance(type, balance.max(MIN_COUNT).min(MAX_COUNT).longValue());
             if (type == FactionCardType.NONE) continue;
 
@@ -161,6 +164,13 @@ final class BackpackReplica {
             if (used == 0L) merged.cardLastUsedAt.remove(type);
             else merged.markUsed(type, used);
         }
+        // 同日已兑现次数取较大值，再加最终保留的预约。已退款或被替换的预约不能占次数。
+        long day = Math.max(local.customCardDailyUseDay, remote.customCardDailyUseDay);
+        int used = Math.max(settledCustomUses(local, day), settledCustomUses(remote, day));
+        merged.customCardDailyUseDay = day;
+        merged.customCardDailyUseCount = used;
+        if (merged.pendingCustomUseOn(day)) merged.addCustomCardDailyUse(day, 1);
+
         // 只重放上次确认后本地修改的设置和职业记录，保留其他服务器的独立变更。
         if (local.customCardDailyRoleCount != before.customCardDailyRoleCount) {
             merged.customCardDailyRoleCount = local.customCardDailyRoleCount;
@@ -211,7 +221,11 @@ final class BackpackReplica {
     }
 
     private static BigInteger totalCards(BackpackState state, FactionCardType type) {
-        return BigInteger.valueOf(state.cardBalance(type)).add(state.reserved(type) ? BigInteger.ONE : BigInteger.ZERO);
+        return BigInteger.valueOf(state.cardBalance(type)).add(BigInteger.valueOf(state.reservedCount(type)));
+    }
+
+    private static int settledCustomUses(BackpackState state, long day) {
+        return Math.max(0, state.customCardDailyUses(day) - (state.pendingCustomUseOn(day) ? 1 : 0));
     }
 
     private static void mergeSet(Set<String> merged, Set<String> local, Set<String> before) {
@@ -224,6 +238,7 @@ final class BackpackReplica {
     private static boolean sameReservation(BackpackState a, BackpackState b) {
         return Objects.equals(a.pendingReservationId, b.pendingReservationId)
                 && a.pendingRoleId.equals(b.pendingRoleId) && a.pendingFactionCard == b.pendingFactionCard
+                && a.pendingFactionCardCost == b.pendingFactionCardCost
                 && Objects.equals(a.pendingCustomRoleId, b.pendingCustomRoleId)
                 && a.pendingFactionCardTargetRoleType == b.pendingFactionCardTargetRoleType
                 && a.lastUsedAt(a.pendingFactionCard) == b.lastUsedAt(b.pendingFactionCard);

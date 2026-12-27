@@ -158,6 +158,9 @@ public class NoellesrolesClient implements ClientModInitializer {
     public static KeyMapping abilityBind = KeyBindingHelper
             .registerKeyBinding(new KeyMapping("key.noellesroles.ability",
                     InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_G, "category.starrailexpress.keybinds"));
+    public static final KeyMapping skillWheelBind = KeyBindingHelper
+            .registerKeyBinding(new KeyMapping("key.noellesroles.skill_wheel",
+                    InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_GRAVE_ACCENT, "category.starrailexpress.keybinds"));
     public static KeyMapping taskInstinctOptionBind = KeyBindingHelper
             .registerKeyBinding(new KeyMapping("key.noellesroles.task_instinct_option",
                     InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_UNKNOWN, "category.starrailexpress.keybinds"));
@@ -1720,7 +1723,8 @@ public class NoellesrolesClient implements ClientModInitializer {
             }
             boolean abilityPressed = abilityBind.consumeClick();
             boolean nextPressed = nextAbilityBind.consumeClick();
-            if (abilityPressed && org.agmas.noellesroles.client.hud.roles.CentralControlHud
+            if (abilityPressed && !org.agmas.noellesroles.game.fake_steve.FakeSteveDirector.ownsBody(client.player)
+                    && org.agmas.noellesroles.client.hud.roles.CentralControlHud
                     .isMonitorHandlingAbilityKey(client)) {
                 // 监控页面里技能键被激光模块接管：上报摄像头位置 + 画面当前朝向，射线检测交给服务端
                 var viewCamera = client.gameRenderer.getMainCamera();
