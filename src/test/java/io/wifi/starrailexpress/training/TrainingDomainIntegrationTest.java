@@ -17,10 +17,13 @@ class TrainingDomainIntegrationTest {
                 world.indexOf("public static boolean isInDarkness(")).replaceAll("\\s+", " ");
         int domain = detection.indexOf("if (ModEffects.isInAnyDomain(player) || RivalBladesArena.protectsFighter(player)"
                 + " || org.agmas.noellesroles.game.dio.RoadRollerAttack.isActive(player.getUUID())) {");
-        assertTrue(domain >= 0);
-        assertTrue(domain < detection.indexOf("player.getZ() >= 19000"));
-        assertTrue(domain < detection.indexOf("checkPlayerIsOutOfAreas(player, areas)"));
-        String exempt = detection.substring(domain, detection.indexOf("if (!(player.getZ()"));
+        int end = detection.indexOf('}', domain);
+        assertTrue(domain >= 0 && end > domain, "缺少领域、决斗与压路机保护分支");
+        assertTrue(end < detection.indexOf("player.getZ()"));
+        assertTrue(end < detection.indexOf("checkPlayerIsOutOfAreas(player, areas)"));
+        assertTrue(end < detection.indexOf("checkPlayerBannedBlocks("));
+        assertTrue(end < detection.indexOf("checkPlayerDarkness("));
+        String exempt = detection.substring(domain, end);
         assertTrue(exempt.contains("playerBannedBlockTime.remove(player.getUUID())"));
         assertTrue(exempt.contains("perPlayerDarknessTime.remove(player.getUUID())"));
         assertTrue(exempt.contains("return;"));

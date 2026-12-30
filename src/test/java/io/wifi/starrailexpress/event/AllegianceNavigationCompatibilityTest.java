@@ -30,8 +30,9 @@ class AllegianceNavigationCompatibilityTest {
         int override = body.indexOf("if (override != null) return override;");
         int mark = body.indexOf("campMarkedRole(" + args + ")");
         int fallback = body.indexOf("return marked != null ? marked : getRole(" + subject + ");");
-        assertTrue(guard >= 0 && guard < resolve && resolve < override && override < mark && mark < fallback, body);
-        assertTrue(body.indexOf("getRole(") > fallback, body);
+        assertTrue(guard >= 0 && guard < resolve && resolve < override && override < mark && mark < fallback,
+                subject + " 应先判空，再按事件覆盖、阵营标记、能力职业的顺序取值");
+        assertTrue(body.indexOf("getRole(") > fallback, "不能提前查询能力职业");
         assertFalse(body.contains("CloneDoctor"));
     }
 

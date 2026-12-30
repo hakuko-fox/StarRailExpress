@@ -375,6 +375,7 @@ public class SREClient implements ClientModInitializer {
         SceneAssetClient.initialize();
         SceneAssetNetwork.registerClientReceivers();
         io.wifi.starrailexpress.mapsystem.client.MapEditorClient.initialize();
+        io.wifi.starrailexpress.train.TrainEditorClient.initialize();
         ClientScheduler.init();
         ClientSkinCache.init();
         MorphApiClient.registerClient();
@@ -1429,10 +1430,7 @@ public class SREClient implements ClientModInitializer {
         io.wifi.starrailexpress.client.render.PhasePearlTrajectoryRenderer.register();
         net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.AFTER_INIT.register((client, screen, width,
                 height) -> net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.afterRender(screen).register(
-                        (renderedScreen, graphics, mouseX, mouseY,
-                                partialTick) -> io.wifi.starrailexpress.client.gui.OpeningPresentationCoordinator
-                                        .renderScreenOverlay(
-                                                renderedScreen, graphics, partialTick)));
+                        io.wifi.starrailexpress.client.gui.OpeningPresentationCoordinator::renderScreenOverlay));
         io.wifi.utils.client.betterrender.FakeHudRenderCallback.EVENT.register((guiGraphics, deltaTick) -> {
             io.wifi.starrailexpress.client.gui.OpeningPresentationCoordinator.render(
                     guiGraphics, deltaTick.getGameTimeDeltaPartialTick(false));

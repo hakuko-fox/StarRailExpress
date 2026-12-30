@@ -28,6 +28,9 @@ class RoleTutorialKeysTest {
                     assertFalse(args.has("key"), role + " must follow the player's controls");
                     String key = args.has("keyBind") ? args.get("keyBind").getAsString() : "ability";
                     if ("inventory".equals(key)) assertEquals("key.inventory", args.get("text").getAsString());
+                    if ("attack".equals(key)) assertEquals("key.attack", args.get("text").getAsString());
+                    if ("task_instinct".equals(key))
+                        assertEquals("ponder.starrailexpress.ponder.press_instinct", args.get("text").getAsString());
                     if ("use".equals(key) || "sneak_use".equals(key))
                         assertEquals("key.use", args.get("text").getAsString());
                     keys.add(key);
@@ -46,32 +49,38 @@ class RoleTutorialKeysTest {
     @Test
     void itemTutorialsShowUseAndTheAppropriateModifier() throws IOException {
         assertEquals(List.of("use", "next_ability"), prompts("magic_apprentice"));
-        assertEquals(List.of("use"), prompts("assault_trooper"));
+        assertEquals(List.of("ability", "ability", "use", "use"), prompts("assault_trooper"));
         assertEquals(List.of("use"), prompts("wayfarer"));
-        assertEquals(List.of("sneak_use"), prompts("guest_ghost"));
+        assertEquals(List.of("use", "sneak_use"), prompts("guest_ghost"));
         assertEquals("use", prompts("wizard").getFirst());
     }
 
     @Test
     void separateInventoryAndHeldItemActionsFromDirectCasts() throws IOException {
         assertEquals(List.of("inventory", "ability"), prompts("exampler"));
-        assertEquals(List.of("use", "next_ability", "ability", "ability", "ability"), prompts("star_gatherer"));
-        assertEquals(List.of("ability", "next_ability", "inventory", "ability"), prompts("embalmer"));
-        assertEquals(List.of("use", "ability", "sneak_ability"), prompts("ma_chen_xu"));
-        assertEquals(List.of("next_ability", "ability", "ability", "inventory", "ability"),
+        assertEquals(List.of("next_ability", "next_ability", "next_ability", "ability",
+                "next_ability", "ability", "next_ability", "ability", "use"), prompts("star_gatherer"));
+        assertEquals(List.of("task_instinct", "ability", "next_ability", "ability", "inventory"), prompts("embalmer"));
+        assertEquals(List.of("ability", "ability", "use", "use", "attack", "sneak_ability"), prompts("ma_chen_xu"));
+        assertEquals(List.of("ability", "ability", "next_ability", "ability", "inventory"),
                 prompts("roulette_devil"));
         assertEquals(List.of("ability"), prompts("dream"));
     }
 
     @Test
     void normalSneakingAndModeActionsAreDistinct() throws IOException {
-        for (var role : List.of("amon", "doomed_sinner", "fog_guest", "pelican", "everly", "halic", "tinalis"))
+        for (var role : List.of("doomed_sinner", "pelican", "everly", "halic", "tinalis"))
             assertEquals(List.of("ability", "sneak_ability"), prompts(role), role);
+        assertEquals(List.of("ability", "task_instinct", "inventory", "sneak_ability", "task_instinct"), prompts("amon"));
+        assertEquals(List.of("ability", "sneak_ability", "sneak_ability", "sneak_ability"), prompts("fog_guest"));
         assertEquals(List.of("ability", "ability", "sneak_ability"), prompts("hakukofox"));
-        assertEquals(List.of("sneak_ability", "ability", "next_ability"), prompts("voice_changer"));
-        assertEquals("sneak_ability", prompts("shadow_falcon").getFirst());
-        assertEquals(List.of("ability", "next_ability"), prompts("mushroom_scholar"));
-        assertEquals(List.of("next_ability", "ability"), prompts("pooler"));
+        assertEquals(List.of("task_instinct", "sneak_ability", "sneak_ability", "ability",
+                "next_ability", "sneak_next_ability"), prompts("voice_changer"));
+        assertEquals(List.of("ability", "ability", "sneak_ability", "sneak_ability"), prompts("shadow_falcon"));
+        assertEquals(List.of("ability", "next_ability", "ability"), prompts("mushroom_scholar"));
+        assertEquals(List.of("ability", "ability", "next_ability", "ability",
+                "next_ability", "ability", "next_ability", "ability"), prompts("pooler"));
+        assertEquals(List.of("use", "use", "use", "ability", "sneak_next_ability", "ability"), prompts("puppeteer"));
     }
 
     @Test
@@ -85,7 +94,7 @@ class RoleTutorialKeysTest {
         }
         assertTrue(roles.containsAll(List.of("embalmer", "silent_killer", "amon", "ma_chen_xu", "yuyue")));
         var supported = List.of("ability", "next_ability", "sneak_ability", "sneak_next_ability",
-                "inventory", "use", "sneak_use", "attack");
+                "inventory", "use", "sneak_use", "attack", "task_instinct");
         for (var role : roles) {
             for (var key : prompts(role)) assertTrue(supported.contains(key), role + " " + key);
             var path = "/assets/starrailexpress/ponderer/scenes/role_tutorial_" + role + ".json";
@@ -98,10 +107,13 @@ class RoleTutorialKeysTest {
                 assertTrue(english.stream().noneMatch(line -> line.matches("(?s).*\\p{IsHan}.*")), role);
                 if (role.equals("embalmer")) {
                     assertTrue(english.stream().anyMatch(line -> line.contains("Palette") && line.contains("8")));
-                    assertTrue(english.stream().anyMatch(line -> line.contains(" E ") && line.contains("80")));
+                    assertTrue(english.stream().anyMatch(line -> line.contains("Inventory key") && line.contains("80")));
                 }
-                if (role.equals("silent_killer"))
-                    assertTrue(english.stream().anyMatch(line -> line.contains("Grand Finale") && line.contains(" Y ")));
+                if (role.equals("silent_killer")) {
+                    assertTrue(english.stream().anyMatch(line -> line.contains("Grand Finale") && line.contains("2.5")));
+                    assertTrue(english.stream().anyMatch(line -> line.contains("Skill-switch key") && line.contains("Skill key")));
+                    assertEquals(List.of("ability", "ability", "next_ability", "ability"), prompts(role));
+                }
             }
         }
     }
@@ -122,8 +134,10 @@ class RoleTutorialKeysTest {
 
     @Test
     void automaticEffectsDoNotAskPlayersToCast() throws IOException {
-        for (var role : List.of("bandit", "better_vigilante", "furandoru", "halloween_pact", "houjuu_nue",
-                "lost_killer", "mustard_puppet", "painter"))
+        assertEquals(List.of("task_instinct"), prompts("bandit"));
+        assertEquals(List.of("task_instinct", "task_instinct"), prompts("lost_killer"));
+        for (var role : List.of("better_vigilante", "furandoru", "halloween_pact", "houjuu_nue",
+                "mustard_puppet", "painter"))
             assertTrue(prompts(role).isEmpty(), role);
     }
 }

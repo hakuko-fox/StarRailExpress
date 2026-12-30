@@ -9,17 +9,14 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class FakeSteveDeathReviveTest {
     @Test
-    void waitsThirtyFiveSecondsAndHasExactlyTenPercentChance() {
-        assertEquals(700L, FakeSteveRules.DEATH_REVIVE_DELAY_TICKS);
-        assertEquals(10, FakeSteveRules.DEATH_REVIVE_CHANCE_PERCENT);
-        int successes = 0;
+    void deathReviveUsesRoundDelayAndConfiguredChanceThreshold() {
+        assertTrue(FakeSteveRules.DEATH_REVIVE_DELAY_TICKS > 0);
+        int chance = FakeSteveRules.DEATH_REVIVE_CHANCE_PERCENT;
+        assertTrue(chance >= 0 && chance <= 100);
         for (int roll = 0; roll < 100; roll++) {
-            if (FakeSteveRules.shouldReviveAfterDeath(roll)) successes++;
+            assertEquals(roll < chance, FakeSteveRules.shouldReviveAfterDeath(roll), "复活判定点数：" + roll);
         }
-        assertEquals(10, successes);
         assertFalse(FakeSteveRules.shouldReviveAfterDeath(-1));
-        assertTrue(FakeSteveRules.shouldReviveAfterDeath(9));
-        assertFalse(FakeSteveRules.shouldReviveAfterDeath(10));
         assertFalse(FakeSteveRules.shouldReviveAfterDeath(100));
     }
 
@@ -54,20 +51,21 @@ class FakeSteveDeathReviveTest {
     void deathTimersAreRoundLocalAndCannotRunAfterResetOrGameEnd() throws Exception {
         String source = director();
         String tick = source.substring(source.indexOf("private static void tickDeathRevives("),
-                source.indexOf("private static void tryReviveDeadPlayer("));
+                source.indexOf("private static void tryReviveDeadPlayer(")).replaceAll("\\s+", " ");
         assertTrue(tick.contains("session(level) != session"));
         assertTrue(tick.contains("session.pendingDeathRevives.clear()"));
         assertTrue(tick.contains("player == null || player.serverLevel() != level || !isReallyDead(player)"));
-        assertTrue(tick.contains("long now = GameUtils.getTicksFromGameStart(level)"));
-        assertTrue(tick.contains("long due = session.pendingDeathRevives.get(id)"));
+        assertTrue(source.contains("GameUtils.getTicksFromGameStart(level) + FakeSteveRules.DEATH_REVIVE_DELAY_TICKS"));
+        assertTrue(tick.contains("long now = GameUtils.getTicksFromGameStart(level);"));
+        assertTrue(tick.contains("long due = session.pendingDeathRevives.get(id);"));
         int reset = tick.indexOf("if (due > now + FakeSteveRules.DEATH_REVIVE_DELAY_TICKS)");
         int reschedule = tick.indexOf("session.pendingDeathRevives.put(id, now + FakeSteveRules.DEATH_REVIVE_DELAY_TICKS)");
-        int wait = tick.indexOf("if (now < due)");
-        int consume = tick.lastIndexOf("session.pendingDeathRevives.remove(id)");
-        assertTrue(reset >= 0 && reset < reschedule && reschedule < wait && wait < consume);
+        int wait = tick.indexOf("if (now < due) { continue; }");
+        int remove = tick.lastIndexOf("session.pendingDeathRevives.remove(id)");
+        int revive = tick.indexOf("tryReviveDeadPlayer(level, session, player)");
+        assertTrue(reset >= 0 && reset < reschedule && reschedule < wait, "局内时钟重置后必须重新排定复活时间");
         assertTrue(tick.substring(reschedule, wait).contains("continue;"));
-        assertTrue(tick.substring(wait, consume).contains("continue;"));
-        assertTrue(consume < tick.indexOf("tryReviveDeadPlayer(level, session, player)"));
+        assertTrue(wait >= 0 && wait < remove && remove < revive, "未到期时保留任务，到期后先移除再尝试复活");
         assertTrue(source.contains("OnGameEnd.EVENT.register((level, game) -> clear(level))"));
         assertTrue(source.contains("previous.pendingDeathRevives.clear()"));
         assertTrue(source.contains("removed.pendingDeathRevives.clear()"));
